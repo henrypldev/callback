@@ -1,0 +1,59 @@
+// Shared vocabulary for the app. Kept free of DB/runtime imports so the
+// client, the server, and tests can all use it.
+
+export const APPLICATION_STATUSES = [
+  'applied',
+  'interviewing',
+  'offer',
+  'rejected',
+  'withdrawn',
+] as const
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
+
+export const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  applied: 'Applied',
+  interviewing: 'Interviewing',
+  offer: 'Offer',
+  rejected: 'Rejected',
+  withdrawn: 'Withdrawn',
+}
+
+export const INTERVIEW_KINDS = [
+  'recruiter_screen',
+  'hiring_manager',
+  'technical',
+  'take_home',
+  'onsite',
+  'final',
+  'other',
+] as const
+export type InterviewKind = (typeof INTERVIEW_KINDS)[number]
+
+export const INTERVIEW_KIND_LABELS: Record<InterviewKind, string> = {
+  recruiter_screen: 'Recruiter screen',
+  hiring_manager: 'Hiring manager',
+  technical: 'Technical',
+  take_home: 'Take-home',
+  onsite: 'Onsite',
+  final: 'Final',
+  other: 'Other',
+}
+
+export const INTERVIEW_OUTCOMES = ['scheduled', 'completed', 'cancelled'] as const
+export type InterviewOutcome = (typeof INTERVIEW_OUTCOMES)[number]
+
+/**
+ * What an email *means* for an application. This is the label set the
+ * classifier picks from (Jev's "list choice" maps onto it 1:1).
+ */
+export const EMAIL_INTENTS = [
+  'application_confirmation',
+  'interview_invite',
+  'rejection',
+  'offer',
+  'other',
+] as const
+export type EmailIntent = (typeof EMAIL_INTENTS)[number]
+
+/** Where a status change came from. Lets the UI show "moved by email". */
+export type ChangeSource = 'manual' | 'email'

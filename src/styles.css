@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/newsreader';
+
+/* Palette sampled from Good on Paper's App Store screenshots: warm paper,
+   near-black green ink, pastel tiles. Separate brand, shared family. */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Newsreader Variable', ui-serif, Georgia, serif;
+
+  --color-paper: #f4f1e8;
+  --color-card: #ffffff;
+  --color-ink: #181e16;
+  --color-ink-soft: #3c4832;
+  --color-muted: #7d8274;
+  --color-line: #e4e0d4;
+
+  --color-sage: #d6e4d2;
+  --color-sage-ink: #3f5a3a;
+  --color-lavender: #dcd9fa;
+  --color-lavender-ink: #4b468a;
+  --color-sky: #cfe3ea;
+  --color-sky-ink: #2f5866;
+  --color-peach: #f6dccb;
+  --color-peach-ink: #8a4a2a;
+  --color-stone: #e6e2d6;
+  --color-stone-ink: #5f5d54;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tailwind v4: custom classes are declared with @utility so they can be
+   composed with @apply and get variants (hover:, sm:) for free. */
+@utility card {
+  @apply rounded-2xl border border-line bg-card shadow-[0_1px_0_rgba(24,30,22,0.04)];
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-paper hover:bg-ink-soft;
+}
+@utility btn-ghost {
+  @apply btn text-ink-soft hover:bg-stone/60;
+}
+@utility field {
+  @apply w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-ink-soft focus:outline-none;
+}
+@utility label {
+  @apply mb-1 block text-xs font-medium tracking-wide text-muted uppercase;
+}
