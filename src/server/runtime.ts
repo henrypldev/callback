@@ -1,4 +1,5 @@
-import { Cause, Effect, Exit, Layer } from 'effect'
+import { Cause, Effect, Exit, Layer, Option } from 'effect'
+
 import { ClassifierLive } from './classifier'
 import { StoreLive } from './store'
 
@@ -24,13 +25,16 @@ export type AppServices = Layer.Success<typeof AppLayer>
 export async function runServer<A, E extends { message: string }>(
   program: Effect.Effect<A, E, AppServices>,
 ): Promise<A> {
-  const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(AppLayer)))
-  if (Exit.isSuccess(exit)) return exit.value
-  const failure = Cause.findErrorOption(exit.cause)
-  if (failure._tag === 'Some') {
-    console.error(Cause.pretty(exit.cause))
-    throw new Error(failure.value.message)
+  const exit = await Effect.runPromiseExit(
+    program.pipe(
+      // Log every failure with its full cause (shows up in Workers logs).
+      Effect.tapCause((cause) => Effect.logError(cause)),
+      Effect.provide(AppLayer),
+    ),
+  )
+  if (Exit.isSuccess(exit)) {
+    return exit.value
   }
-  console.error(Cause.pretty(exit.cause))
-  throw new Error('Something went wrong')
+  const failure = Cause.findErrorOption(exit.cause)
+  throw new Error(Option.isSome(failure) ? failure.value.message : 'Something went wrong')
 }

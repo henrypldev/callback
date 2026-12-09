@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { Effect, Layer } from 'effect'
+
 import { DatabaseNotConfigured } from '../errors'
 import { PostgresStoreLayer } from './postgres'
 
@@ -17,7 +18,9 @@ export * from './Store'
 export const StoreLive = Layer.unwrap(
   Effect.gen(function* () {
     const url = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL
-    if (!url) return yield* new DatabaseNotConfigured()
+    if (!url) {
+      return yield* new DatabaseNotConfigured()
+    }
     return PostgresStoreLayer(url)
   }),
 )

@@ -2,13 +2,14 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Effect, Layer } from 'effect'
 import { Client } from 'pg'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
 import { EmailClassifier } from './classifier/EmailClassifier'
 import { ingestEmail } from './ingest'
 import type { IncomingEmail } from './mail/types'
-import { Store } from './store/Store'
 import { makePostgresStore } from './store/postgres'
-import * as schema from './store/postgres/schema'
+import { schema } from './store/postgres/schema'
+import { Store } from './store/Store'
 
 const url = process.env.TEST_DATABASE_URL
 
@@ -42,14 +43,14 @@ const msg = (id: string): IncomingEmail => ({
   receivedAt: new Date(),
 })
 
-describe.skipIf(!url)('ingestEmail (postgres)', async () => {
+describe.skipIf(!url)('ingestEmail (postgres)', () => {
   const client = new Client({ connectionString: url })
-  await client.connect()
   const db = drizzle(client, { schema })
   const storeLayer = Layer.succeed(Store, Store.of(makePostgresStore(db)))
   const run = <A, E>(eff: Effect.Effect<A, E, Store | EmailClassifier>, confidence: number) =>
     Effect.runPromise(eff.pipe(Effect.provide(Layer.mergeAll(storeLayer, fakeClassifier(confidence)))))
 
+  beforeAll(() => client.connect())
   beforeEach(async () => {
     await db.execute(sql`truncate applications, interviews, emails, status_events cascade`)
   })

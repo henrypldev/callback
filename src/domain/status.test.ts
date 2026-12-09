@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { nextStatusForEmail, shouldRequestFeedback } from './status'
 
 describe('nextStatusForEmail', () => {

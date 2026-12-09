@@ -6,14 +6,15 @@ Rejected, interview invites move it to Interviewing.
 
 Stack: [TanStack Start](https://tanstack.com/start) on Cloudflare Workers,
 [Effect](https://effect.website) on the server, Postgres via Drizzle,
-Tailwind v4. [Bun](https://bun.com) is the package manager, formatter,
-linter and type checker.
+Tailwind v4. [Bun](https://bun.com) for packages and type checking,
+[Oxlint](https://oxc.rs/docs/guide/usage/linter) (with
+[Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
+[Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for linting and formatting.
 
 ## Run it locally
 
-You need Bun 1.4.6+ and a Postgres (any: Docker, Postgres.app, Neon…).
-`bun lint` is new in 1.4.6; until that's on the stable channel, run
-`bun upgrade --canary`.
+You need Bun 1.4.5+, Node 22.18+ (Oxlint loads `oxlint.config.ts` with it)
+and a Postgres (any: Docker, Postgres.app, Neon…).
 
 ```sh
 bun install
@@ -31,15 +32,12 @@ TEST_DATABASE_URL=postgres://… bun run test   # + store contract & ingest test
 bun run ci                                    # format check, lint, typecheck, tests
 ```
 
-| Task       | Command                                 | Config                 |
-| ---------- | --------------------------------------- | ---------------------- |
-| Format     | `bun run format` (`bun fmt`)            | `bunfig.toml` `[fmt]`  |
-| Lint       | `bun run lint` (`bun lint`, type-aware) | `bunfig.toml` `[lint]` |
-| Type check | `bun run typecheck` (`bun check`)       | `tsconfig.json`        |
-| Test       | `bun run test` (Vitest)                 | `vitest.config.ts`     |
-
-The scripts pass `--no-script` so `bun lint` runs the built-in linter rather
-than recursing into the `lint` script of the same name.
+| Task       | Command                                                      | Config             |
+| ---------- | ------------------------------------------------------------ | ------------------ |
+| Format     | `bun run format` (oxfmt, sorts imports and Tailwind classes) | `.oxfmtrc.json`    |
+| Lint       | `bun run lint` (oxlint, type-aware via tsrs)                 | `oxlint.config.ts` |
+| Type check | `bun run typecheck` (`bun check`)                            | `tsconfig.json`    |
+| Test       | `bun run test` (Vitest)                                      | `vitest.config.ts` |
 
 ```sh
 bun run build

@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
+
 import { ApplicationForm } from '~/components/ApplicationForm'
 import { createApplication } from '~/server/applications'
 
@@ -18,8 +19,8 @@ function NewApplication() {
       </div>
       <ApplicationForm
         submitLabel="Add application"
-        onCancel={() => navigate({ to: '/' })}
-        onSubmit={async (values) => {
+        onCancel={() => void navigate({ to: '/' })}
+        onSave={async (values) => {
           const { id } = await create({ data: values })
           await navigate({ to: '/applications/$id', params: { id } })
         }}

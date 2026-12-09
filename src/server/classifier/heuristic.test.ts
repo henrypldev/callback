@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
+
 import { EmailClassifier } from './EmailClassifier'
 import { HeuristicClassifierLayer } from './heuristic'
 

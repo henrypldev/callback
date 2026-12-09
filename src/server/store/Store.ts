@@ -1,6 +1,9 @@
-import { Context, type Effect } from 'effect'
+import { Context } from 'effect'
+import type { Effect } from 'effect'
+
 import type { Application, ApplicationDetail, ApplicationSummary, Email, Interview } from '~/domain/models'
 import type { ApplicationStatus, ChangeSource } from '~/domain/types'
+
 import type { ApplicationNotFound, DatabaseError } from '../errors'
 
 // The storage seam, as an Effect service.
@@ -39,9 +42,9 @@ export interface StatusChange {
 type Op<A, E = never> = Effect.Effect<A, DatabaseError | E>
 
 export interface StoreShape {
-  listApplications(): Op<ApplicationSummary[]>
+  listApplications(): Op<Array<ApplicationSummary>>
   /** Applications new email could still affect (applied / interviewing / offer). */
-  listOpenApplications(): Op<Application[]>
+  listOpenApplications(): Op<Array<Application>>
   getApplication(id: string): Op<ApplicationDetail, ApplicationNotFound>
   /** Creates the application and its initial status event. */
   createApplication(input: NewApplication): Op<Application>

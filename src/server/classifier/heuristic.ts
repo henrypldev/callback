@@ -1,11 +1,13 @@
 import { Effect, Layer } from 'effect'
+
 import type { EmailIntent } from '~/domain/types'
+
 import { EmailClassifier } from './EmailClassifier'
 
 // Baseline classifier: keyword rules + sender-domain matching. Free, fast,
 // works offline, and gives us something to measure Jev against.
 
-const RULES: Array<{ intent: EmailIntent; patterns: RegExp[] }> = [
+const RULES: Array<{ intent: EmailIntent; patterns: Array<RegExp> }> = [
   {
     intent: 'rejection',
     patterns: [

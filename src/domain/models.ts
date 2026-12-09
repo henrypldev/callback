@@ -61,11 +61,11 @@ export interface StatusEvent {
 }
 
 export type ApplicationSummary = Application & {
-  interviews: Pick<Interview, 'id' | 'outcome'>[]
+  interviews: Array<Pick<Interview, 'id' | 'outcome'>>
 }
 
 export type ApplicationDetail = Application & {
-  interviews: Interview[]
-  emails: Email[]
-  statusEvents: StatusEvent[]
+  interviews: Array<Interview>
+  emails: Array<Email>
+  statusEvents: Array<StatusEvent>
 }

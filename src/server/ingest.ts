@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
+
 import { nextStatusForEmail } from '~/domain/status'
+
 import { AUTO_APPLY_CONFIDENCE, EmailClassifier } from './classifier/EmailClassifier'
 import type { IncomingEmail } from './mail/types'
 import { Store } from './store/Store'
@@ -20,7 +22,9 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (msg: IncomingEmai
   const classifier = yield* EmailClassifier
 
   const existing = yield* store.findEmail(msg.provider, msg.providerMessageId)
-  if (existing) return { status: 'duplicate' as const, emailId: existing.id }
+  if (existing) {
+    return { status: 'duplicate' as const, emailId: existing.id }
+  }
 
   const open = yield* store.listOpenApplications()
   const result = yield* classifier.classify(

@@ -1,18 +1,20 @@
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+
 import { ApplicationForm } from '~/components/ApplicationForm'
-import { formText } from '~/lib/form'
 import { CompanyTile, StatusPill, formatDay } from '~/components/status'
 import {
   APPLICATION_STATUSES,
   INTERVIEW_KINDS,
   INTERVIEW_KIND_LABELS,
   INTERVIEW_OUTCOMES,
+  INTERVIEW_OUTCOME_LABELS,
   STATUS_LABELS,
-  type InterviewKind,
-  type InterviewOutcome,
 } from '~/domain/types'
+import { formChoice, formText, parseChoice } from '~/lib/form'
+import { useAction } from '~/lib/useAction'
 import {
   addInterview,
   deleteApplication,
@@ -35,6 +37,7 @@ function ApplicationDetail() {
   const router = useRouter()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  const { act, error } = useAction()
   const setStatus = useServerFn(setApplicationStatus)
   const update = useServerFn(updateApplication)
   const remove = useServerFn(deleteApplication)
@@ -44,16 +47,17 @@ function ApplicationDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/" className="text-sm text-muted hover:text-ink">
+      <Link to="/" className="text-muted hover:text-ink text-sm">
         ← All applications
       </Link>
+      {error && <p className="text-peach-ink text-sm">{error}</p>}
 
       <section className="flex items-start gap-4">
         <CompanyTile company={app.company} status={app.status} size="lg" />
         <div className="min-w-0 flex-1">
           <h1 className="font-serif text-3xl leading-tight tracking-tight">{app.company}</h1>
           <p className="text-ink-soft">{app.role}</p>
-          <p className="mt-1 text-sm text-muted">
+          <p className="text-muted mt-1 text-sm">
             Applied {formatDay(app.appliedAt)}
             {app.location && ` · ${app.location}`}
             {app.jobUrl && (
@@ -67,7 +71,7 @@ function ApplicationDetail() {
           </p>
         </div>
         {!editing && (
-          <button className="btn-ghost" onClick={() => setEditing(true)}>
+          <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
             Edit
           </button>
         )}
@@ -78,7 +82,7 @@ function ApplicationDetail() {
           submitLabel="Save changes"
           initial={app}
           onCancel={() => setEditing(false)}
-          onSubmit={async (values) => {
+          onSave={async (values) => {
             await update({ data: { ...values, id: app.id } })
             setEditing(false)
             await refresh()
@@ -91,11 +95,12 @@ function ApplicationDetail() {
             <div className="flex flex-wrap gap-2">
               {APPLICATION_STATUSES.map((s) => (
                 <button
+                  type="button"
                   key={s}
-                  onClick={async () => {
+                  onClick={act(async () => {
                     await setStatus({ data: { id: app.id, status: s } })
                     await refresh()
-                  }}
+                  })}
                   className={`rounded-full border px-3 py-1 text-sm transition ${
                     app.status === s
                       ? 'border-ink bg-ink text-paper'
@@ -106,7 +111,7 @@ function ApplicationDetail() {
                 </button>
               ))}
             </div>
-            {app.notes && <p className="mt-4 whitespace-pre-wrap text-sm text-ink-soft">{app.notes}</p>}
+            {app.notes && <p className="text-ink-soft mt-4 text-sm whitespace-pre-wrap">{app.notes}</p>}
           </section>
 
           <Interviews app={app} onChange={refresh} />
@@ -115,12 +120,15 @@ function ApplicationDetail() {
 
           <div className="pt-4 text-right">
             <button
+              type="button"
               className="btn-ghost text-peach-ink"
-              onClick={async () => {
-                if (!confirm(`Delete ${app.company}? This removes its interviews and history.`)) return
+              onClick={act(async () => {
+                if (!confirm(`Delete ${app.company}? This removes its interviews and history.`)) {
+                  return
+                }
                 await remove({ data: { id: app.id } })
                 await navigate({ to: '/' })
-              }}
+              })}
             >
               Delete application
             </button>
@@ -133,6 +141,7 @@ function ApplicationDetail() {
 
 function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void> }) {
   const [adding, setAdding] = useState(false)
+  const { act, error } = useAction()
   const add = useServerFn(addInterview)
   const update = useServerFn(updateInterview)
   const remove = useServerFn(deleteInterview)
@@ -143,7 +152,7 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
     await add({
       data: {
         applicationId: app.id,
-        kind: formText(f, 'kind') as InterviewKind,
+        kind: formChoice(f, 'kind', INTERVIEW_KINDS, 'other'),
         outcome: 'scheduled',
         scheduledAt: formText(f, 'scheduledAt') ? new Date(formText(f, 'scheduledAt')) : null,
         notes: formText(f, 'notes') || null,
@@ -158,14 +167,15 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
       <div className="flex items-center justify-between">
         <h2 className="font-serif text-2xl tracking-tight">Interviews</h2>
         {!adding && (
-          <button className="btn-ghost" onClick={() => setAdding(true)}>
+          <button type="button" className="btn-ghost" onClick={() => setAdding(true)}>
             + Add round
           </button>
         )}
       </div>
+      {error && <p className="text-peach-ink text-sm">{error}</p>}
 
       {app.interviews.length === 0 && !adding && (
-        <p className="text-sm text-muted">No rounds yet. Add one when it gets scheduled.</p>
+        <p className="text-muted text-sm">No rounds yet. Add one when it gets scheduled.</p>
       )}
 
       <ol className="space-y-2">
@@ -174,12 +184,12 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
             key={i.id}
             className={`card flex items-center gap-3 p-3.5 ${i.outcome === 'cancelled' ? 'opacity-60' : ''}`}
           >
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-lavender font-serif text-lg text-lavender-ink">
+            <span className="bg-lavender text-lavender-ink grid size-10 shrink-0 place-items-center rounded-xl font-serif text-lg">
               {i.round}
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-medium">{INTERVIEW_KIND_LABELS[i.kind]}</p>
-              <p className="truncate text-sm text-muted">
+              <p className="text-muted truncate text-sm">
                 {i.scheduledAt
                   ? new Date(i.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
                   : 'Not scheduled'}
@@ -190,32 +200,33 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
               aria-label="Outcome"
               value={i.outcome}
               className="field w-auto py-1"
-              onChange={async (e) => {
+              onChange={act(async (e) => {
                 await update({
                   data: {
                     id: i.id,
                     kind: i.kind,
                     notes: i.notes,
                     scheduledAt: i.scheduledAt,
-                    outcome: e.target.value as InterviewOutcome,
+                    outcome: parseChoice(e.target.value, INTERVIEW_OUTCOMES, i.outcome),
                   },
                 })
                 await onChange()
-              }}
+              })}
             >
               {INTERVIEW_OUTCOMES.map((o) => (
                 <option key={o} value={o}>
-                  {o[0]!.toUpperCase() + o.slice(1)}
+                  {INTERVIEW_OUTCOME_LABELS[o]}
                 </option>
               ))}
             </select>
             <button
+              type="button"
               aria-label="Remove round"
               className="btn-ghost px-2"
-              onClick={async () => {
+              onClick={act(async () => {
                 await remove({ data: { id: i.id } })
                 await onChange()
-              }}
+              })}
             >
               ×
             </button>
@@ -224,7 +235,7 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
       </ol>
 
       {adding && (
-        <form onSubmit={handleAdd} className="card grid gap-3 p-4 sm:grid-cols-[1fr_1fr]">
+        <form onSubmit={act(handleAdd)} className="card grid gap-3 p-4 sm:grid-cols-[1fr_1fr]">
           <label>
             <span className="label">Round {app.interviews.length + 1}</span>
             <select
@@ -266,7 +277,7 @@ function Emails({ app }: { app: App }) {
     <section className="space-y-2.5">
       <h2 className="font-serif text-2xl tracking-tight">Emails</h2>
       {app.emails.length === 0 ? (
-        <div className="card border-dashed p-4 text-sm text-muted">
+        <div className="card text-muted border-dashed p-4 text-sm">
           Gmail sync isn’t connected yet. Matched emails from {app.companyDomain ?? 'this company'} will show up here.
         </div>
       ) : (
@@ -274,7 +285,7 @@ function Emails({ app }: { app: App }) {
           {app.emails.map((e) => (
             <li key={e.id} className="card p-3.5">
               <p className="font-medium">{e.subject}</p>
-              <p className="text-sm text-muted">
+              <p className="text-muted text-sm">
                 {e.fromName ?? e.fromAddress} · {formatDay(e.receivedAt)}
                 {e.intent && ` · ${e.intent.replace('_', ' ')}`}
               </p>
@@ -287,18 +298,20 @@ function Emails({ app }: { app: App }) {
 }
 
 function Timeline({ app }: { app: App }) {
-  if (app.statusEvents.length === 0) return null
+  if (app.statusEvents.length === 0) {
+    return null
+  }
   return (
     <section className="space-y-2.5">
       <h2 className="font-serif text-2xl tracking-tight">History</h2>
       <ol className="space-y-1.5 text-sm">
         {app.statusEvents.map((ev) => (
-          <li key={ev.id} className="flex items-center gap-2 text-ink-soft">
-            <span className="w-28 shrink-0 text-muted">{formatDay(ev.createdAt)}</span>
+          <li key={ev.id} className="text-ink-soft flex items-center gap-2">
+            <span className="text-muted w-28 shrink-0">{formatDay(ev.createdAt)}</span>
             {ev.fromStatus ? <StatusPill status={ev.fromStatus} /> : <span className="text-muted">Added as</span>}
             {ev.fromStatus && <span className="text-muted">→</span>}
             <StatusPill status={ev.toStatus} />
-            {ev.source === 'email' && <span className="text-xs text-muted">from email</span>}
+            {ev.source === 'email' && <span className="text-muted text-xs">from email</span>}
           </li>
         ))}
       </ol>

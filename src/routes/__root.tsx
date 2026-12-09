@@ -1,12 +1,14 @@
 import { HeadContent, Link, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+
 import { APP_NAME } from '~/brand'
+
 import css from '~/styles.css?url'
 
 export const Route = createRootRoute({
   head: () => ({
     meta: [
-      { charSet: 'utf-8' },
+      { charSet: 'utf8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { name: 'theme-color', content: '#f4f1e8' },
       { title: APP_NAME },
@@ -29,7 +31,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <body className="min-h-dvh font-sans">
         <header className="mx-auto flex max-w-3xl items-center justify-between px-5 pt-6">
           <Link to="/" className="flex items-center gap-2">
-            <span className="grid size-8 place-items-center rounded-lg bg-ink font-serif text-lg text-paper">C</span>
+            <span className="bg-ink text-paper grid size-8 place-items-center rounded-lg font-serif text-lg">C</span>
             <span className="font-serif text-xl tracking-tight">{APP_NAME}</span>
           </Link>
           <Link to="/applications/new" className="btn-primary">

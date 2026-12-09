@@ -1,7 +1,9 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { Schema } from 'effect'
+
 import { CompanyTile, StatusPill, daysAgo } from '~/components/status'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
+import type { ApplicationStatus } from '~/domain/types'
 import { listApplications } from '~/server/applications'
 
 export const Route = createFileRoute('/')({
@@ -27,7 +29,7 @@ function Home() {
         <h1 className="font-serif text-4xl leading-tight tracking-tight">
           {apps.length === 0 ? 'Your search starts here.' : 'Keep it going.'}
         </h1>
-        <p className="mt-1 text-ink-soft">
+        <p className="text-ink-soft mt-1">
           {apps.length === 0
             ? 'Add the jobs you’ve applied to. Email sync comes next.'
             : `${apps.length} applications · ${active} in progress · ${counts.offer ?? 0} ${counts.offer === 1 ? 'offer' : 'offers'}`}
@@ -52,19 +54,19 @@ function Home() {
               <Link
                 to="/applications/$id"
                 params={{ id: a.id }}
-                className="card flex items-center gap-3 p-3.5 transition hover:border-ink-soft/40"
+                className="card hover:border-ink-soft/40 flex items-center gap-3 p-3.5 transition"
               >
                 <CompanyTile company={a.company} status={a.status} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{a.company}</p>
-                  <p className="truncate text-sm text-muted">
+                  <p className="text-muted truncate text-sm">
                     {a.role}
                     {rounds > 0 && ` · ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`}
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   <StatusPill status={a.status} />
-                  <span className="text-xs text-muted">{daysAgo(a.lastActivityAt)}</span>
+                  <span className="text-muted text-xs">{daysAgo(a.lastActivityAt)}</span>
                 </div>
               </Link>
             </li>
@@ -75,7 +77,7 @@ function Home() {
       {apps.length === 0 && (
         <div className="card p-6 text-center">
           <p className="font-serif text-xl">Nothing here yet</p>
-          <p className="mt-1 text-sm text-muted">
+          <p className="text-muted mt-1 text-sm">
             One application at a time. You’ll always know where each one stands.
           </p>
           <Link to="/applications/new" className="btn-primary mt-4">
@@ -113,13 +115,13 @@ function FilterChip({
 
 /** Segmented bar like GoP's section progress, one segment per status. */
 function Progress({ counts, total }: { counts: Record<string, number>; total: number }) {
-  const tones: Record<string, string> = {
+  const tones = {
     applied: 'bg-sky-ink/60',
     interviewing: 'bg-lavender-ink/70',
     offer: 'bg-sage-ink',
     rejected: 'bg-peach-ink/40',
     withdrawn: 'bg-stone-ink/30',
-  }
+  } satisfies Record<ApplicationStatus, string>
   return (
     <div className="mt-4 flex h-1.5 gap-1">
       {APPLICATION_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
@@ -130,7 +132,7 @@ function Progress({ counts, total }: { counts: Record<string, number>; total: nu
           title={`${STATUS_LABELS[s]}: ${counts[s]}`}
         />
       ))}
-      {total === 0 && <span className="flex-1 rounded-full bg-line" />}
+      {total === 0 && <span className="bg-line flex-1 rounded-full" />}
     </div>
   )
 }

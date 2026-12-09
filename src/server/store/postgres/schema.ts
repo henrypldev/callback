@@ -1,5 +1,6 @@
 import { relations } from 'drizzle-orm'
 import { index, integer, pgTable, real, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+
 import { APPLICATION_STATUSES, EMAIL_INTENTS, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '~/domain/types'
 
 // Postgres on PlanetScale, reached from Workers via Hyperdrive.
@@ -146,3 +147,15 @@ export type Application = typeof applications.$inferSelect
 export type Interview = typeof interviews.$inferSelect
 export type Email = typeof emails.$inferSelect
 export type StatusEvent = typeof statusEvents.$inferSelect
+
+/** Everything Drizzle needs for typed queries + `with` relations. */
+export const schema = {
+  applications,
+  interviews,
+  emails,
+  statusEvents,
+  applicationsRelations,
+  interviewsRelations,
+  emailsRelations,
+  statusEventsRelations,
+}
