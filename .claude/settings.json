@@ -2,10 +2,7 @@
   "enabledPlugins": {
     "pstack@pstack-claude": true,
     "cloudflare@cloudflare": true,
-    "planetscale@planetscale": true,
-    "goldie@goldie": true,
-    "revenuecat@RevenueCat": true,
-    "corasan@corasan-skills": true
+    "planetscale@planetscale": true
   },
   "extraKnownMarketplaces": {
     "pstack-claude": {
