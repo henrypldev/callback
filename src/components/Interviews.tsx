@@ -9,6 +9,7 @@ import type { InterviewKind, InterviewOutcome } from '~/domain/types'
 import { errorMessage, formChoice, formText } from '~/lib/form'
 
 import { Choice, DateField, SelectField, TextField } from './ui/fields'
+import { CrossIcon } from './ui/icons'
 
 export type NewRound = { kind: InterviewKind; scheduledAt: Date | null; notes: string | null }
 
@@ -35,55 +36,81 @@ export function Interviews({ interviews, onAdd, onOutcome, onRemove }: Props) {
   }
 
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h2 className="font-serif text-2xl tracking-tight">Interviews</h2>
-        <AddRoundDialog nextRound={interviews.length + 1} onAdd={onAdd} />
-      </div>
+    <section>
+      <h2 className="cb-section">
+        Interviews
+        {interviews.length > 0 && <span className="cb-section__count">{interviews.length}</span>}
+        <span className="cb-section__end">
+          <AddRoundDialog nextRound={interviews.length + 1} onAdd={onAdd} />
+        </span>
+      </h2>
       {error && (
-        <p role="alert" className="text-peach-ink text-sm">
+        <p role="alert" className="cb-alert mb-3">
           {error}
         </p>
       )}
 
-      {interviews.length === 0 && <p className="text-muted text-sm">No rounds yet. Add one when it gets scheduled.</p>}
+      {interviews.length === 0 && (
+        <p className="text-meta text-secondary">No rounds yet. Add one when it gets scheduled.</p>
+      )}
 
-      <ol className="space-y-2">
-        {interviews.map((i) => (
-          <li
-            key={i.id}
-            className={`card flex items-center gap-3 p-3.5 ${i.outcome === 'cancelled' ? 'opacity-60' : ''}`}
-          >
-            <span className="bg-lavender text-lavender-ink grid size-10 shrink-0 place-items-center rounded-xl font-serif text-lg">
-              {i.round}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">{INTERVIEW_KIND_LABELS[i.kind]}</p>
-              <p className="text-muted truncate text-sm">
-                {i.scheduledAt
-                  ? new Date(i.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-                  : 'Not scheduled'}
-                {i.notes && ` · ${i.notes}`}
-              </p>
-            </div>
-            <Choice
-              aria-label={`Outcome of round ${i.round}`}
-              items={OUTCOME_OPTIONS}
-              value={i.outcome}
-              triggerClassName="field w-auto py-1"
-              onValueChange={(outcome) => run(() => onOutcome(i, outcome))}
-            />
-            <Button
-              aria-label={`Remove round ${i.round}`}
-              className="btn-ghost px-2"
-              onClick={() => run(() => onRemove(i)).catch(() => {})}
-            >
-              ×
-            </Button>
-          </li>
-        ))}
-      </ol>
+      {interviews.length > 0 && (
+        <ol className="cb-group">
+          {interviews.map((i) => (
+            <li key={i.id} className={`cb-row ${i.outcome === 'cancelled' ? 'cb-row--muted' : ''}`}>
+              <DateTile when={i.scheduledAt} round={i.round} closed={i.outcome !== 'scheduled'} />
+              <div className="cb-row__main">
+                <p className="cb-row__title">
+                  Round {i.round} · {INTERVIEW_KIND_LABELS[i.kind]}
+                </p>
+                <p className="cb-row__meta truncate">
+                  {i.scheduledAt
+                    ? new Date(i.scheduledAt).toLocaleString(undefined, {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })
+                    : 'Not scheduled'}
+                  {i.notes && ` · ${i.notes}`}
+                </p>
+              </div>
+              <div className="cb-row__actions">
+                <Choice
+                  aria-label={`Outcome of round ${i.round}`}
+                  items={OUTCOME_OPTIONS}
+                  value={i.outcome}
+                  triggerClassName="cb-input cb-select--compact"
+                  onValueChange={(outcome) => run(() => onOutcome(i, outcome))}
+                />
+                <Button
+                  aria-label={`Remove round ${i.round}`}
+                  className="cb-btn cb-btn--ghost cb-btn--icon"
+                  onClick={() => run(() => onRemove(i)).catch(() => {})}
+                >
+                  <CrossIcon />
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
+  )
+}
+
+/** Month + day on the interview gradient; the round number when there’s no date yet. */
+function DateTile({ when, round, closed }: { when: Date | null; round: number; closed: boolean }) {
+  if (!when) {
+    return <span className={`cb-tile w-[52px] ${closed ? 'cb-tile--closed' : 'cb-tile--interview'}`}>{round}</span>
+  }
+  const d = new Date(when)
+  return (
+    <span className={`cb-date ${closed ? 'cb-date--closed' : ''}`} aria-hidden="true">
+      <span className="cb-date__wd">{d.toLocaleDateString(undefined, { month: 'short' })}</span>
+      <span className="cb-date__d">{d.getDate()}</span>
+    </span>
   )
 }
 
@@ -115,11 +142,11 @@ export function AddRoundDialog({ nextRound, onAdd }: { nextRound: number; onAdd:
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className="btn-ghost">+ Add round</DialogTrigger>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog card">
-        <DialogTitle className="font-serif text-2xl tracking-tight">Round {nextRound}</DialogTitle>
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 grid gap-3 sm:grid-cols-2">
+      <DialogTrigger className="cb-btn cb-btn--review">Add round</DialogTrigger>
+      <DialogBackdrop className="cb-backdrop" />
+      <DialogContent className="cb-dialog">
+        <DialogTitle className="cb-dialog__title">Round {nextRound}</DialogTitle>
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 grid gap-4 sm:grid-cols-2">
           <SelectField
             label="Kind"
             name="kind"
@@ -129,13 +156,13 @@ export function AddRoundDialog({ nextRound, onAdd }: { nextRound: number; onAdd:
           <DateField label="When" name="scheduledAt" granularity="minute" />
           <TextField label="Round notes" name="notes" placeholder="Who, prep, links…" className="sm:col-span-2" />
           {error && (
-            <p role="alert" className="text-peach-ink text-sm sm:col-span-2">
+            <p role="alert" className="cb-alert sm:col-span-2">
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2 sm:col-span-2">
-            <DialogClose className="btn-ghost">Cancel</DialogClose>
-            <Button type="submit" disabled={pending} focusableWhenDisabled className="btn-primary">
+          <div className="mt-2 flex justify-end gap-2 sm:col-span-2">
+            <DialogClose className="cb-btn cb-btn--secondary">Cancel</DialogClose>
+            <Button type="submit" disabled={pending} focusableWhenDisabled className="cb-btn cb-btn--primary">
               {pending ? 'Saving…' : 'Save round'}
             </Button>
           </div>

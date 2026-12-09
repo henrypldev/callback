@@ -43,7 +43,7 @@ test('an agent can change a round’s outcome and remove a round', async () => {
     .snapshot()
     .filter((entry) => !entry.offPage)
     .map((entry) => entry.label)
-  for (const label of ['Outcome of round 1', 'Outcome of round 2', 'Remove round 1', 'Remove round 2', '+ Add round']) {
+  for (const label of ['Outcome of round 1', 'Outcome of round 2', 'Remove round 1', 'Remove round 2', 'Add round']) {
     expect(labels, `${label} is missing from the snapshot`).toContain(label)
   }
 

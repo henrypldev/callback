@@ -14,15 +14,17 @@ import type { ComponentProps, ReactNode } from 'react'
 
 import { useSyncedState } from '~/lib/useSyncedState'
 
+import { CheckIcon, ChevronDownIcon } from './icons'
+
 type Labelled = { label: string; description?: ReactNode; className?: string }
 
 export function TextField({ label, description, className, ...input }: Labelled & ComponentProps<typeof Input>) {
   return (
     <Field className={className}>
-      <FieldLabel className="label">{label}</FieldLabel>
-      <Input className="field" {...input} />
-      {description && <FieldDescription className="text-muted mt-1 text-xs">{description}</FieldDescription>}
-      <FieldError className="text-peach-ink mt-1 text-xs" />
+      <FieldLabel className="cb-label">{label}</FieldLabel>
+      <Input className="cb-input" {...input} />
+      {description && <FieldDescription className="cb-help">{description}</FieldDescription>}
+      <FieldError className="cb-error" />
     </Field>
   )
 }
@@ -35,9 +37,9 @@ export function TextareaField({
 }: Labelled & ComponentProps<typeof Textarea>) {
   return (
     <Field className={className}>
-      <FieldLabel className="label">{label}</FieldLabel>
-      <Textarea className="field" {...textarea} />
-      {description && <FieldDescription className="text-muted mt-1 text-xs">{description}</FieldDescription>}
+      <FieldLabel className="cb-label">{label}</FieldLabel>
+      <Textarea className="cb-input" {...textarea} />
+      {description && <FieldDescription className="cb-help">{description}</FieldDescription>}
     </Field>
   )
 }
@@ -45,10 +47,10 @@ export function TextareaField({
 export function DateField({ label, description, className, ...date }: Labelled & ComponentProps<typeof DateInput>) {
   return (
     <Field className={className}>
-      <FieldLabel className="label">{label}</FieldLabel>
-      <DateInput className="field date-field" {...date} />
-      {description && <FieldDescription className="text-muted mt-1 text-xs">{description}</FieldDescription>}
-      <FieldError className="text-peach-ink mt-1 text-xs" />
+      <FieldLabel className="cb-label">{label}</FieldLabel>
+      <DateInput className="cb-input cb-date-input" {...date} />
+      {description && <FieldDescription className="cb-help">{description}</FieldDescription>}
+      <FieldError className="cb-error" />
     </Field>
   )
 }
@@ -75,7 +77,7 @@ export function Choice<T extends string>({
   defaultValue,
   onValueChange,
   className,
-  triggerClassName = 'field',
+  triggerClassName = 'cb-input',
   ...aria
 }: ChoiceProps<T>) {
   const [shown, setShown] = useSyncedState(value)
@@ -96,17 +98,17 @@ export function Choice<T extends string>({
         }
       }}
     >
-      <SelectTrigger className={`select-trigger ${triggerClassName} ${className ?? ''}`} {...aria}>
+      <SelectTrigger className={`cb-select ${triggerClassName} ${className ?? ''}`} {...aria}>
         <SelectValue />
-        <span aria-hidden="true" className="text-muted ml-auto text-xs">
-          ▾
-        </span>
+        <ChevronDownIcon />
       </SelectTrigger>
-      <SelectContent className="popup-list" sideOffset={6}>
+      <SelectContent className="cb-menu" sideOffset={6}>
         {items.map((item) => (
-          <SelectItem key={item.value} value={item.value} className="popup-item">
+          <SelectItem key={item.value} value={item.value} className="cb-menu__item">
             {item.label}
-            <SelectItemIndicator className="ml-auto">✓</SelectItemIndicator>
+            <SelectItemIndicator className="ml-auto flex">
+              <CheckIcon />
+            </SelectItemIndicator>
           </SelectItem>
         ))}
       </SelectContent>
@@ -122,9 +124,9 @@ export function SelectField<T extends string>({
 }: Labelled & Omit<ChoiceProps<T>, 'aria-label'>) {
   return (
     <Field className={className}>
-      <FieldLabel className="label">{label}</FieldLabel>
+      <FieldLabel className="cb-label">{label}</FieldLabel>
       <Choice {...choice} />
-      {description && <FieldDescription className="text-muted mt-1 text-xs">{description}</FieldDescription>}
+      {description && <FieldDescription className="cb-help">{description}</FieldDescription>}
     </Field>
   )
 }
