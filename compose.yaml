@@ -1,11 +1,13 @@
-# One-command local setup: `docker compose up`, then open http://localhost:5173
+# Local services.
 #
-#   db   Postgres 16 with a persistent volume
-#   app  installs deps, applies migrations, runs the Vite + workerd dev server
+#   db   Postgres 16 with a persistent volume. `bun run dev` starts just this
+#        one and runs the app on your machine.
+#   app  Optional: the whole app in a container (`bun run dev:docker`).
+#        Installs deps, applies migrations, runs the Vite + workerd dev server.
 #
 # Your source is bind-mounted, so edits hot-reload. node_modules lives in a
 # named volume so Linux-native binaries (workerd, oxc) don't clash with your
-# Mac's. Reset everything (including data) with `docker compose down -v`.
+# Mac's. Reset everything (including data) with `bun run db:reset`.
 
 name: job-tracker
 
@@ -30,6 +32,7 @@ services:
       retries: 30
 
   app:
+    profiles: ['app']
     build:
       context: .
       dockerfile: Dockerfile.dev
@@ -37,7 +40,7 @@ services:
     command: >
       sh -c "bun install --frozen-lockfile &&
              bun run db:migrate &&
-             bun run dev --host 0.0.0.0 --port 5173"
+             bun run dev:app --host 0.0.0.0 --port 5173"
     environment:
       DATABASE_URL: *database-url
       # Points the HYPERDRIVE binding at the db container instead of localhost.

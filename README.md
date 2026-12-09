@@ -13,38 +13,31 @@ Tailwind v4. [Bun](https://bun.com) for packages and type checking,
 
 ## Run it locally
 
-### With Docker (recommended)
-
-Only needs Docker Desktop (or OrbStack/Colima).
-
-```sh
-docker compose up
-```
-
-Open http://localhost:5173. That one command starts Postgres, installs
-dependencies, applies migrations and runs the dev server with hot reload.
-Data persists between runs. `docker compose down -v` wipes it (and the
-container's node_modules) for a fresh start. Ports are overridable:
-`APP_PORT=3000 DB_PORT=5433 docker compose up`.
-
-The database is also published on `localhost:5432` (user/password
-`postgres`/`postgres`, db `job_tracker`), so host tools like
-`bun run db:studio` and `TEST_DATABASE_URL=… bun run test` can use it.
-
-### Without Docker
-
-You need Bun 1.4.5+, Node 22.18+ (Oxlint loads `oxlint.config.ts` with it)
-and a Postgres whose user has a password (Wrangler's local Hyperdrive
-requires one).
+You need Bun 1.4.5+, Node 22.18+ and Docker (Docker Desktop, OrbStack or
+Colima) running.
 
 ```sh
-bun install
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/job_tracker bun run db:migrate
-bun run dev            # http://localhost:5173
+bun run dev
 ```
 
-`bun run dev` connects through the `localConnectionString` in `wrangler.jsonc`
-(override with `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`).
+Open http://localhost:5173. That one script installs dependencies, starts
+Postgres in Docker (`compose.yaml`), waits until it's healthy, applies
+migrations, then runs the dev server on your machine with hot reload. Data
+persists between runs.
+
+| Script               | What it does                                              |
+| -------------------- | --------------------------------------------------------- |
+| `bun run dev`        | Everything above                                          |
+| `bun run dev:app`    | Just the dev server, for when Postgres is already running |
+| `bun run dev:docker` | Run the app in a container too (only Docker needed)       |
+| `bun run db:down`    | Stop Postgres                                             |
+| `bun run db:reset`   | Stop Postgres and delete its data                         |
+| `bun run db:studio`  | Browse the database (Drizzle Studio)                      |
+
+Postgres listens on `localhost:5432` (user/password `postgres`/`postgres`,
+database `job_tracker`). Already running your own Postgres on 5432? Stop it,
+or skip Docker: point `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`
+and `DATABASE_URL` at yours and use `bun run db:migrate && bun run dev:app`.
 
 ```sh
 bun run test                                  # unit tests (Vitest)
