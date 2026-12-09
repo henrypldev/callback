@@ -11,7 +11,7 @@ type Setup = { layer: Layer.Layer<Store>; reset: () => Promise<void>; close: () 
 type RecordPlan = Extract<EmailPlan, { kind: 'record' }>
 
 const profile = (who: string) => ({
-  googleSub: `sub-${who}`,
+  subject: `test:${who}`,
   email: `${who}@example.com`,
   name: who,
   avatarUrl: null,
@@ -237,10 +237,15 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       expect(await run((s) => s.applyEmail(other, email('m1'), plan({})))).toMatchObject({ kind: 'recorded' })
     })
 
-    it('finds users by Google id and keeps sessions until they expire', async () => {
+    it('finds users by sign-in subject, links a new provider by email, and keeps sessions until they expire', async () => {
       const again = await run((s) => s.upsertUser({ ...profile('me'), name: 'Renamed' }))
       expect(again.id).toBe(me)
       expect(again.name).toBe('Renamed')
+      // Same verified email from another provider (Google → Clerk): same account, now found by the new subject.
+      const moved = await run((s) => s.upsertUser({ ...profile('me'), subject: 'clerk:user_1' }))
+      expect(moved.id).toBe(me)
+      expect((await run((s) => s.findUserBySubject('clerk:user_1')))?.id).toBe(me)
+      expect(await run((s) => s.findUserBySubject('clerk:nobody'))).toBeNull()
 
       const now = new Date('2026-12-01T00:00:00Z')
       await run((s) => s.createSession({ tokenHash: 'h1', userId: me, expiresAt: new Date('2026-12-02T00:00:00Z') }))

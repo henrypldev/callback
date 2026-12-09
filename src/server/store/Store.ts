@@ -66,8 +66,11 @@ export type ApplyEmailResult =
       interviewAdded: boolean
     }
 
-export interface GoogleProfile {
-  googleSub: string | null
+/** Who someone is at the sign-in provider. */
+export interface SignInProfile {
+  /** "<provider>:<id>", e.g. "clerk:user_2abc" or "google:1234". Null for the local dev user. */
+  subject: string | null
+  /** Must be verified by the provider: an existing account with this email is linked to the subject. */
   email: string
   name: string | null
   avatarUrl: string | null
@@ -95,11 +98,14 @@ type Op<A, E = never> = Effect.Effect<A, DatabaseError | E>
 export interface StoreShape {
   // Accounts
   /**
-   * Finds the user by Google id (or email), creating them if new, and
-   * refreshes their profile. The first user ever created also takes over any
-   * data from before sign-in existed.
+   * Finds the user by sign-in subject, else by email (linking the subject, so
+   * moving from Google sign-in to Clerk keeps your data), creating them if
+   * new, and refreshes their profile. The first user ever created also takes
+   * over any data from before sign-in existed.
    */
-  upsertUser(profile: GoogleProfile): Op<User>
+  upsertUser(profile: SignInProfile): Op<User>
+  /** The user with this sign-in subject. Called on every request, so it's one indexed read. */
+  findUserBySubject(subject: string): Op<User | null>
   createSession(session: { tokenHash: string; userId: string; expiresAt: Date }): Op<void>
   /** Returns the session's user if the session exists and hasn't expired. */
   findSession(tokenHash: string, now: Date): Op<{ user: User; expiresAt: Date } | null>

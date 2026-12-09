@@ -7,6 +7,9 @@ declare global {
     interface Env {
       /** Direct Postgres URL. Used when there's no HYPERDRIVE binding. */
       DATABASE_URL?: string
+      /** Clerk sign-in (README → "Sign-in"). Both set = Clerk is the sign-in provider. */
+      CLERK_SECRET_KEY?: string
+      CLERK_PUBLISHABLE_KEY?: string
       /** OAuth client from Google Cloud Console (README → "Google sign-in and the optional Gmail API sync"). */
       GOOGLE_CLIENT_ID?: string
       GOOGLE_CLIENT_SECRET?: string

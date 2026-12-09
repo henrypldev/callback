@@ -108,7 +108,8 @@ describe.skipIf(!url)('Gmail sync (postgres)', () => {
   })
   beforeEach(async () => {
     await db.execute(sql`truncate users, sessions, mailboxes, applications, interviews, emails, status_events cascade`)
-    userId = (await store((s) => s.upsertUser({ googleSub: 's', email: 'me@x.com', name: null, avatarUrl: null }))).id
+    userId = (await store((s) => s.upsertUser({ subject: 'test:s', email: 'me@x.com', name: null, avatarUrl: null })))
+      .id
     const sealed = await Effect.runPromise(
       Effect.flatMap(TokenCipher, (c) => c.encrypt('refresh-token', userId)).pipe(Effect.provide(cipherLayer)),
     )

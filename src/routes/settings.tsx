@@ -1,3 +1,4 @@
+import { useClerk } from '@clerk/tanstack-react-start'
 import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import {
@@ -200,20 +201,34 @@ function Settings() {
               <p className="cb-row__title">{viewer.user?.email}</p>
               <p className="cb-row__meta">Signed in</p>
             </div>
-            <Button
-              className="cb-btn cb-btn--secondary"
-              onClick={async () => {
-                await logout()
-                await router.invalidate()
-                await navigate({ to: '/signin' })
-              }}
-            >
-              Sign out
-            </Button>
+            {viewer.signIn === 'clerk' ? (
+              <ClerkSignOut />
+            ) : (
+              <Button
+                className="cb-btn cb-btn--secondary"
+                onClick={async () => {
+                  await logout()
+                  await router.invalidate()
+                  await navigate({ to: '/signin' })
+                }}
+              >
+                Sign out
+              </Button>
+            )}
           </div>
         </div>
       </section>
     </div>
+  )
+}
+
+/** Clerk owns the session cookie, so only Clerk can end it. */
+function ClerkSignOut() {
+  const clerk = useClerk()
+  return (
+    <Button className="cb-btn cb-btn--secondary" onClick={() => clerk.signOut({ redirectUrl: '/signin' })}>
+      Sign out
+    </Button>
   )
 }
 

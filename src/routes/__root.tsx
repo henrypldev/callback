@@ -1,3 +1,4 @@
+import { ClerkProvider } from '@clerk/tanstack-react-start'
 import { HeadContent, Link, Outlet, Scripts, createRootRoute, redirect, useRouteContext } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
@@ -62,22 +63,38 @@ function RootDocument({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        {signedIn ? (
-          <div className="app">
-            <Sidebar mailbox={viewer.mailbox} inbox={viewer.inbox} />
-            <main className="app-sheet">
-              <div className="app-content">{children}</div>
-            </main>
-            <TabBar />
-          </div>
-        ) : (
-          <main className="app-solo">{children}</main>
-        )}
+        <AuthProvider clerk={viewer.signIn === 'clerk'}>
+          {signedIn ? (
+            <div className="app">
+              <Sidebar mailbox={viewer.mailbox} inbox={viewer.inbox} />
+              <main className="app-sheet">
+                <div className="app-content">{children}</div>
+              </main>
+              <TabBar />
+            </div>
+          ) : (
+            <main className="app-solo">{children}</main>
+          )}
+        </AuthProvider>
         <Scripts />
       </body>
     </html>
   )
 }
+
+/** Clerk's provider only when Clerk runs sign-in; without Clerk keys it is never mounted. */
+function AuthProvider({ clerk, children }: { clerk: boolean; children: ReactNode }) {
+  return clerk ? (
+    <ClerkProvider afterSignOutUrl="/signin" appearance={CLERK_APPEARANCE}>
+      {children}
+    </ClerkProvider>
+  ) : (
+    children
+  )
+}
+
+/** Matches the Callback design system: Inter and the one accent blue (styles.css --accent). */
+const CLERK_APPEARANCE = { variables: { colorPrimary: '#1d6ff2', fontFamily: 'Inter, system-ui, sans-serif' } }
 
 function Sidebar({ mailbox, inbox }: { mailbox: Viewer['mailbox']; inbox: Viewer['inbox'] }) {
   return (

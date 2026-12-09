@@ -22,8 +22,8 @@ bun run dev
 ```
 
 Open http://localhost:5173 and pick **Continue as local developer** (only
-offered by `vite dev`), or set up Google below to try the real sign-in and
-Gmail sync. That one script installs dependencies, starts
+offered by `vite dev`), or set up Clerk or Google below to try a real
+sign-in. That one script installs dependencies, starts
 Postgres in Docker (`compose.yaml`), waits until it's healthy, applies
 migrations, then runs the dev server on your machine with hot reload. Data
 persists between runs.
@@ -114,9 +114,38 @@ curl -X POST "http://localhost:5173/cdn-cgi/handler/email?from=you@gmail.com&to=
   the same keyword list the importer uses (`domain/inbound.ts`), or all mail.
   Either way, only job emails are stored, and only sender, subject and preview.
 
+## Sign-in
+
+The server picks one sign-in provider from the secrets it has
+(`signInProvider()` in `src/server/config.ts`):
+
+| Secrets set                                  | Sign-in                                        |
+| -------------------------------------------- | ---------------------------------------------- |
+| `CLERK_SECRET_KEY` + `CLERK_PUBLISHABLE_KEY` | Clerk (the hosted app uses this)               |
+| `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`  | Google OAuth, sessions in Postgres (self-host) |
+| neither                                      | Local developer button, `vite dev` only        |
+
+Whichever runs it, the app only needs a stable id and a verified email.
+People are keyed by `users.auth_subject` (`clerk:user_…` or
+`google:<sub>`); someone new with the email of an existing account is linked
+to it, so switching providers keeps everyone's data.
+
+**Clerk.** Create an application at [dashboard.clerk.com](https://dashboard.clerk.com)
+(turn on Google and email sign-in), then put its keys in `.dev.vars` for dev
+and as secrets in production:
+
+```sh
+npx wrangler secret put CLERK_SECRET_KEY
+npx wrangler secret put CLERK_PUBLISHABLE_KEY
+```
+
+Clerk owns the session cookie, so sign-out goes through Clerk and the
+`sessions` table goes unused. `src/start.ts` adds Clerk's middleware only when
+these keys exist.
+
 ## Google sign-in and the optional Gmail API sync
 
-Sign-in uses a Google OAuth client that you create. The same client can also
+Without Clerk, sign-in uses a Google OAuth client that you create. The same client can also
 read Gmail directly (the original intake path), which is **off by default**:
 set `GMAIL_API_SYNC` to `"on"` in `wrangler.jsonc` to offer it. It makes
 sense for self-hosters on a Workspace _Internal_ app, or for yourself in
@@ -181,7 +210,7 @@ organization.
 npx wrangler hyperdrive create job-tracker --connection-string="<PlanetScale Postgres URL>"
 # paste the returned id into wrangler.jsonc → hyperdrive[0].id
 DATABASE_URL="<PlanetScale URL>" bun run db:migrate
-# Email Routing and Google secrets: see "Email forwarding" and "Google sign-in" above
+# Email Routing and sign-in secrets: see "Email forwarding" and "Sign-in" above
 bun run deploy
 ```
 
