@@ -1,5 +1,8 @@
-import { Context, type Effect } from 'effect'
+import { Context } from 'effect'
+import type { Effect } from 'effect'
+
 import type { EmailIntent } from '~/domain/types'
+
 import type { ClassifierError } from '../errors'
 
 /** The minimum an email needs to be classified. Provider-agnostic. */

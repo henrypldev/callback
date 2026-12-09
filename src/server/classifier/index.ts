@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { Layer } from 'effect'
+
 import { HeuristicClassifierLayer } from './heuristic'
-import { JevClassifierLayer, type JevRunner } from './jev'
+import { JevClassifierLayer } from './jev'
 
 export * from './EmailClassifier'
 
@@ -11,5 +12,7 @@ export * from './EmailClassifier'
  * heuristic so local dev and self-hosting work with no Cloudflare account.
  */
 export const ClassifierLive = Layer.suspend(() =>
-  env.CLASSIFIER === 'jev' && env.AI ? JevClassifierLayer(env.AI as unknown as JevRunner) : HeuristicClassifierLayer,
+  env.CLASSIFIER === 'jev'
+    ? JevClassifierLayer({ run: (model, input) => env.AI.run(model, input) })
+    : HeuristicClassifierLayer,
 )

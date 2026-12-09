@@ -36,7 +36,7 @@ html {
 /* Tailwind v4: custom classes are declared with @utility so they can be
    composed with @apply and get variants (hover:, sm:) for free. */
 @utility card {
-  @apply rounded-2xl border border-line bg-card shadow-[0_1px_0_rgba(24,30,22,0.04)];
+  @apply border-line bg-card rounded-2xl border shadow-[0_1px_0_rgba(24,30,22,0.04)];
 }
 @utility btn {
   @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50;
@@ -48,8 +48,8 @@ html {
   @apply btn text-ink-soft hover:bg-stone/60;
 }
 @utility field {
-  @apply w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-ink-soft focus:outline-none;
+  @apply border-line bg-card text-ink placeholder:text-muted focus:border-ink-soft w-full rounded-xl border px-3 py-2 text-sm focus:outline-none;
 }
 @utility label {
-  @apply mb-1 block text-xs font-medium tracking-wide text-muted uppercase;
+  @apply text-muted mb-1 block text-xs font-medium tracking-wide uppercase;
 }

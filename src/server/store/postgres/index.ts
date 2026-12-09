@@ -1,11 +1,13 @@
 import { and, asc, desc, eq, inArray, max } from 'drizzle-orm'
-import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { Effect, Layer } from 'effect'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { Effect, Layer, Schema } from 'effect'
 import { Client } from 'pg'
+
 import { ApplicationNotFound, DatabaseError } from '../../errors'
-import { Store, type StatusChange, type StoreShape } from '../Store'
-import * as schema from './schema'
-import { applications, emails, interviews, statusEvents } from './schema'
+import { Store } from '../Store'
+import type { StatusChange, StoreShape } from '../Store'
+import { applications, emails, interviews, schema, statusEvents } from './schema'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -21,36 +23,49 @@ const query = <A>(run: () => Promise<A>) =>
 const txQuery = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => (cause instanceof ApplicationNotFound ? cause : new DatabaseError({ cause })),
+    catch: (cause) => (Schema.is(ApplicationNotFound)(cause) ? cause : new DatabaseError({ cause })),
   })
+
+/** `INSERT … RETURNING` yields one row; make that explicit instead of `rows[0]!`. */
+function single<T>(rows: Array<T>): T {
+  const [row] = rows
+  if (row === undefined) {
+    throw new Error('Expected a row to be returned')
+  }
+  return row
+}
+
+async function changeStatusIn(tx: Tx, change: StatusChange) {
+  // FOR UPDATE locks the row so two concurrent changes (you click
+  // "Rejected" while email sync processes a rejection) can't both read the
+  // old status and log duplicate events.
+  const [current] = await tx
+    .select({ status: applications.status })
+    .from(applications)
+    .where(eq(applications.id, change.applicationId))
+    .for('update')
+  if (!current) {
+    throw new ApplicationNotFound({ id: change.applicationId })
+  }
+  if (current.status === change.to) {
+    return null
+  }
+  await tx
+    .update(applications)
+    .set({ status: change.to, lastActivityAt: new Date() })
+    .where(eq(applications.id, change.applicationId))
+  await tx.insert(statusEvents).values({
+    applicationId: change.applicationId,
+    fromStatus: current.status,
+    toStatus: change.to,
+    source: change.source,
+    emailId: change.emailId ?? null,
+  })
+  return { from: current.status }
+}
 
 /** Store implementation over a Drizzle Postgres handle. Exported for tests. */
 export function makePostgresStore(db: Db): StoreShape {
-  async function changeStatusIn(tx: Tx, change: StatusChange) {
-    // FOR UPDATE locks the row so two concurrent changes (you click
-    // "Rejected" while email sync processes a rejection) can't both read the
-    // old status and log duplicate events.
-    const [current] = await tx
-      .select({ status: applications.status })
-      .from(applications)
-      .where(eq(applications.id, change.applicationId))
-      .for('update')
-    if (!current) throw new ApplicationNotFound({ id: change.applicationId })
-    if (current.status === change.to) return null
-    await tx
-      .update(applications)
-      .set({ status: change.to, lastActivityAt: new Date() })
-      .where(eq(applications.id, change.applicationId))
-    await tx.insert(statusEvents).values({
-      applicationId: change.applicationId,
-      fromStatus: current.status,
-      toStatus: change.to,
-      source: change.source,
-      emailId: change.emailId ?? null,
-    })
-    return { from: current.status }
-  }
-
   return {
     listApplications: () =>
       query(() =>
@@ -83,14 +98,14 @@ export function makePostgresStore(db: Db): StoreShape {
     createApplication: (input) =>
       query(() =>
         db.transaction(async (tx) => {
-          const [app] = await tx.insert(applications).values(input).returning()
+          const app = single(await tx.insert(applications).values(input).returning())
           await tx.insert(statusEvents).values({
-            applicationId: app!.id,
+            applicationId: app.id,
             fromStatus: null,
-            toStatus: app!.status,
+            toStatus: app.status,
             source: 'manual',
           })
-          return app!
+          return app
         }),
       ),
 
@@ -115,20 +130,24 @@ export function makePostgresStore(db: Db): StoreShape {
             .from(applications)
             .where(eq(applications.id, input.applicationId))
             .for('update')
-          if (!parent) throw new ApplicationNotFound({ id: input.applicationId })
+          if (!parent) {
+            throw new ApplicationNotFound({ id: input.applicationId })
+          }
           const [row] = await tx
             .select({ maxRound: max(interviews.round) })
             .from(interviews)
             .where(eq(interviews.applicationId, input.applicationId))
-          const [interview] = await tx
-            .insert(interviews)
-            .values({ ...input, round: (row?.maxRound ?? 0) + 1 })
-            .returning()
+          const interview = single(
+            await tx
+              .insert(interviews)
+              .values({ ...input, round: (row?.maxRound ?? 0) + 1 })
+              .returning(),
+          )
           await tx
             .update(applications)
             .set({ lastActivityAt: new Date() })
             .where(eq(applications.id, input.applicationId))
-          return interview!
+          return interview
         }),
       ),
 
@@ -147,9 +166,11 @@ export function makePostgresStore(db: Db): StoreShape {
     recordEmail: (email, statusChange) =>
       txQuery(() =>
         db.transaction(async (tx) => {
-          const [row] = await tx.insert(emails).values(email).returning()
-          if (statusChange) await changeStatusIn(tx, { ...statusChange, emailId: row!.id })
-          return row!
+          const row = single(await tx.insert(emails).values(email).returning())
+          if (statusChange) {
+            await changeStatusIn(tx, { ...statusChange, emailId: row.id })
+          }
+          return row
         }),
       ),
   }

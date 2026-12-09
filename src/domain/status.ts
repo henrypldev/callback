@@ -10,7 +10,9 @@ import type { ApplicationStatus, EmailIntent } from './types'
 export function nextStatusForEmail(current: ApplicationStatus, intent: EmailIntent): ApplicationStatus | null {
   // Terminal-ish states are never changed automatically. If you withdrew,
   // a late "we'd like to interview you" email shouldn't resurrect it.
-  if (current === 'withdrawn') return null
+  if (current === 'withdrawn') {
+    return null
+  }
 
   switch (intent) {
     case 'rejection':

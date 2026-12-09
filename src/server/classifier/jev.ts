@@ -1,5 +1,8 @@
-import { Effect, Layer } from 'effect'
-import { EMAIL_INTENTS, type EmailIntent } from '~/domain/types'
+import { Effect, Layer, Schema } from 'effect'
+
+import { EMAIL_INTENTS, isOneOf } from '~/domain/types'
+import type { EmailIntent } from '~/domain/types'
+
 import { ClassifierError } from '../errors'
 import { EmailClassifier } from './EmailClassifier'
 
@@ -24,21 +27,36 @@ const INTENT_CRITERIA: Record<EmailIntent, string> = {
 
 const NONE = 'none'
 
-interface ChoiceAnswer {
+// What comes back from the binding is untyped JSON, so we decode it with a
+// Schema at the boundary instead of trusting a cast. Unknown extra fields
+// (probabilities, usage, …) are ignored.
+const ChoiceAnswer = Schema.Struct({ choice: Schema.String, confidence: Schema.Number })
+const JevResponse = Schema.Struct({
+  model: Schema.optional(Schema.String),
+  answers: Schema.Struct({
+    intent: Schema.optional(ChoiceAnswer),
+    application: Schema.optional(ChoiceAnswer),
+  }),
+})
+const decodeResponse = Schema.decodeUnknownEffect(JevResponse)
+
+interface ChoiceQuestion {
   type: 'choice'
-  choice: string
-  confidence: number
-  probabilities: Record<string, number>
+  instructions: string
+  criteria: Readonly<Record<string, string | null>>
 }
-interface JevResponse {
-  model: string
-  answers: { intent?: ChoiceAnswer; application?: ChoiceAnswer }
+export interface JevRequest {
+  state: { from: string; subject: string; body: string }
+  questions: { intent: ChoiceQuestion; application: ChoiceQuestion }
 }
 
 /** The slice of the Workers AI binding we use. Kept narrow so tests can fake it. */
 export interface JevRunner {
-  run(model: 'typesafe/jev', input: unknown): Promise<unknown>
+  // oxlint-disable-next-line quality/no-unknown-returns -- the AI binding is untyped; the result is decoded by JevResponse.
+  run(model: 'typesafe/jev', input: JevRequest): Promise<unknown>
 }
+
+const isIntent = isOneOf(EMAIL_INTENTS)
 
 export const JevClassifierLayer = (ai: JevRunner) =>
   Layer.succeed(
@@ -51,12 +69,15 @@ export const JevClassifierLayer = (ai: JevRunner) =>
           subject: email.subject,
           body: email.text,
         }
-        const appCriteria: Record<string, string | null> = Object.fromEntries(
-          candidates.map((c) => [c.id, `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}`]),
-        )
-        appCriteria[NONE] = 'None of these companies, or not about a job application'
+        const appCriteria = Object.fromEntries([
+          ...candidates.map((c): [string, string] => [
+            c.id,
+            `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}`,
+          ]),
+          [NONE, 'None of these companies, or not about a job application'] as const,
+        ])
 
-        const res = (yield* Effect.tryPromise({
+        const raw = yield* Effect.tryPromise({
           try: () =>
             ai.run('typesafe/jev', {
               state,
@@ -74,15 +95,16 @@ export const JevClassifierLayer = (ai: JevRunner) =>
               },
             }),
           catch: (cause) => new ClassifierError({ classifier: 'jev', cause }),
-        })) as JevResponse
+        })
+        const res = yield* decodeResponse(raw).pipe(
+          Effect.mapError((cause) => new ClassifierError({ classifier: 'jev', cause })),
+        )
 
         const intent = res.answers.intent
         const app = res.answers.application
-        const matched = app && app.choice !== NONE ? app.choice : null
+        const matched = app && candidates.some((c) => c.id === app.choice) ? app.choice : null
         return {
-          intent: (EMAIL_INTENTS as readonly string[]).includes(intent?.choice ?? '')
-            ? (intent!.choice as EmailIntent)
-            : 'other',
+          intent: intent && isIntent(intent.choice) ? intent.choice : 'other',
           confidence: intent?.confidence ?? 0,
           applicationId: matched,
           applicationConfidence: matched ? (app?.confidence ?? 0) : 0,

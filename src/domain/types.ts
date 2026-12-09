@@ -36,6 +36,12 @@ export const INTERVIEW_KIND_LABELS: Record<InterviewKind, string> = {
 export const INTERVIEW_OUTCOMES = ['scheduled', 'completed', 'cancelled'] as const
 export type InterviewOutcome = (typeof INTERVIEW_OUTCOMES)[number]
 
+export const INTERVIEW_OUTCOME_LABELS: Record<InterviewOutcome, string> = {
+  scheduled: 'Scheduled',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+}
+
 /**
  * What an email *means* for an application. This is the label set the
  * classifier picks from (Jev's "list choice" maps onto it 1:1).
@@ -45,3 +51,9 @@ export type EmailIntent = (typeof EMAIL_INTENTS)[number]
 
 /** Where a status change came from. Lets the UI show "moved by email". */
 export type ChangeSource = 'manual' | 'email'
+
+/** Type guard for the literal unions above, e.g. `isOneOf(APPLICATION_STATUSES)(value)`. */
+export const isOneOf =
+  <T extends string>(values: ReadonlyArray<T>) =>
+  (value: string): value is T =>
+    (values as ReadonlyArray<string>).includes(value)

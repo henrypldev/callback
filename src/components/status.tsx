@@ -1,4 +1,5 @@
-import { STATUS_LABELS, type ApplicationStatus } from '~/domain/types'
+import { STATUS_LABELS } from '~/domain/types'
+import type { ApplicationStatus } from '~/domain/types'
 
 export const STATUS_TONE: Record<ApplicationStatus, { bg: string; ink: string }> = {
   applied: { bg: 'bg-sky', ink: 'text-sky-ink' },
@@ -42,7 +43,11 @@ export function formatDay(d: Date | string | number) {
 
 export function daysAgo(d: Date | string | number) {
   const days = Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)
-  if (days <= 0) return 'today'
-  if (days === 1) return 'yesterday'
+  if (days <= 0) {
+    return 'today'
+  }
+  if (days === 1) {
+    return 'yesterday'
+  }
   return `${days} days ago`
 }
