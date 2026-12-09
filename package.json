@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
+    "dev": "bun install && bun run db:up && bun run db:migrate && vite dev",
+    "dev:app": "vite dev",
+    "dev:docker": "docker compose --profile app up --build",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "bun run build && wrangler deploy",
@@ -18,9 +20,9 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "ci": "bun run format:check && bun run lint && bun run typecheck && bun run test",
-    "docker:up": "docker compose up --build",
-    "docker:down": "docker compose down",
-    "docker:reset": "docker compose down -v"
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose --profile app down",
+    "db:reset": "docker compose --profile app down -v"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
