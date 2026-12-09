@@ -1,44 +1,59 @@
 import { Effect } from 'effect'
 
-import { nextStatusForEmail } from '~/domain/status'
+import { planEmail } from '~/domain/emailPlan'
+import { extractJobDetails } from '~/domain/jobEmail'
 
 import { AUTO_APPLY_CONFIDENCE, EmailClassifier } from './classifier/EmailClassifier'
 import type { IncomingEmail } from './mail/types'
 import { Store } from './store/Store'
 
 /**
- * Glue between a mail source, the classifier, and storage. Not called by
- * anything yet; Gmail sync will run it from a cron trigger or a queue
- * consumer. Its type, Effect<Result, DatabaseError | ClassifierError | …,
- * Store | EmailClassifier>, says exactly what it needs and how it can fail,
- * so tests can provide fake layers for both services.
+ * One email through the pipeline, for one person:
  *
- * 1. Skip messages we've already seen (re-syncs are idempotent).
- * 2. Classify against open applications.
- * 3. Store the email; if confident, move the application in the same transaction.
+ * 1. Skip messages we've already stored (cheap check before paying for a classification).
+ * 2. Classify against their open applications.
+ * 3. Plan what the email means for the tracker (pure, domain/emailPlan.ts):
+ *    attach to an application (same thread, classifier match, or same
+ *    company), create one we didn't know about, or ignore it.
+ * 4. Execute the plan in one transaction (Store.applyEmail). The insert
+ *    there is idempotent, so a retry after a crash can't double-apply.
+ *
+ * Emails that aren't about a job search are never stored.
  */
-export const ingestEmail = Effect.fn('ingestEmail')(function* (msg: IncomingEmail) {
+export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, msg: IncomingEmail) {
   const store = yield* Store
   const classifier = yield* EmailClassifier
 
-  const existing = yield* store.findEmail(msg.provider, msg.providerMessageId)
-  if (existing) {
-    return { status: 'duplicate' as const, emailId: existing.id }
+  const known = yield* store.knownMessageIds(userId, msg.provider, [msg.providerMessageId])
+  if (known.size > 0) {
+    return { kind: 'duplicate' as const }
   }
 
-  const open = yield* store.listOpenApplications()
-  const result = yield* classifier.classify(
+  const apps = yield* store.listApplicationsForMatching(userId)
+  const open = apps.filter((a) => a.status === 'applied' || a.status === 'interviewing' || a.status === 'offer')
+  const classification = yield* classifier.classify(
     { fromAddress: msg.fromAddress, fromName: msg.fromName, subject: msg.subject, text: msg.text },
     open,
   )
+  const threadApplicationId = msg.threadId
+    ? yield* store.findThreadApplication(userId, msg.provider, msg.threadId)
+    : null
 
-  const target = open.find((a) => a.id === result.applicationId)
-  const confident = result.confidence >= AUTO_APPLY_CONFIDENCE && result.applicationConfidence >= AUTO_APPLY_CONFIDENCE
-  const next = target && confident ? nextStatusForEmail(target.status, result.intent) : null
+  const plan = planEmail({
+    email: msg,
+    classification,
+    details: extractJobDetails(msg),
+    threadApplicationId,
+    applications: apps,
+    threshold: AUTO_APPLY_CONFIDENCE,
+  })
+  if (plan.kind === 'ignore') {
+    return { kind: 'ignored' as const }
+  }
 
-  const email = yield* store.recordEmail(
+  return yield* store.applyEmail(
+    userId,
     {
-      applicationId: confident ? (target?.id ?? null) : null,
       provider: msg.provider,
       providerMessageId: msg.providerMessageId,
       threadId: msg.threadId,
@@ -47,16 +62,11 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (msg: IncomingEmai
       subject: msg.subject,
       snippet: msg.snippet,
       receivedAt: msg.receivedAt,
-      intent: result.intent,
-      intentConfidence: result.confidence,
-      classifiedBy: result.classifier,
+      intent: classification.intent,
+      intentConfidence: classification.confidence,
+      classifiedBy: classification.classifier,
       classifiedAt: new Date(),
     },
-    target && next ? { applicationId: target.id, to: next, source: 'email' } : undefined,
+    plan,
   )
-
-  if (target && next) {
-    return { status: 'applied' as const, emailId: email.id, applicationId: target.id, newStatus: next }
-  }
-  return { status: confident ? ('stored' as const) : ('needs_review' as const), emailId: email.id }
 })

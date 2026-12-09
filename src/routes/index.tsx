@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate, useRouteContext } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
@@ -19,6 +19,8 @@ export const Route = createFileRoute('/')({
 
 function Home() {
   const apps = Route.useLoaderData()
+  const { viewer } = useRouteContext({ from: '__root__' })
+  const mailbox = viewer.mailbox
   const { status } = Route.useSearch()
   const navigate = useNavigate({ from: '/' })
   const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, apps.filter((a) => a.status === s).length]))
@@ -33,10 +35,17 @@ function Home() {
         </h1>
         <p className="text-ink-soft mt-1">
           {apps.length === 0
-            ? 'Add the jobs you’ve applied to. Email sync comes next.'
+            ? mailbox?.startDate
+              ? 'We’re reading your inbox. Applications appear here as we find them.'
+              : 'Add the jobs you’ve applied to, or connect Gmail in Settings to find them for you.'
             : `${apps.length} applications · ${active} in progress · ${counts.offer ?? 0} ${counts.offer === 1 ? 'offer' : 'offers'}`}
         </p>
         {apps.length > 0 && <Progress counts={counts} total={apps.length} />}
+        {mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active' && (
+          <p className="text-muted mt-3 text-xs">
+            Still reading your inbox ({Math.round(mailbox.progress * 100)}%). New finds show up when you reload.
+          </p>
+        )}
       </section>
 
       {apps.length > 0 && (
@@ -73,6 +82,7 @@ function Home() {
                   <p className="truncate font-medium">{a.company}</p>
                   <p className="text-muted truncate text-sm">
                     {a.role}
+                    {a.source === 'email' && ' · from your inbox'}
                     {rounds > 0 && ` · ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`}
                   </p>
                 </div>

@@ -1,7 +1,14 @@
 import { relations } from 'drizzle-orm'
 import { index, integer, pgTable, real, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
-import { APPLICATION_STATUSES, EMAIL_INTENTS, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '~/domain/types'
+import {
+  APPLICATION_STATUSES,
+  CHANGE_SOURCES,
+  EMAIL_INTENTS,
+  INTERVIEW_KINDS,
+  INTERVIEW_OUTCOMES,
+  MAILBOX_STATUSES,
+} from '~/domain/types'
 
 // Postgres on PlanetScale, reached from Workers via Hyperdrive.
 // Conventions:
@@ -10,9 +17,9 @@ import { APPLICATION_STATUSES, EMAIL_INTENTS, INTERVIEW_KINDS, INTERVIEW_OUTCOME
 // - enum-like columns are plain `text` typed by Drizzle, not Postgres ENUM
 //   types. Postgres enums can't drop or rename values without a type
 //   rewrite; text + app-level validation (zod) keeps migrations trivial.
-//
-// No users table yet: single-user until auth lands. Adding `user_id` to
-// `applications` + `emails` is a one-migration change.
+// - every row a person owns carries `user_id` (applications, emails) or
+//   hangs off one that does (interviews, status_events). Store methods take
+//   the user id and filter on it, so one person can never read another's rows.
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
 const id = () => uuid('id').primaryKey().defaultRandom()
@@ -23,13 +30,86 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date())
 
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    /** Google's stable account id (`sub`). Null only for the local dev user. */
+    googleSub: text('google_sub'),
+    email: text('email').notNull(),
+    name: text('name'),
+    avatarUrl: text('avatar_url'),
+    /** Set when they finish onboarding (picked a start date, or chose to skip Gmail). */
+    onboardedAt: ts('onboarded_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('users_google_sub_uq').on(t.googleSub), uniqueIndex('users_email_uq').on(t.email)],
+)
+
+/**
+ * Sign-in sessions. The cookie holds a random token; we store only its
+ * SHA-256, so a leaked database (or backup) can't be replayed as logins.
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: ts('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+)
+
+/**
+ * A connected mailbox (one per user for now) and its sync state. See
+ * server/mail/sync.ts for how `cursor`, `window_seconds` and `lease_until`
+ * drive the sync.
+ */
+export const mailboxes = pgTable(
+  'mailboxes',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider', { enum: ['gmail'] }).notNull(),
+    address: text('address').notNull(),
+    /** OAuth refresh token, AES-GCM encrypted with TOKEN_ENCRYPTION_KEY (server/auth/crypto.ts). */
+    refreshTokenEnc: text('refresh_token_enc').notNull(),
+    status: text('status', { enum: MAILBOX_STATUSES }).notNull().default('active'),
+    startDate: ts('start_date'),
+    cursor: ts('cursor'),
+    windowSeconds: integer('window_seconds')
+      .notNull()
+      .default(7 * 24 * 3600),
+    /** A sync run owns the mailbox until this time. Stops two runs processing the same mail. */
+    leaseUntil: ts('lease_until'),
+    scanned: integer('scanned').notNull().default(0),
+    matched: integer('matched').notNull().default(0),
+    lastSyncedAt: ts('last_synced_at'),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('mailboxes_user_uq').on(t.userId)],
+)
+
 export const applications = pgTable(
   'applications',
   {
     id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     company: text('company').notNull(),
     role: text('role').notNull(),
     status: text('status', { enum: APPLICATION_STATUSES }).notNull().default('applied'),
+    /** "email" when sync created it. */
+    source: text('source', { enum: CHANGE_SOURCES }).notNull().default('manual'),
     location: text('location'),
     jobUrl: text('job_url'),
     /** Company email domain (e.g. "stripe.com"). The main key for matching inbound email. */
@@ -42,6 +122,7 @@ export const applications = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    index('applications_user_idx').on(t.userId, t.lastActivityAt),
     index('applications_status_idx').on(t.status),
     index('applications_domain_idx').on(t.companyDomain),
     index('applications_last_activity_idx').on(t.lastActivityAt),
@@ -79,11 +160,14 @@ export const emails = pgTable(
   'emails',
   {
     id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     applicationId: uuid('application_id').references(() => applications.id, {
       onDelete: 'set null',
     }),
     provider: text('provider', { enum: ['gmail'] }).notNull(),
-    /** Provider's message id; unique per provider so re-syncs are idempotent. */
+    /** Provider's message id; unique per user + provider so re-syncs are idempotent. */
     providerMessageId: text('provider_message_id').notNull(),
     threadId: text('thread_id'),
     fromAddress: text('from_address').notNull(),
@@ -100,8 +184,9 @@ export const emails = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex('emails_provider_message_uq').on(t.provider, t.providerMessageId),
+    uniqueIndex('emails_user_provider_message_uq').on(t.userId, t.provider, t.providerMessageId),
     index('emails_application_idx').on(t.applicationId),
+    index('emails_thread_idx').on(t.userId, t.threadId),
   ],
 )
 
@@ -119,7 +204,7 @@ export const statusEvents = pgTable(
       .references(() => applications.id, { onDelete: 'cascade' }),
     fromStatus: text('from_status', { enum: APPLICATION_STATUSES }),
     toStatus: text('to_status', { enum: APPLICATION_STATUSES }).notNull(),
-    source: text('source', { enum: ['manual', 'email'] }).notNull(),
+    source: text('source', { enum: CHANGE_SOURCES }).notNull(),
     emailId: uuid('email_id').references(() => emails.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
@@ -143,6 +228,8 @@ export const statusEventsRelations = relations(statusEvents, ({ one }) => ({
   application: one(applications, { fields: [statusEvents.applicationId], references: [applications.id] }),
 }))
 
+export type User = typeof users.$inferSelect
+export type Mailbox = typeof mailboxes.$inferSelect
 export type Application = typeof applications.$inferSelect
 export type Interview = typeof interviews.$inferSelect
 export type Email = typeof emails.$inferSelect
@@ -150,6 +237,9 @@ export type StatusEvent = typeof statusEvents.$inferSelect
 
 /** Everything Drizzle needs for typed queries + `with` relations. */
 export const schema = {
+  users,
+  sessions,
+  mailboxes,
   applications,
   interviews,
   emails,
