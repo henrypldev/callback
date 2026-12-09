@@ -1,7 +1,8 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
-import { CompanyTile, StatusPill, daysAgo } from '~/components/status'
+import { CompanyTile, StatusPicker, StatusPill, daysAgo } from '~/components/status'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
 import type { ApplicationStatus } from '~/domain/types'
 import { listApplications } from '~/server/applications'
@@ -19,6 +20,7 @@ export const Route = createFileRoute('/')({
 function Home() {
   const apps = Route.useLoaderData()
   const { status } = Route.useSearch()
+  const navigate = useNavigate({ from: '/' })
   const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, apps.filter((a) => a.status === s).length]))
   const active = apps.filter((a) => a.status === 'applied' || a.status === 'interviewing').length
   const visible = status ? apps.filter((a) => a.status === status) : apps
@@ -38,12 +40,22 @@ function Home() {
       </section>
 
       {apps.length > 0 && (
-        <nav className="flex flex-wrap gap-2">
-          <FilterChip label="All" count={apps.length} active={!status} />
-          {APPLICATION_STATUSES.map((s) => (
-            <FilterChip key={s} status={s} label={STATUS_LABELS[s]} count={counts[s] ?? 0} active={status === s} />
-          ))}
-        </nav>
+        <div className="-mx-1 overflow-x-auto px-1 pb-1">
+          <StatusPicker
+            label="Filter by status"
+            value={status ?? 'all'}
+            options={[
+              { value: 'all', label: 'All', count: apps.length },
+              ...APPLICATION_STATUSES.map((s) => ({
+                value: s,
+                label: STATUS_LABELS[s],
+                count: counts[s] ?? 0,
+                status: s,
+              })),
+            ]}
+            onValueChange={(next) => void navigate({ search: next === 'all' ? {} : { status: next } })}
+          />
+        </div>
       )}
 
       <ul className="space-y-2.5">
@@ -80,36 +92,12 @@ function Home() {
           <p className="text-muted mt-1 text-sm">
             One application at a time. You’ll always know where each one stands.
           </p>
-          <Link to="/applications/new" className="btn-primary mt-4">
+          <Button render={<Link to="/applications/new" />} className="btn-primary mt-4">
             Add your first application
-          </Link>
+          </Button>
         </div>
       )}
     </div>
-  )
-}
-
-function FilterChip({
-  label,
-  count,
-  active,
-  status,
-}: {
-  label: string
-  count: number
-  active: boolean
-  status?: (typeof APPLICATION_STATUSES)[number]
-}) {
-  return (
-    <Link
-      to="/"
-      search={status ? { status } : {}}
-      className={`rounded-full border px-3 py-1 text-sm transition ${
-        active ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink-soft hover:border-ink-soft/40'
-      }`}
-    >
-      {label} <span className={active ? 'text-paper/70' : 'text-muted'}>{count}</span>
-    </Link>
   )
 }
 

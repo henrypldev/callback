@@ -1,3 +1,5 @@
+/* Declares ui-sdk's cascade layer first so every rule below wins over it. */
+@import '@ui-sdk/core/layer.css';
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/newsreader';
@@ -39,7 +41,7 @@ html {
   @apply border-line bg-card rounded-2xl border shadow-[0_1px_0_rgba(24,30,22,0.04)];
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 data-disabled:opacity-50 data-pending:cursor-progress;
 }
 @utility btn-primary {
   @apply btn bg-ink text-paper hover:bg-ink-soft;
@@ -52,4 +54,114 @@ html {
 }
 @utility label {
   @apply text-muted mb-1 block text-xs font-medium tracking-wide uppercase;
+}
+@utility btn-danger {
+  @apply btn bg-peach-ink text-paper hover:bg-peach-ink/90;
+}
+
+/* ui-sdk parts render no styles. They expose state as data attributes
+   (data-checked, data-open, data-highlighted…), so the look lives here. */
+
+[data-slot='segmented-control'].segmented {
+  @apply border-line bg-card relative inline-flex gap-0.5 rounded-full border p-0.5;
+}
+.segmented-indicator {
+  @apply bg-ink absolute rounded-full transition-all duration-200 ease-out;
+  left: var(--segmented-control-indicator-left);
+  top: var(--segmented-control-indicator-top);
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+  &:not([data-visible]) {
+    @apply hidden;
+  }
+}
+.segmented-item {
+  @apply text-ink-soft hover:text-ink relative z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm whitespace-nowrap transition-colors outline-none;
+  &[data-checked] {
+    @apply text-paper hover:text-paper;
+  }
+  &:focus-visible {
+    @apply ring-ink-soft ring-offset-paper ring-2 ring-offset-2;
+  }
+}
+.segmented-count {
+  @apply text-muted text-xs tabular-nums;
+  [data-checked] > & {
+    @apply text-paper/70;
+  }
+}
+
+.select-trigger {
+  @apply flex items-center gap-2 text-left;
+  &[data-placeholder] {
+    @apply text-muted;
+  }
+  &[data-open] {
+    @apply border-ink-soft;
+  }
+}
+.popup-list {
+  @apply border-line bg-card text-ink shadow-ink/10 z-50 min-w-(--anchor-width) rounded-xl border p-1 shadow-lg;
+  max-height: min(18rem, var(--available-height));
+  overflow-y: auto;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 120ms,
+    scale 120ms;
+  &[data-starting-style],
+  &[data-ending-style] {
+    @apply scale-95 opacity-0;
+  }
+}
+.popup-item {
+  @apply flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none;
+  &[data-highlighted] {
+    @apply bg-stone/70;
+  }
+  &[data-selected] {
+    @apply font-medium;
+  }
+}
+
+.date-field {
+  @apply flex items-center tabular-nums;
+  &:focus-within {
+    @apply border-ink-soft;
+  }
+  & [data-slot='date-input-segment'] {
+    &[data-type='literal'] {
+      @apply text-muted px-px whitespace-pre;
+    }
+    &:not([data-type='literal']) {
+      @apply placeholder:text-muted w-[calc(2ch+4px)] rounded bg-transparent px-0.5 text-center caret-transparent outline-none selection:bg-transparent;
+      &:focus {
+        @apply bg-lavender text-lavender-ink;
+      }
+    }
+    &[data-type='year'] {
+      @apply w-[calc(4ch+4px)];
+    }
+  }
+  &[data-invalid] {
+    @apply border-peach-ink;
+  }
+}
+
+.dialog-backdrop {
+  @apply bg-ink/25 fixed inset-0 backdrop-blur-[2px] transition-opacity duration-150;
+  &[data-starting-style],
+  &[data-ending-style] {
+    @apply opacity-0;
+  }
+}
+.dialog {
+  @apply shadow-ink/10 fixed top-1/2 left-1/2 w-[calc(100vw-2.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 p-6 shadow-xl transition duration-150;
+  &[data-starting-style],
+  &[data-ending-style] {
+    @apply scale-95 opacity-0;
+  }
+}
+
+[data-slot='field'][data-invalid] .field {
+  @apply border-peach-ink;
 }
