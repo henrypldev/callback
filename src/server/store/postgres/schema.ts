@@ -5,6 +5,7 @@ import {
   APPLICATION_STATUSES,
   CHANGE_SOURCES,
   EMAIL_INTENTS,
+  EMAIL_PROVIDERS,
   INTERVIEW_KINDS,
   INTERVIEW_OUTCOMES,
   MAILBOX_STATUSES,
@@ -98,6 +99,35 @@ export const mailboxes = pgTable(
   (t) => [uniqueIndex('mailboxes_user_uq').on(t.userId)],
 )
 
+/**
+ * Forwarding addresses. The token is the address's local part, unique across
+ * everyone, and looked up on every incoming email. Counters and the Gmail
+ * confirmation live here too, so onboarding can show "we got it" live.
+ */
+export const inboxes = pgTable(
+  'inboxes',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text('token').notNull(),
+    received: integer('received').notNull().default(0),
+    matched: integer('matched').notNull().default(0),
+    lastReceivedAt: ts('last_received_at'),
+    lastForwardedBy: text('last_forwarded_by'),
+    forwardingCode: text('forwarding_code'),
+    forwardingUrl: text('forwarding_url'),
+    forwardingRequestedBy: text('forwarding_requested_by'),
+    forwardingRequestedAt: ts('forwarding_requested_at'),
+    /** Set when we opened Gmail's confirmation link ourselves and Google answered OK. */
+    forwardingConfirmedAt: ts('forwarding_confirmed_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('inboxes_user_uq').on(t.userId), uniqueIndex('inboxes_token_uq').on(t.token)],
+)
+
 export const applications = pgTable(
   'applications',
   {
@@ -166,7 +196,7 @@ export const emails = pgTable(
     applicationId: uuid('application_id').references(() => applications.id, {
       onDelete: 'set null',
     }),
-    provider: text('provider', { enum: ['gmail'] }).notNull(),
+    provider: text('provider', { enum: EMAIL_PROVIDERS }).notNull(),
     /** Provider's message id; unique per user + provider so re-syncs are idempotent. */
     providerMessageId: text('provider_message_id').notNull(),
     threadId: text('thread_id'),
@@ -230,6 +260,7 @@ export const statusEventsRelations = relations(statusEvents, ({ one }) => ({
 
 export type User = typeof users.$inferSelect
 export type Mailbox = typeof mailboxes.$inferSelect
+export type Inbox = typeof inboxes.$inferSelect
 export type Application = typeof applications.$inferSelect
 export type Interview = typeof interviews.$inferSelect
 export type Email = typeof emails.$inferSelect
@@ -240,6 +271,7 @@ export const schema = {
   users,
   sessions,
   mailboxes,
+  inboxes,
   applications,
   interviews,
   emails,

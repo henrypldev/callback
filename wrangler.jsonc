@@ -12,10 +12,16 @@
   "ai": { "binding": "AI" },
   "vars": {
     "CLASSIFIER": "heuristic",
+    // Forwarded mail arrives at <token>@this domain. Point an Email Routing
+    // catch-all rule for it at this Worker (README → "Email forwarding").
+    "INBOUND_EMAIL_DOMAIN": "",
+    // Optional Gmail API sync over OAuth. Off: it needs Google's restricted
+    // gmail.readonly scope (verification + yearly security assessment).
+    "GMAIL_API_SYNC": "off",
     // Gmail sync steps per cron run. Keep 1 on the Workers free plan (50 outbound requests per run).
     "SYNC_STEPS_PER_RUN": "1",
   },
-  // Every minute: mailboxes still backfilling get a step each run, caught-up ones every 10 minutes.
+  // Only does anything when GMAIL_API_SYNC is "on". Every minute: mailboxes still backfilling get a step each run, caught-up ones every 10 minutes.
   "triggers": { "crons": ["* * * * *"] },
   // Secrets (set with `wrangler secret put`, or .dev.vars locally):
   //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY
