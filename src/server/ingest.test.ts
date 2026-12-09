@@ -20,13 +20,26 @@ const fakeClassifier = (confidence: number) =>
     EmailClassifier.of({
       name: 'fake',
       classify: (_email, candidates) =>
-        Effect.succeed({ intent: 'rejection', confidence, applicationId: candidates[0]?.id ?? null, applicationConfidence: confidence, classifier: 'fake' }),
+        Effect.succeed({
+          intent: 'rejection',
+          confidence,
+          applicationId: candidates[0]?.id ?? null,
+          applicationConfidence: confidence,
+          classifier: 'fake',
+        }),
     }),
   )
 
 const msg = (id: string): IncomingEmail => ({
-  provider: 'gmail', providerMessageId: id, threadId: null, fromAddress: 'talent@acme.com', fromName: null,
-  subject: 'Your application', snippet: 'Unfortunately…', text: 'Unfortunately…', receivedAt: new Date(),
+  provider: 'gmail',
+  providerMessageId: id,
+  threadId: null,
+  fromAddress: 'talent@acme.com',
+  fromName: null,
+  subject: 'Your application',
+  snippet: 'Unfortunately…',
+  text: 'Unfortunately…',
+  receivedAt: new Date(),
 })
 
 describe.skipIf(!url)('ingestEmail (postgres)', async () => {
@@ -43,16 +56,29 @@ describe.skipIf(!url)('ingestEmail (postgres)', async () => {
   afterAll(() => client.end())
 
   it('moves an application to rejected on a confident rejection, once', async () => {
-    const app = await run(Effect.flatMap(Store, (s) => s.createApplication({ company: 'Acme', role: 'RN', status: 'interviewing', appliedAt: new Date() })), 1)
+    const app = await run(
+      Effect.flatMap(Store, (s) =>
+        s.createApplication({ company: 'Acme', role: 'RN', status: 'interviewing', appliedAt: new Date() }),
+      ),
+      1,
+    )
     expect(await run(ingestEmail(msg('m1')), 0.95)).toMatchObject({ status: 'applied', newStatus: 'rejected' })
     expect(await run(ingestEmail(msg('m1')), 0.95)).toMatchObject({ status: 'duplicate' })
-    const detail = await run(Effect.flatMap(Store, (s) => s.getApplication(app.id)), 1)
+    const detail = await run(
+      Effect.flatMap(Store, (s) => s.getApplication(app.id)),
+      1,
+    )
     expect(detail.status).toBe('rejected')
     expect(detail.statusEvents[0]).toMatchObject({ source: 'email', fromStatus: 'interviewing' })
   })
 
   it('stores but does not act on low-confidence classifications', async () => {
-    await run(Effect.flatMap(Store, (s) => s.createApplication({ company: 'Acme', role: 'RN', status: 'applied', appliedAt: new Date() })), 1)
+    await run(
+      Effect.flatMap(Store, (s) =>
+        s.createApplication({ company: 'Acme', role: 'RN', status: 'applied', appliedAt: new Date() }),
+      ),
+      1,
+    )
     expect(await run(ingestEmail(msg('m2')), 0.5)).toMatchObject({ status: 'needs_review' })
   })
 })

@@ -29,7 +29,12 @@ describe('heuristic classifier', () => {
   })
 
   it('matches by company name when the domain is unknown', async () => {
-    const r = await classify({ fromAddress: 'noreply@greenhouse.io', fromName: null, subject: 'Next steps with Globex', text: 'Please share your availability.' })
+    const r = await classify({
+      fromAddress: 'noreply@greenhouse.io',
+      fromName: null,
+      subject: 'Next steps with Globex',
+      text: 'Please share your availability.',
+    })
     expect(r.intent).toBe('interview_invite')
     expect(r.applicationId).toBe('a2')
   })

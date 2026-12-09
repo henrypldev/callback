@@ -2,6 +2,7 @@ import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-r
 import { useServerFn } from '@tanstack/react-start'
 import { useState, type FormEvent } from 'react'
 import { ApplicationForm } from '~/components/ApplicationForm'
+import { formText } from '~/lib/form'
 import { CompanyTile, StatusPill, formatDay } from '~/components/status'
 import {
   APPLICATION_STATUSES,
@@ -43,7 +44,9 @@ function ApplicationDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/" className="text-sm text-muted hover:text-ink">← All applications</Link>
+      <Link to="/" className="text-sm text-muted hover:text-ink">
+        ← All applications
+      </Link>
 
       <section className="flex items-start gap-4">
         <CompanyTile company={app.company} status={app.status} size="lg" />
@@ -56,13 +59,17 @@ function ApplicationDetail() {
             {app.jobUrl && (
               <>
                 {' · '}
-                <a href={app.jobUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">Posting</a>
+                <a href={app.jobUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                  Posting
+                </a>
               </>
             )}
           </p>
         </div>
         {!editing && (
-          <button className="btn-ghost" onClick={() => setEditing(true)}>Edit</button>
+          <button className="btn-ghost" onClick={() => setEditing(true)}>
+            Edit
+          </button>
         )}
       </section>
 
@@ -90,7 +97,9 @@ function ApplicationDetail() {
                     await refresh()
                   }}
                   className={`rounded-full border px-3 py-1 text-sm transition ${
-                    app.status === s ? 'border-ink bg-ink text-paper' : 'border-line text-ink-soft hover:border-ink-soft/40'
+                    app.status === s
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-line text-ink-soft hover:border-ink-soft/40'
                   }`}
                 >
                   {STATUS_LABELS[s]}
@@ -134,10 +143,10 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
     await add({
       data: {
         applicationId: app.id,
-        kind: String(f.get('kind')) as InterviewKind,
+        kind: formText(f, 'kind') as InterviewKind,
         outcome: 'scheduled',
-        scheduledAt: f.get('scheduledAt') ? new Date(String(f.get('scheduledAt'))) : null,
-        notes: String(f.get('notes') ?? '').trim() || null,
+        scheduledAt: formText(f, 'scheduledAt') ? new Date(formText(f, 'scheduledAt')) : null,
+        notes: formText(f, 'notes') || null,
       },
     })
     setAdding(false)
@@ -148,7 +157,11 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
     <section className="space-y-2.5">
       <div className="flex items-center justify-between">
         <h2 className="font-serif text-2xl tracking-tight">Interviews</h2>
-        {!adding && <button className="btn-ghost" onClick={() => setAdding(true)}>+ Add round</button>}
+        {!adding && (
+          <button className="btn-ghost" onClick={() => setAdding(true)}>
+            + Add round
+          </button>
+        )}
       </div>
 
       {app.interviews.length === 0 && !adding && (
@@ -157,7 +170,10 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
 
       <ol className="space-y-2">
         {app.interviews.map((i) => (
-          <li key={i.id} className={`card flex items-center gap-3 p-3.5 ${i.outcome === 'cancelled' ? 'opacity-60' : ''}`}>
+          <li
+            key={i.id}
+            className={`card flex items-center gap-3 p-3.5 ${i.outcome === 'cancelled' ? 'opacity-60' : ''}`}
+          >
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-lavender font-serif text-lg text-lavender-ink">
               {i.round}
             </span>
@@ -188,7 +204,9 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
               }}
             >
               {INTERVIEW_OUTCOMES.map((o) => (
-                <option key={o} value={o}>{o[0]!.toUpperCase() + o.slice(1)}</option>
+                <option key={o} value={o}>
+                  {o[0]!.toUpperCase() + o.slice(1)}
+                </option>
               ))}
             </select>
             <button
@@ -209,9 +227,15 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
         <form onSubmit={handleAdd} className="card grid gap-3 p-4 sm:grid-cols-[1fr_1fr]">
           <label>
             <span className="label">Round {app.interviews.length + 1}</span>
-            <select name="kind" className="field" defaultValue={app.interviews.length === 0 ? 'recruiter_screen' : 'technical'}>
+            <select
+              name="kind"
+              className="field"
+              defaultValue={app.interviews.length === 0 ? 'recruiter_screen' : 'technical'}
+            >
               {INTERVIEW_KINDS.map((k) => (
-                <option key={k} value={k}>{INTERVIEW_KIND_LABELS[k]}</option>
+                <option key={k} value={k}>
+                  {INTERVIEW_KIND_LABELS[k]}
+                </option>
               ))}
             </select>
           </label>
@@ -224,8 +248,12 @@ function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void>
             <input name="notes" className="field" placeholder="Who, prep, links…" />
           </label>
           <div className="flex justify-end gap-2 sm:col-span-2">
-            <button type="button" className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button>
-            <button type="submit" className="btn-primary">Add round</button>
+            <button type="button" className="btn-ghost" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              Add round
+            </button>
           </div>
         </form>
       )}

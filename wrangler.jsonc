@@ -17,9 +17,9 @@
       // Placeholder: replace with the id from
       // `wrangler hyperdrive create job-tracker --connection-string="<PlanetScale URL>"`.
       "id": "00000000000000000000000000000000",
-      // Used by `pnpm dev` instead of the real Hyperdrive. Override with
+      // Used by `bun run dev` instead of the real Hyperdrive. Override with
       // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
-      "localConnectionString": "postgres://postgres:postgres@localhost:5432/job_tracker"
-    }
-  ]
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/job_tracker",
+    },
+  ],
 }

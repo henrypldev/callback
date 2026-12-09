@@ -6,26 +6,43 @@ Rejected, interview invites move it to Interviewing.
 
 Stack: [TanStack Start](https://tanstack.com/start) on Cloudflare Workers,
 [Effect](https://effect.website) on the server, Postgres via Drizzle,
-Tailwind v4.
+Tailwind v4. [Bun](https://bun.com) is the package manager, formatter,
+linter and type checker.
 
 ## Run it locally
 
-You need Node 22+, pnpm and a Postgres (any: Docker, Postgres.app, Neon…).
+You need Bun 1.4.6+ and a Postgres (any: Docker, Postgres.app, Neon…).
+`bun lint` is new in 1.4.6; until that's on the stable channel, run
+`bun upgrade --canary`.
 
 ```sh
-pnpm install
+bun install
 createdb job_tracker   # or point DATABASE_URL at any Postgres
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/job_tracker pnpm db:migrate
-pnpm dev               # http://localhost:5173
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/job_tracker bun run db:migrate
+bun run dev              # http://localhost:5173
 ```
 
-`pnpm dev` connects through the `localConnectionString` in `wrangler.jsonc`
+`bun run dev` connects through the `localConnectionString` in `wrangler.jsonc`
 (override with `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`).
 
 ```sh
-pnpm test                                         # unit tests
-TEST_DATABASE_URL=postgres://… pnpm test          # + store contract & ingest tests on real Postgres
-pnpm typecheck && pnpm build
+bun run test                                  # unit tests (Vitest)
+TEST_DATABASE_URL=postgres://… bun run test   # + store contract & ingest tests on real Postgres
+bun run ci                                    # format check, lint, typecheck, tests
+```
+
+| Task       | Command                                 | Config                 |
+| ---------- | --------------------------------------- | ---------------------- |
+| Format     | `bun run format` (`bun fmt`)            | `bunfig.toml` `[fmt]`  |
+| Lint       | `bun run lint` (`bun lint`, type-aware) | `bunfig.toml` `[lint]` |
+| Type check | `bun run typecheck` (`bun check`)       | `tsconfig.json`        |
+| Test       | `bun run test` (Vitest)                 | `vitest.config.ts`     |
+
+The scripts pass `--no-script` so `bun lint` runs the built-in linter rather
+than recursing into the `lint` script of the same name.
+
+```sh
+bun run build
 ```
 
 ## Deploy (Cloudflare + PlanetScale Postgres)
@@ -33,8 +50,8 @@ pnpm typecheck && pnpm build
 ```sh
 npx wrangler hyperdrive create job-tracker --connection-string="<PlanetScale Postgres URL>"
 # paste the returned id into wrangler.jsonc → hyperdrive[0].id
-DATABASE_URL="<PlanetScale URL>" pnpm db:migrate
-pnpm deploy
+DATABASE_URL="<PlanetScale URL>" bun run db:migrate
+bun run deploy
 ```
 
 Not on Cloudflare's Hyperdrive? Remove the `hyperdrive` block and set a
@@ -67,9 +84,9 @@ to the client. Each one validates its input with an Effect Schema on the
 server.
 
 **Effect on the server, plain React on the client.** Server code is written
-as Effect programs that ask for *services* (`yield* Store`,
+as Effect programs that ask for _services_ (`yield* Store`,
 `yield* EmailClassifier`) instead of importing implementations. Which
-implementation you get is decided by *layers* provided at the edge
+implementation you get is decided by _layers_ provided at the edge
 (`runServer` in `src/server/runtime.ts`). Two payoffs: errors are part of
 the type (`DatabaseError | ApplicationNotFound`), and tests swap in fakes
 with `Effect.provide(fakeLayer)` and no mocking library.
@@ -88,7 +105,7 @@ works with any Postgres (PlanetScale, Neon, Supabase, RDS, local).
 **Hyperdrive.** Opening a Postgres connection costs several round trips
 (TCP, TLS, auth). Hyperdrive is a Cloudflare-run pool that sits near the
 Worker and keeps warm connections to the real database, so "connect per
-request" is a short hop. It's exposed as a *binding*: a typed object
+request" is a short hop. It's exposed as a _binding_: a typed object
 (`env.HYPERDRIVE`) injected by the runtime, declared in `wrangler.jsonc`,
 with no credentials in code.
 

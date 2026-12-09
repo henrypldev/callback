@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { Effect, Layer } from 'effect'
-import { Store } from './Store'
+import { Store, type StoreShape } from './Store'
 
 /**
  * Behaviour every storage adapter must have. A new adapter (SQLite, MySQL,
@@ -16,18 +16,32 @@ export function storeContract(
     beforeEach(reset)
     afterAll(close)
 
-    // Promise-style facade over the service so assertions read plainly.
-    const store = new Proxy({} as { [K in keyof Store['Service']]: (...args: Parameters<Store['Service'][K]>) => Promise<Effect.Success<ReturnType<Store['Service'][K]>>> }, {
-      get: (_, method: string) => (...args: unknown[]) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const s = yield* Store
-            return yield* ((s as any)[method](...args) as Effect.Effect<unknown, unknown>)
-          }).pipe(Effect.provide(layer)),
-        ),
-    })
+    const service = await Effect.runPromise(
+      Effect.gen(function* () {
+        return yield* Store
+      }).pipe(Effect.provide(layer)),
+    )
 
-    const base = { company: 'Acme', role: 'Mobile Engineer', status: 'applied' as const, appliedAt: new Date('2026-11-20T12:00:00Z') }
+    // Promise-style facade over the service so assertions read plainly:
+    // `await store.createApplication(...)` runs the Effect it returns.
+    type Promised = {
+      [K in keyof StoreShape]: (
+        ...args: Parameters<StoreShape[K]>
+      ) => Promise<Effect.Success<ReturnType<StoreShape[K]>>>
+    }
+    const store = new Proxy(service, {
+      get: (target, method) => {
+        const fn = Reflect.get(target, method) as (...args: unknown[]) => Effect.Effect<unknown, unknown>
+        return (...args: unknown[]) => Effect.runPromise(fn(...args))
+      },
+    }) as unknown as Promised
+
+    const base = {
+      company: 'Acme',
+      role: 'Mobile Engineer',
+      status: 'applied' as const,
+      appliedAt: new Date('2026-11-20T12:00:00Z'),
+    }
 
     it('creates an application with an initial status event', async () => {
       const app = await store.createApplication({ ...base, companyDomain: 'acme.com' })
@@ -40,7 +54,9 @@ export function storeContract(
 
     it('changes status once and logs the transition', async () => {
       const app = await store.createApplication(base)
-      expect(await store.changeStatus({ applicationId: app.id, to: 'rejected', source: 'manual' })).toEqual({ from: 'applied' })
+      expect(await store.changeStatus({ applicationId: app.id, to: 'rejected', source: 'manual' })).toEqual({
+        from: 'applied',
+      })
       expect(await store.changeStatus({ applicationId: app.id, to: 'rejected', source: 'manual' })).toBeNull()
       const detail = await store.getApplication(app.id)
       expect(detail?.status).toBe('rejected')
@@ -54,7 +70,10 @@ export function storeContract(
       expect([r1.round, r2.round]).toEqual([1, 2])
       await store.updateInterview(r1.id, { outcome: 'completed' })
       const detail = await store.getApplication(app.id)
-      expect(detail?.interviews.map((i: { round: number; outcome: string }) => [i.round, i.outcome])).toEqual([[1, 'completed'], [2, 'scheduled']])
+      expect(detail?.interviews.map((i: { round: number; outcome: string }) => [i.round, i.outcome])).toEqual([
+        [1, 'completed'],
+        [2, 'scheduled'],
+      ])
     })
 
     it('lists only open applications for email matching', async () => {
@@ -68,9 +87,19 @@ export function storeContract(
       const app = await store.createApplication(base)
       const email = await store.recordEmail(
         {
-          applicationId: app.id, provider: 'gmail', providerMessageId: 'm1', threadId: null,
-          fromAddress: 'talent@acme.com', fromName: null, subject: 'Update', snippet: null,
-          receivedAt: new Date(), intent: 'rejection', intentConfidence: 0.95, classifiedBy: 'test', classifiedAt: new Date(),
+          applicationId: app.id,
+          provider: 'gmail',
+          providerMessageId: 'm1',
+          threadId: null,
+          fromAddress: 'talent@acme.com',
+          fromName: null,
+          subject: 'Update',
+          snippet: null,
+          receivedAt: new Date(),
+          intent: 'rejection',
+          intentConfidence: 0.95,
+          classifiedBy: 'test',
+          classifiedAt: new Date(),
         },
         { applicationId: app.id, to: 'rejected', source: 'email' },
       )

@@ -1,13 +1,7 @@
 // Shared vocabulary for the app. Kept free of DB/runtime imports so the
 // client, the server, and tests can all use it.
 
-export const APPLICATION_STATUSES = [
-  'applied',
-  'interviewing',
-  'offer',
-  'rejected',
-  'withdrawn',
-] as const
+export const APPLICATION_STATUSES = ['applied', 'interviewing', 'offer', 'rejected', 'withdrawn'] as const
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
@@ -46,13 +40,7 @@ export type InterviewOutcome = (typeof INTERVIEW_OUTCOMES)[number]
  * What an email *means* for an application. This is the label set the
  * classifier picks from (Jev's "list choice" maps onto it 1:1).
  */
-export const EMAIL_INTENTS = [
-  'application_confirmation',
-  'interview_invite',
-  'rejection',
-  'offer',
-  'other',
-] as const
+export const EMAIL_INTENTS = ['application_confirmation', 'interview_invite', 'rejection', 'offer', 'other'] as const
 export type EmailIntent = (typeof EMAIL_INTENTS)[number]
 
 /** Where a status change came from. Lets the UI show "moved by email". */

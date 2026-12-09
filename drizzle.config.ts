@@ -1,7 +1,7 @@
 import { defineConfig } from 'drizzle-kit'
 
-// `pnpm db:generate` diffs schema.ts against ./migrations and writes SQL.
-// `pnpm db:migrate` applies pending migrations to DATABASE_URL (local
+// `bun run db:generate` diffs schema.ts against ./migrations and writes SQL.
+// `bun run db:migrate` applies pending migrations to DATABASE_URL (local
 // Postgres in dev, the PlanetScale direct connection string for prod).
 // Migrations go straight to Postgres, not through Hyperdrive.
 export default defineConfig({
