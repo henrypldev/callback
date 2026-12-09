@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local overrides (never commit .dev.vars).
+# Use the Jev classifier locally (needs CF_REMOTE_BINDINGS=1 and a Cloudflare login):
+# CLASSIFIER=jev

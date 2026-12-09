@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "job-tracker",
+  "compatibility_date": "2026-12-01",
+  // Needed by the `pg` driver (it uses Node's net/tls APIs).
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "@tanstack/react-start/server-entry",
+  "observability": { "enabled": true },
+  // Workers AI, used for the Jev email classifier (model "typesafe/jev").
+  // Only called when CLASSIFIER is "jev".
+  "ai": { "binding": "AI" },
+  "vars": { "CLASSIFIER": "heuristic" },
+  "hyperdrive": [
+    {
+      // Exposed to server code as `env.HYPERDRIVE` (import { env } from 'cloudflare:workers').
+      "binding": "HYPERDRIVE",
+      // Placeholder: replace with the id from
+      // `wrangler hyperdrive create job-tracker --connection-string="<PlanetScale URL>"`.
+      "id": "00000000000000000000000000000000",
+      // Used by `pnpm dev` instead of the real Hyperdrive. Override with
+      // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/job_tracker"
+    }
+  ]
+}

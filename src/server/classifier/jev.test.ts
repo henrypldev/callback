@@ -1,0 +1,35 @@
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+import { EmailClassifier } from './EmailClassifier'
+import { JevClassifierLayer, type JevRunner } from './jev'
+
+describe('Jev classifier adapter', () => {
+  it('builds Jev questions and maps answers back', async () => {
+    let sent: any
+    const fakeAi: JevRunner = {
+      run: async (_model, input) => {
+        sent = input
+        return {
+          model: 'jev-1.13.0',
+          answers: {
+            intent: { type: 'choice', choice: 'rejection', confidence: 0.97, probabilities: {} },
+            application: { type: 'choice', choice: 'a1', confidence: 0.91, probabilities: {} },
+          },
+        }
+      },
+    }
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const c = yield* EmailClassifier
+        return yield* c.classify(
+          { fromAddress: 'talent@acme.com', fromName: null, subject: 'Update', text: 'Unfortunately…' },
+          [{ id: 'a1', company: 'Acme', role: 'Mobile Engineer', companyDomain: 'acme.com' }],
+        )
+      }).pipe(Effect.provide(JevClassifierLayer(fakeAi))),
+    )
+    expect(Object.keys(sent.questions)).toEqual(['intent', 'application'])
+    expect(sent.questions.application.criteria).toHaveProperty('a1')
+    expect(sent.questions.application.criteria).toHaveProperty('none')
+    expect(result).toMatchObject({ intent: 'rejection', confidence: 0.97, applicationId: 'a1', applicationConfidence: 0.91, classifier: 'jev-1.13.0' })
+  })
+})
