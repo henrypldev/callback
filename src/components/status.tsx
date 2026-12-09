@@ -1,5 +1,8 @@
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
+
 import { STATUS_LABELS } from '~/domain/types'
 import type { ApplicationStatus } from '~/domain/types'
+import { useSyncedState } from '~/lib/useSyncedState'
 
 export const STATUS_TONE: Record<ApplicationStatus, { bg: string; ink: string }> = {
   applied: { bg: 'bg-sky', ink: 'text-sky-ink' },
@@ -50,4 +53,54 @@ export function daysAgo(d: Date | string | number) {
     return 'yesterday'
   }
   return `${days} days ago`
+}
+
+const STATUS_DOT: Record<ApplicationStatus, string> = {
+  applied: 'bg-sky-ink/60',
+  interviewing: 'bg-lavender-ink/70',
+  offer: 'bg-sage-ink',
+  rejected: 'bg-peach-ink/50',
+  withdrawn: 'bg-stone-ink/40',
+}
+
+/**
+ * One row of status choices. A SegmentedControl gives it radio semantics, one
+ * tab stop and arrow keys, which a row of plain buttons didn't have.
+ */
+export function StatusPicker<T extends string>({
+  label,
+  options,
+  value,
+  onValueChange,
+}: {
+  label: string
+  options: ReadonlyArray<{ value: T; label: string; count?: number; status?: ApplicationStatus }>
+  value: T
+  /** A rejected Promise puts the previous choice back. */
+  onValueChange: (value: T) => void | Promise<void>
+}) {
+  const [shown, setShown] = useSyncedState(value)
+  return (
+    <SegmentedControl
+      aria-label={label}
+      value={shown}
+      onValueChange={(next) => {
+        const match = options.find((o) => o.value === next)
+        if (match) {
+          setShown(match.value)
+          Promise.resolve(onValueChange(match.value)).catch(() => setShown(value))
+        }
+      }}
+      className="segmented"
+    >
+      <SegmentedControlIndicator className="segmented-indicator" />
+      {options.map((o) => (
+        <SegmentedControlItem key={o.value} value={o.value} className="segmented-item">
+          {o.status && <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS_DOT[o.status]}`} />}
+          {o.label}
+          {o.count !== undefined && <span className="segmented-count">{o.count}</span>}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  )
 }
