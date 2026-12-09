@@ -50,7 +50,7 @@ export function ApplicationForm({ initial, submitLabel, onSave, onCancel }: Prop
   }
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="card space-y-4 p-5">
+    <form onSubmit={(e) => void handleSubmit(e)} className="cb-group cb-group__body space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Company" name="company" required defaultValue={initial?.company ?? ''} placeholder="Acme" />
         <TextField
@@ -80,17 +80,17 @@ export function ApplicationForm({ initial, submitLabel, onSave, onCancel }: Prop
       />
       <TextareaField label="Notes" name="notes" rows={3} defaultValue={initial?.notes ?? ''} />
       {error && (
-        <p role="alert" className="text-peach-ink text-sm">
+        <p role="alert" className="cb-alert">
           {error}
         </p>
       )}
       <div className="flex justify-end gap-2">
         {onCancel && (
-          <Button onClick={onCancel} className="btn-ghost">
+          <Button onClick={onCancel} className="cb-btn cb-btn--secondary">
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={pending} focusableWhenDisabled className="btn-primary">
+        <Button type="submit" disabled={pending} focusableWhenDisabled className="cb-btn cb-btn--primary">
           {pending ? 'Saving…' : submitLabel}
         </Button>
       </div>

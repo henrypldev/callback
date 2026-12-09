@@ -1,41 +1,38 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
+import type { ReactNode, SVGProps } from 'react'
 
 import { STATUS_LABELS } from '~/domain/types'
 import type { ApplicationStatus } from '~/domain/types'
 import { useSyncedState } from '~/lib/useSyncedState'
 
-export const STATUS_TONE: Record<ApplicationStatus, { bg: string; ink: string }> = {
-  applied: { bg: 'bg-sky', ink: 'text-sky-ink' },
-  interviewing: { bg: 'bg-lavender', ink: 'text-lavender-ink' },
-  offer: { bg: 'bg-sage', ink: 'text-sage-ink' },
-  rejected: { bg: 'bg-peach', ink: 'text-peach-ink' },
-  withdrawn: { bg: 'bg-stone', ink: 'text-stone-ink' },
+import { CheckIcon, CrossIcon, SendIcon, UndoIcon, VideoIcon } from './ui/icons'
+
+type TileKind = 'applied' | 'interview' | 'offer' | 'closed'
+
+/** Each status maps to an event kind of the design system: its tile, glyph and pill. */
+export const STATUS_LOOK: Record<
+  ApplicationStatus,
+  { tile: TileKind; pill: string; dot: string; Icon: (p: SVGProps<SVGSVGElement>) => ReactNode }
+> = {
+  applied: { tile: 'applied', pill: 'applied', dot: 'var(--purple)', Icon: SendIcon },
+  interviewing: { tile: 'interview', pill: 'interviewing', dot: 'var(--accent)', Icon: VideoIcon },
+  offer: { tile: 'offer', pill: 'offer', dot: 'var(--live)', Icon: CheckIcon },
+  rejected: { tile: 'closed', pill: 'closed', dot: 'var(--tile-closed-bottom)', Icon: CrossIcon },
+  withdrawn: { tile: 'closed', pill: 'closed', dot: 'var(--tile-closed-bottom)', Icon: UndoIcon },
 }
 
+/** Rejections and withdrawals share calm grey: never red. */
 export function StatusPill({ status }: { status: ApplicationStatus }) {
-  const tone = STATUS_TONE[status]
-  return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${tone.bg} ${tone.ink}`}>
-      {STATUS_LABELS[status]}
-    </span>
-  )
+  return <span className={`cb-pill cb-pill--${STATUS_LOOK[status].pill}`}>{STATUS_LABELS[status]}</span>
 }
 
-/** Pastel square with the company initial, echoing GoP's section icons. */
-export function CompanyTile({
-  company,
-  status,
-  size = 'md',
-}: {
-  company: string
-  status: ApplicationStatus
-  size?: 'md' | 'lg'
-}) {
-  const tone = STATUS_TONE[status]
-  const dims = size === 'lg' ? 'size-14 text-2xl rounded-2xl' : 'size-10 text-lg rounded-xl'
+/** Gradient icon tile that says what state an application is in. */
+export function StatusTile({ status, size = 'lg' }: { status: ApplicationStatus; size?: 'lg' | 'md' | 'sm' }) {
+  const { tile, Icon } = STATUS_LOOK[status]
+  const sized = size === 'lg' ? '' : `cb-tile--${size}`
   return (
-    <span className={`grid shrink-0 place-items-center font-serif ${dims} ${tone.bg} ${tone.ink}`}>
-      {company.trim().charAt(0).toUpperCase() || '?'}
+    <span className={`cb-tile ${sized} cb-tile--${tile}`}>
+      <Icon />
     </span>
   )
 }
@@ -47,20 +44,12 @@ export function formatDay(d: Date | string | number) {
 export function daysAgo(d: Date | string | number) {
   const days = Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)
   if (days <= 0) {
-    return 'today'
+    return 'Today'
   }
   if (days === 1) {
-    return 'yesterday'
+    return 'Yesterday'
   }
   return `${days} days ago`
-}
-
-const STATUS_DOT: Record<ApplicationStatus, string> = {
-  applied: 'bg-sky-ink/60',
-  interviewing: 'bg-lavender-ink/70',
-  offer: 'bg-sage-ink',
-  rejected: 'bg-peach-ink/50',
-  withdrawn: 'bg-stone-ink/40',
 }
 
 /**
@@ -91,14 +80,16 @@ export function StatusPicker<T extends string>({
           Promise.resolve(onValueChange(match.value)).catch(() => setShown(value))
         }
       }}
-      className="segmented"
+      className="cb-segmented"
     >
-      <SegmentedControlIndicator className="segmented-indicator" />
+      <SegmentedControlIndicator className="cb-segmented__indicator" />
       {options.map((o) => (
-        <SegmentedControlItem key={o.value} value={o.value} className="segmented-item">
-          {o.status && <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS_DOT[o.status]}`} />}
+        <SegmentedControlItem key={o.value} value={o.value} className="cb-segmented__item">
+          {o.status && (
+            <span aria-hidden="true" className="cb-segmented__dot" style={{ background: STATUS_LOOK[o.status].dot }} />
+          )}
           {o.label}
-          {o.count !== undefined && <span className="segmented-count">{o.count}</span>}
+          {o.count !== undefined && <span className="cb-segmented__count">{o.count}</span>}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>

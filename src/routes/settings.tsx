@@ -13,6 +13,7 @@ import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
 import { formatDay } from '~/components/status'
+import { MailIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
 import { disconnectGmail, signOut, syncNow } from '~/server/account'
 
@@ -54,116 +55,157 @@ function Settings() {
   }
 
   return (
-    <div className="space-y-6">
-      <Link to="/" className="text-muted hover:text-ink text-sm">
-        ← All applications
-      </Link>
-      <h1 className="font-serif text-3xl tracking-tight">Settings</h1>
+    <div className="space-y-10">
+      <h1 className="text-page-title">Settings</h1>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-serif text-xl">Gmail</h2>
-        {!mailbox && (
-          <>
-            <p className="text-ink-soft text-sm">Not connected. Connect Gmail to track applications automatically.</p>
-            <Button render={<a href="/auth/google/start?intent=gmail" />} className="btn-primary">
-              Connect Gmail
-            </Button>
-          </>
-        )}
-        {mailbox && (
-          <>
-            <p className="text-ink-soft text-sm">
-              <strong>{mailbox.address}</strong>
-              {mailbox.startDate && <> · reading email since {formatDay(mailbox.startDate)}</>}
-            </p>
-            {mailbox.status === 'needs_reauth' ? (
-              <div className="space-y-2">
-                <p role="alert" className="text-peach-ink text-sm">
-                  Google stopped letting us read this inbox (access was revoked or expired). Reconnect to keep syncing.
-                </p>
-                <Button render={<a href="/auth/google/start?intent=gmail" />} className="btn-primary">
-                  Reconnect Gmail
+      <section>
+        <h2 className="cb-section">Gmail</h2>
+        <div className="cb-group">
+          {!mailbox ? (
+            <div className="cb-conn">
+              <div className="cb-conn__head">
+                <span className="cb-tile cb-tile--closed">
+                  <MailIcon />
+                </span>
+                <div className="cb-row__main">
+                  <p className="cb-row__title">Not connected</p>
+                  <p className="cb-row__meta">Connect Gmail to track applications automatically.</p>
+                </div>
+                <Button render={<a href="/auth/google/start?intent=gmail" />} className="cb-btn cb-btn--primary">
+                  Connect Gmail
                 </Button>
               </div>
-            ) : (
-              <p className="text-muted text-sm">
-                {mailbox.caughtUp ? 'Up to date' : `Catching up: ${Math.round(mailbox.progress * 100)}%`} ·{' '}
-                {mailbox.scanned} emails checked · {mailbox.matched} matched
-                {mailbox.lastSyncedAt && ` · last checked ${new Date(mailbox.lastSyncedAt).toLocaleString()}`}
-              </p>
-            )}
-            {mailbox.lastError && mailbox.status === 'active' && (
-              <p className="text-muted text-xs">Last error: {mailbox.lastError}</p>
-            )}
-            {message && (
-              <p className="text-ink-soft text-sm" aria-live="polite">
-                {message}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {mailbox.status === 'active' && mailbox.startDate && (
-                <Button className="btn-ghost border-line border" disabled={syncing} onClick={() => void runSync()}>
-                  {syncing ? 'Checking…' : 'Check for new email'}
-                </Button>
-              )}
-              {!mailbox.startDate && (
-                <Button render={<Link to="/onboarding" />} className="btn-primary">
-                  Choose a start date
-                </Button>
-              )}
-              <AlertDialog pendingAnnouncement="Disconnecting Gmail">
-                <AlertDialogTrigger className="btn-ghost text-peach-ink">Disconnect Gmail</AlertDialogTrigger>
-                <AlertDialogBackdrop className="dialog-backdrop" />
-                <AlertDialogContent className="dialog card max-w-sm text-left">
-                  <AlertDialogTitle className="font-serif text-2xl tracking-tight">Disconnect Gmail?</AlertDialogTitle>
-                  <AlertDialogDescription className="text-ink-soft mt-1 text-sm">
-                    We’ll stop reading your inbox and tell Google to revoke our access. Your applications stay.
-                  </AlertDialogDescription>
-                  <AlertDialogClose
-                    value="confirm"
-                    data-agent-confirm="Disconnects Gmail and revokes access"
-                    action={async () => {
-                      await disconnect()
-                      await router.invalidate()
-                    }}
-                    render={(props, state) => (
-                      <div className="mt-5 space-y-2">
-                        {state.error !== undefined && state.error !== null && (
-                          <p role="alert" className="text-peach-ink text-sm">
-                            {errorMessage(state.error)}
-                          </p>
-                        )}
-                        <div className="flex justify-end gap-2">
-                          <AlertDialogClose className="btn-ghost">Stay connected</AlertDialogClose>
-                          <button type="button" {...props} className="btn-danger">
-                            {state.pending ? 'Disconnecting…' : 'Disconnect'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  />
-                </AlertDialogContent>
-              </AlertDialog>
             </div>
-          </>
-        )}
+          ) : (
+            <div className="cb-conn">
+              <div className="cb-conn__head">
+                <span className="cb-tile cb-tile--closed">
+                  <MailIcon />
+                </span>
+                <div className="cb-row__main">
+                  <p className="cb-row__title">{mailbox.address}</p>
+                  <p className="cb-row__meta">
+                    {mailbox.startDate ? `Reading email since ${formatDay(mailbox.startDate)}` : 'No start date yet'}
+                  </p>
+                </div>
+                {mailbox.status === 'needs_reauth' ? (
+                  <span className="cb-conn__status cb-conn__status--warning">
+                    <span className="cb-dot cb-dot--warning" />
+                    Needs reconnecting
+                  </span>
+                ) : (
+                  <span className="cb-conn__status">
+                    <span className="cb-dot cb-dot--live" />
+                    {mailbox.caughtUp ? 'Up to date' : `Catching up ${Math.round(mailbox.progress * 100)}%`}
+                  </span>
+                )}
+              </div>
+              {mailbox.status === 'needs_reauth' ? (
+                <div className="cb-conn__sub">
+                  <span role="alert">
+                    Google stopped letting us read this inbox (access was revoked or expired). Reconnect to keep
+                    syncing.
+                  </span>
+                  <Button render={<a href="/auth/google/start?intent=gmail" />} className="cb-btn cb-btn--primary">
+                    Reconnect Gmail
+                  </Button>
+                </div>
+              ) : (
+                <div className="cb-conn__sub">
+                  <span>
+                    {mailbox.scanned} emails checked · {mailbox.matched} matched
+                  </span>
+                  {mailbox.lastSyncedAt && (
+                    <span>
+                      Last checked{' '}
+                      {new Date(mailbox.lastSyncedAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
+              {mailbox.lastError && mailbox.status === 'active' && (
+                <p className="cb-help sm:ml-14">Last error: {mailbox.lastError}</p>
+              )}
+              {message && (
+                <p className="text-meta text-body-2 mt-3 sm:ml-14" aria-live="polite">
+                  {message}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2 sm:ml-14">
+                {mailbox.status === 'active' && mailbox.startDate && (
+                  <Button className="cb-btn cb-btn--secondary" disabled={syncing} onClick={() => void runSync()}>
+                    {syncing ? 'Checking…' : 'Check for new email'}
+                  </Button>
+                )}
+                {!mailbox.startDate && (
+                  <Button render={<Link to="/onboarding" />} className="cb-btn cb-btn--primary">
+                    Choose a start date
+                  </Button>
+                )}
+                <AlertDialog pendingAnnouncement="Disconnecting Gmail">
+                  <AlertDialogTrigger className="cb-btn cb-btn--ghost">Disconnect Gmail</AlertDialogTrigger>
+                  <AlertDialogBackdrop className="cb-backdrop" />
+                  <AlertDialogContent className="cb-dialog cb-dialog--sm">
+                    <AlertDialogTitle className="cb-dialog__title">Disconnect Gmail?</AlertDialogTitle>
+                    <AlertDialogDescription className="cb-dialog__body">
+                      We’ll stop reading your inbox and tell Google to revoke our access. Your applications stay.
+                    </AlertDialogDescription>
+                    <AlertDialogClose
+                      value="confirm"
+                      data-agent-confirm="Disconnects Gmail and revokes access"
+                      action={async () => {
+                        await disconnect()
+                        await router.invalidate()
+                      }}
+                      render={(props, state) => (
+                        <div className="mt-6 space-y-3">
+                          {state.error !== undefined && state.error !== null && (
+                            <p role="alert" className="cb-alert">
+                              {errorMessage(state.error)}
+                            </p>
+                          )}
+                          <div className="flex justify-end gap-2">
+                            <AlertDialogClose className="cb-btn cb-btn--secondary">Stay connected</AlertDialogClose>
+                            <button type="button" {...props} className="cb-btn cb-btn--final">
+                              {state.pending ? 'Disconnecting…' : 'Disconnect'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    />
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="font-serif text-xl">Account</h2>
-        <p className="text-ink-soft text-sm">
-          Signed in as <strong>{viewer.user?.email}</strong>
-        </p>
-        <Button
-          className="btn-ghost border-line border"
-          onClick={async () => {
-            await logout()
-            await router.invalidate()
-            await navigate({ to: '/signin' })
-          }}
-        >
-          Sign out
-        </Button>
+      <section>
+        <h2 className="cb-section">Account</h2>
+        <div className="cb-group">
+          <div className="cb-row">
+            <div className="cb-row__main">
+              <p className="cb-row__title">{viewer.user?.email}</p>
+              <p className="cb-row__meta">Signed in</p>
+            </div>
+            <Button
+              className="cb-btn cb-btn--secondary"
+              onClick={async () => {
+                await logout()
+                await router.invalidate()
+                await navigate({ to: '/signin' })
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
       </section>
     </div>
   )

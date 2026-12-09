@@ -5,7 +5,9 @@ import { Schema } from 'effect'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { Brand } from '~/components/Brand'
 import { DateField } from '~/components/ui/fields'
+import { CrossIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
 import { errorMessage, formText } from '~/lib/form'
 import { skipGmail, startSync, syncNow } from '~/server/account'
 import type { MailboxView } from '~/server/account'
@@ -32,17 +34,18 @@ function Onboarding() {
   const step = !mailbox || mailbox.status === 'needs_reauth' ? 1 : mailbox.startDate ? 3 : 2
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-xl space-y-8">
+      <Brand />
       <div>
-        <p className="text-muted text-sm">Step {step} of 3</p>
-        <h1 className="font-serif text-3xl leading-tight tracking-tight">
+        <p className="text-small text-secondary">Step {step} of 3</p>
+        <h1 className="text-page-title mt-1">
           {step === 1 && 'Let your inbox do the tracking.'}
           {step === 2 && 'How far back should we look?'}
           {step === 3 && 'Finding your applications…'}
         </h1>
       </div>
       {error && (
-        <p role="alert" className="text-peach-ink text-sm">
+        <p role="alert" className="cb-alert">
           {ERRORS.get(error) ?? ERRORS.get('failed')}
         </p>
       )}
@@ -58,25 +61,41 @@ function ConnectGmail({ configured, reconnect }: { configured: boolean; reconnec
   const router = useRouter()
   const skip = useServerFn(skipGmail)
   return (
-    <div className="card space-y-4 p-5">
-      <ul className="text-ink-soft list-disc space-y-1.5 pl-5 text-sm">
-        <li>We find the confirmation emails for jobs you’ve applied to and add them for you.</li>
-        <li>Rejections move a job to Rejected. Interview invites add a round.</li>
-        <li>
-          Access is <strong>read-only</strong>: we can’t send, delete or change anything in your inbox.
+    <div className="space-y-6">
+      <ul className="cb-group">
+        <li className="cb-row">
+          <span className="cb-tile cb-tile--md cb-tile--applied">
+            <SendIcon />
+          </span>
+          <p className="text-body">We find the confirmation emails for jobs you’ve applied to and add them for you.</p>
         </li>
-        <li>We keep the sender, subject and a short preview of job emails only. Everything else is skipped.</li>
+        <li className="cb-row">
+          <span className="cb-tile cb-tile--md cb-tile--interview">
+            <VideoIcon />
+          </span>
+          <p className="text-body">Interview invites add a round.</p>
+        </li>
+        <li className="cb-row">
+          <span className="cb-tile cb-tile--md cb-tile--closed">
+            <CrossIcon />
+          </span>
+          <p className="text-body">Rejections move a job to Rejected.</p>
+        </li>
       </ul>
+      <p className="text-meta text-secondary">
+        Access is <b className="text-ink font-medium">read-only</b>: we can’t send, delete or change anything in your
+        inbox. We keep the sender, subject and a short preview of job emails only. Everything else is skipped.
+      </p>
       {configured ? (
-        <Button render={<a href="/auth/google/start?intent=gmail" />} className="btn-primary w-full">
+        <Button render={<a href="/auth/google/start?intent=gmail" />} className="cb-btn cb-btn--primary w-full">
           {reconnect ? 'Reconnect Gmail' : 'Connect Gmail'}
         </Button>
       ) : (
-        <p className="text-muted text-sm">{ERRORS.get('not_configured')}</p>
+        <p className="cb-alert">{ERRORS.get('not_configured')}</p>
       )}
       {!reconnect && (
         <Button
-          className="btn-ghost w-full"
+          className="cb-btn cb-btn--ghost -mt-3 w-full"
           onClick={async () => {
             await skip()
             await router.invalidate()
@@ -118,17 +137,17 @@ function PickStartDate({ address }: { address: string }) {
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="card space-y-4 p-5">
-      <p className="text-ink-soft text-sm">
-        Connected <strong>{address}</strong>. Pick when your job search started. We’ll read emails from then on, and
-        keep up with new ones automatically.
+    <form onSubmit={(e) => void submit(e)} className="cb-group cb-group__body space-y-5">
+      <p className="text-body text-body-2">
+        Connected <b className="text-ink font-medium">{address}</b>. Pick when your job search started. We’ll read
+        emails from then on, and keep up with new ones automatically.
       </p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Quick start dates">
         {[1, 3, 6].map((n) => (
           <Button
             key={n}
             type="button"
-            className="btn-ghost border-line aria-pressed:bg-ink aria-pressed:text-paper border"
+            className="cb-chip"
             aria-pressed={day === monthsAgo(n)}
             onClick={() => setDay(monthsAgo(n))}
           >
@@ -139,11 +158,11 @@ function PickStartDate({ address }: { address: string }) {
       {/* Keyed so a quick pick re-mounts the uncontrolled date input with the new day. */}
       <DateField key={day} label="Start date" name="startDate" required defaultValue={day} />
       {error && (
-        <p role="alert" className="text-peach-ink text-sm">
+        <p role="alert" className="cb-alert">
           {error}
         </p>
       )}
-      <Button type="submit" className="btn-primary w-full" disabled={pending}>
+      <Button type="submit" className="cb-btn cb-btn--primary w-full" disabled={pending}>
         {pending ? 'Starting…' : 'Start scanning'}
       </Button>
     </form>
@@ -208,23 +227,23 @@ function Syncing({ initial }: { initial: MailboxView }) {
 
   const pct = Math.round(mailbox.progress * 100)
   return (
-    <div className="card space-y-4 p-5">
+    <div className="cb-group cb-group__body space-y-4">
       <div
-        className="bg-line h-2 overflow-hidden rounded-full"
+        className="cb-progress"
         role="progressbar"
         aria-label="Inbox scan progress"
         aria-valuenow={pct}
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <div className="bg-sage-ink h-full rounded-full transition-all" style={{ width: `${pct}%` }} />
+        <div style={{ width: `${pct}%` }} />
       </div>
-      <p className="text-ink-soft text-sm" aria-live="polite">
+      <p className="text-body text-body-2" aria-live="polite">
         {mailbox.caughtUp ? 'All caught up. ' : `Scanned up to ${formatCursor(mailbox.cursor)}. `}
         {mailbox.scanned} emails checked, {mailbox.matched} matched to applications.
       </p>
-      {problem && <p className="text-muted text-xs">Retrying: {problem}</p>}
-      <Button render={<Link to="/" />} className="btn-primary w-full">
+      {problem && <p className="cb-help">Retrying: {problem}</p>}
+      <Button render={<Link to="/" />} className="cb-btn cb-btn--primary w-full">
         {mailbox.caughtUp ? 'See your applications' : 'Go to your tracker (we’ll keep going)'}
       </Button>
     </div>

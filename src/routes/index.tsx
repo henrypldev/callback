@@ -2,9 +2,9 @@ import { Link, createFileRoute, useNavigate, useRouteContext } from '@tanstack/r
 import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
-import { CompanyTile, StatusPicker, StatusPill, daysAgo } from '~/components/status'
+import { StatusPicker, StatusPill, StatusTile, daysAgo } from '~/components/status'
+import { InboxIcon, PlusIcon, SendIcon } from '~/components/ui/icons'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
-import type { ApplicationStatus } from '~/domain/types'
 import { listApplications } from '~/server/applications'
 
 export const Route = createFileRoute('/')({
@@ -27,26 +27,44 @@ function Home() {
   const active = apps.filter((a) => a.status === 'applied' || a.status === 'interviewing').length
   const visible = status ? apps.filter((a) => a.status === status) : apps
 
+  const offers = counts.offer ?? 0
+  const syncing = mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active'
+
   return (
-    <div className="space-y-6">
-      <section>
-        <h1 className="font-serif text-4xl leading-tight tracking-tight">
-          {apps.length === 0 ? 'Your search starts here.' : 'Keep it going.'}
-        </h1>
-        <p className="text-ink-soft mt-1">
-          {apps.length === 0
-            ? mailbox?.startDate
-              ? 'We’re reading your inbox. Applications appear here as we find them.'
-              : 'Add the jobs you’ve applied to, or connect Gmail in Settings to find them for you.'
-            : `${apps.length} applications · ${active} in progress · ${counts.offer ?? 0} ${counts.offer === 1 ? 'offer' : 'offers'}`}
-        </p>
-        {apps.length > 0 && <Progress counts={counts} total={apps.length} />}
-        {mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active' && (
-          <p className="text-muted mt-3 text-xs">
-            Still reading your inbox ({Math.round(mailbox.progress * 100)}%). New finds show up when you reload.
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-page-title">Applications</h1>
+          <p className="text-meta text-secondary mt-1">
+            {apps.length === 0
+              ? mailbox?.startDate
+                ? 'We’re reading your inbox. Applications appear here as we find them.'
+                : 'Add the jobs you’ve applied to, or connect Gmail in Settings to find them for you.'
+              : `${apps.length} tracked · ${active} in progress · ${offers} ${offers === 1 ? 'offer' : 'offers'}`}
           </p>
+        </div>
+        {apps.length > 0 && (
+          <Button render={<Link to="/applications/new" />} className="cb-btn cb-btn--primary">
+            <PlusIcon />
+            Add application
+          </Button>
         )}
-      </section>
+      </header>
+
+      {syncing && (
+        <div className="cb-group">
+          <div className="cb-row">
+            <span className="cb-tile cb-tile--md cb-tile--closed">
+              <InboxIcon />
+            </span>
+            <div className="cb-row__main">
+              <p className="text-body">Still reading your inbox</p>
+              <p className="cb-row__meta">New finds show up when you reload.</p>
+            </div>
+            <span className="cb-row__time">{Math.round(mailbox.progress * 100)}%</span>
+          </div>
+        </div>
+      )}
 
       {apps.length > 0 && (
         <div className="-mx-1 overflow-x-auto px-1 pb-1">
@@ -67,70 +85,53 @@ function Home() {
         </div>
       )}
 
-      <ul className="space-y-2.5">
-        {visible.map((a) => {
-          const rounds = a.interviews.filter((i) => i.outcome !== 'cancelled').length
-          return (
-            <li key={a.id}>
-              <Link
-                to="/applications/$id"
-                params={{ id: a.id }}
-                className="card hover:border-ink-soft/40 flex items-center gap-3 p-3.5 transition"
-              >
-                <CompanyTile company={a.company} status={a.status} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{a.company}</p>
-                  <p className="text-muted truncate text-sm">
-                    {a.role}
-                    {a.source === 'email' && ' · from your inbox'}
-                    {rounds > 0 && ` · ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <StatusPill status={a.status} />
-                  <span className="text-muted text-xs">{daysAgo(a.lastActivityAt)}</span>
-                </div>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+      {visible.length > 0 && (
+        <ul className="cb-group">
+          {visible.map((a) => {
+            const rounds = a.interviews.filter((i) => i.outcome !== 'cancelled').length
+            return (
+              <li key={a.id}>
+                <Link to="/applications/$id" params={{ id: a.id }} className="cb-row">
+                  <StatusTile status={a.status} />
+                  <div className="cb-row__main">
+                    <p className="cb-row__title">{a.company}</p>
+                    <p className="cb-row__meta truncate">
+                      {a.role}
+                      {a.source === 'email' && ' · from your inbox'}
+                      {rounds > 0 && ` · ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`}
+                    </p>
+                  </div>
+                  <div className="cb-row__side">
+                    <StatusPill status={a.status} />
+                    <span className="cb-row__time text-small font-normal">{daysAgo(a.lastActivityAt)}</span>
+                  </div>
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {apps.length > 0 && visible.length === 0 && (
+        <p className="text-meta text-secondary">None in {STATUS_LABELS[status ?? 'applied']} right now.</p>
+      )}
 
       {apps.length === 0 && (
-        <div className="card p-6 text-center">
-          <p className="font-serif text-xl">Nothing here yet</p>
-          <p className="text-muted mt-1 text-sm">
-            One application at a time. You’ll always know where each one stands.
-          </p>
-          <Button render={<Link to="/applications/new" />} className="btn-primary mt-4">
-            Add your first application
-          </Button>
+        <div className="cb-group">
+          <div className="cb-group__body flex flex-col items-center py-12 text-center">
+            <span className="cb-tile cb-tile--applied">
+              <SendIcon />
+            </span>
+            <p className="text-card-title mt-4">Nothing here yet</p>
+            <p className="text-meta text-secondary mt-1 max-w-sm">
+              One application at a time. You’ll always know where each one stands.
+            </p>
+            <Button render={<Link to="/applications/new" />} className="cb-btn cb-btn--primary mt-5">
+              Add your first application
+            </Button>
+          </div>
         </div>
       )}
-    </div>
-  )
-}
-
-/** Segmented bar like GoP's section progress, one segment per status. */
-function Progress({ counts, total }: { counts: Record<string, number>; total: number }) {
-  const tones = {
-    applied: 'bg-sky-ink/60',
-    interviewing: 'bg-lavender-ink/70',
-    offer: 'bg-sage-ink',
-    rejected: 'bg-peach-ink/40',
-    withdrawn: 'bg-stone-ink/30',
-  } satisfies Record<ApplicationStatus, string>
-  return (
-    <div className="mt-4 flex h-1.5 gap-1">
-      {APPLICATION_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
-        <span
-          key={s}
-          className={`rounded-full ${tones[s]}`}
-          style={{ flexGrow: counts[s] ?? 0, flexBasis: 0 }}
-          title={`${STATUS_LABELS[s]}: ${counts[s]}`}
-        />
-      ))}
-      {total === 0 && <span className="bg-line flex-1 rounded-full" />}
     </div>
   )
 }
