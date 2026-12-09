@@ -1,8 +1,9 @@
 # Callback (placeholder name)
 
-A job-hunt tracker: log applications, track interview rounds, and (soon) let
-your inbox update everything for you: rejection emails move a job to
-Rejected, interview invites move it to Interviewing.
+A job-hunt tracker: sign in with Google, connect Gmail (read-only), and it
+finds the jobs you applied to, moves them to Rejected when the rejection
+arrives, and adds interview rounds from invites. You can still log and edit
+everything by hand.
 
 Stack: [TanStack Start](https://tanstack.com/start) on Cloudflare Workers,
 [Effect](https://effect.website) on the server, Postgres via Drizzle,
@@ -20,7 +21,9 @@ Colima) running.
 bun run dev
 ```
 
-Open http://localhost:5173. That one script installs dependencies, starts
+Open http://localhost:5173 and pick **Continue as local developer** (only
+offered by `vite dev`), or set up Google below to try the real sign-in and
+Gmail sync. That one script installs dependencies, starts
 Postgres in Docker (`compose.yaml`), waits until it's healthy, applies
 migrations, then runs the dev server on your machine with hot reload. Data
 persists between runs.
@@ -56,13 +59,80 @@ bun run ci                                    # format check, lint, typecheck, t
 bun run build
 ```
 
+## Google sign-in and Gmail
+
+Sign-in and Gmail use one Google OAuth client that you create. Self-hosters:
+this is the only Google setup there is.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a
+   project, then **APIs & Services → Library → Gmail API → Enable**.
+2. **Google Auth Platform → Branding**: app name, support email. **Audience**:
+   External (or Internal if everyone is in your Google Workspace). While the
+   app is in _Testing_, add yourself under **Test users**. **Data access**:
+   add the scopes `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`
+   and `.../auth/gmail.readonly`.
+3. **Clients → Create client → Web application**. Authorized redirect URIs:
+   `http://localhost:5173/auth/google/callback` for dev and
+   `https://<your domain>/auth/google/callback` for production.
+4. Put the client id and secret, and a fresh encryption key, in `.dev.vars`
+   (see `.dev.vars.example`) for dev, and as secrets in production:
+
+   ```sh
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   openssl rand -base64 32 | npx wrangler secret put TOKEN_ENCRYPTION_KEY
+   ```
+
+   Keep `TOKEN_ENCRYPTION_KEY` safe: lose it and every connected inbox has to
+   reconnect (the app asks people to, it doesn't break).
+
+**Know before you rely on it.** `gmail.readonly` is a Google _restricted_
+scope. In _Testing_, Google expires refresh tokens after 7 days, so sync
+stops weekly until you reconnect (Settings shows a Reconnect button).
+Publishing the app to _In production_ lifts that, but for restricted scopes
+Google then requires app verification plus a yearly third-party security
+assessment (CASA) before strangers can connect, and caps unverified apps at
+100 users. A Workspace _Internal_ app avoids both for people in your own
+organization.
+
+### How it works
+
+- **Sign in** asks only for `openid email profile`. **Connect Gmail** is a
+  second consent in onboarding that adds `gmail.readonly` with offline
+  access, so Google returns a refresh token for background sync.
+- **Onboarding**: connect Gmail → pick the date your search started → the
+  page runs sync steps back to back and shows progress. You can leave; the
+  cron finishes the backfill.
+- **Sync** (`src/server/mail/sync.ts`) walks forward in time from that date
+  in adaptive windows (Gmail search with `after:`/`before:`), oldest email
+  first, so a confirmation creates the application before the rejection
+  closes it. The cursor is saved after each window. Once it reaches "now",
+  the same walk keeps you up to date: a Cron Trigger runs every minute,
+  stepping mailboxes that are behind and checking caught-up ones every 10
+  minutes.
+- **Each email** is classified (heuristic or Jev), then
+  `domain/emailPlan.ts` decides: attach it to an application (same thread,
+  classifier match, or same company), create an application it reveals, or
+  drop it. Only job emails are stored, and only sender, subject and preview.
+
 ## Deploy (Cloudflare + PlanetScale Postgres)
 
 ```sh
 npx wrangler hyperdrive create job-tracker --connection-string="<PlanetScale Postgres URL>"
 # paste the returned id into wrangler.jsonc → hyperdrive[0].id
 DATABASE_URL="<PlanetScale URL>" bun run db:migrate
+# Google secrets: see "Google sign-in and Gmail" above
 bun run deploy
+```
+
+The Cron Trigger in `wrangler.jsonc` deploys with the Worker. On the Workers
+free plan keep `SYNC_STEPS_PER_RUN` at 1 (each step makes up to ~30 requests
+to Google; free Workers get 50 per run). On a paid plan raise it to sync more
+mailboxes per minute. Trigger the cron locally while `bun run dev` runs:
+
+```sh
+curl -X POST "http://localhost:5173/cdn-cgi/local/explorer/api/local/scheduled?worker=job-tracker" \
+  -H 'content-type: application/json' -d '{"cron":"* * * * *"}'
 ```
 
 Not on Cloudflare's Hyperdrive? Remove the `hyperdrive` block and set a
@@ -72,15 +142,18 @@ Not on Cloudflare's Hyperdrive? Remove the `hyperdrive` block and set a
 
 ```
 src/
-  domain/            pure types + rules (status state machine), no I/O
+  domain/            pure types + rules (status machine, email → plan), no I/O
   server/
     applications.ts  TanStack server functions (the RPC layer the UI calls)
+    account.ts       server functions for viewer, onboarding, Gmail connection
     runtime.ts       runServer(): provides Effect layers per request
+    auth/            Google OAuth (PKCE), sessions, token encryption
     errors.ts        typed errors
     store/           Store service + adapters (postgres/), shared contract tests
     classifier/      EmailClassifier service: heuristic (default) and Jev
-    ingest.ts        email → classify → store → maybe change status
-    mail/            MailSource seam for Gmail sync (next)
+    ingest.ts        email → classify → plan → store (one transaction)
+    mail/            MailProvider seam, Gmail client, sync walk
+  server.ts          Worker entry: TanStack fetch + cron `scheduled` handler
   routes/            pages (file-based routing)
   components/
 migrations/postgres  SQL generated by drizzle-kit
@@ -128,6 +201,24 @@ values, which would make every vocabulary change a painful migration.
 makes automatic (email-driven) changes auditable and undoable, and is what
 the "ask for feedback after a late-stage rejection" feature will key off
 (`shouldRequestFeedback` in `domain/status.ts`).
+
+**Accounts and isolation.** Every row a person owns carries `user_id` (or
+hangs off an application that does), and every Store method takes the user
+id and filters on it. Someone else's id behaves exactly like a missing one,
+so a guessed UUID in a URL leaks nothing. Sessions are random tokens in an
+HttpOnly, SameSite=Lax cookie; the database stores only their SHA-256.
+
+**Encrypted Gmail tokens.** A refresh token is a long-lived key to an inbox,
+so it's sealed with AES-256-GCM before it reaches Postgres
+(`auth/crypto.ts`), bound to its owner's id. A leaked database or backup is
+useless without `TOKEN_ENCRYPTION_KEY`, which lives only in Worker secrets.
+
+**Idempotent, crash-safe sync.** A lease on the mailbox row lets one sync
+step run at a time (the onboarding page and the cron can't double-process).
+Progress is saved per window, a crash replays at most one window, and
+replays are harmless: stored message ids are skipped, and the email insert
+is `ON CONFLICT DO NOTHING` inside the same transaction that changes the
+status.
 
 **Classification with Jev.** [Jev](https://developers.cloudflare.com/ai/models/typesafe/jev/)
 (TypeSafe) is a classifier, not a chatbot: it takes a `state` and named

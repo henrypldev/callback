@@ -1,3 +1,11 @@
-# Copy to .dev.vars for local overrides (never commit .dev.vars).
+# Copy to .dev.vars for local secrets (never commit .dev.vars).
+
+# Google sign-in + Gmail (README → "Google sign-in and Gmail").
+# Leave these out and use "Continue as local developer" on the sign-in page.
+# GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+# GOOGLE_CLIENT_SECRET=GOCSPX-...
+# Encrypts Gmail refresh tokens at rest. Generate with: openssl rand -base64 32
+# TOKEN_ENCRYPTION_KEY=
+
 # Use the Jev classifier locally (needs CF_REMOTE_BINDINGS=1 and a Cloudflare login):
 # CLASSIFIER=jev

@@ -1,14 +1,57 @@
-import type { ApplicationStatus, ChangeSource, EmailIntent, InterviewKind, InterviewOutcome } from './types'
+import type {
+  ApplicationStatus,
+  ChangeSource,
+  EmailIntent,
+  InterviewKind,
+  InterviewOutcome,
+  MailboxStatus,
+} from './types'
 
 // Plain data shapes shared by every storage adapter. Deliberately not
 // inferred from Drizzle: a SQLite, MySQL or Mongo adapter should be able to
 // return these without importing the Postgres schema.
+
+export interface User {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  /** Null until they finish onboarding. */
+  onboardedAt: Date | null
+  createdAt: Date
+}
+
+/**
+ * A connected Gmail account and where its sync has got to. The encrypted
+ * refresh token is deliberately not on this type: only the sync code asks
+ * the store for it, so it can't leak into a page by accident.
+ */
+export interface Mailbox {
+  id: string
+  userId: string
+  provider: 'gmail'
+  address: string
+  status: MailboxStatus
+  /** The person's chosen start date. Null until onboarding finishes. */
+  startDate: Date | null
+  /** Every message received before this instant has been processed. */
+  cursor: Date | null
+  /** Size of the next search window. Shrinks on busy days, grows on quiet ones. */
+  windowSeconds: number
+  scanned: number
+  matched: number
+  lastSyncedAt: Date | null
+  lastError: string | null
+  createdAt: Date
+}
 
 export interface Application {
   id: string
   company: string
   role: string
   status: ApplicationStatus
+  /** "email" when sync created it from an inbox message. */
+  source: ChangeSource
   location: string | null
   jobUrl: string | null
   companyDomain: string | null

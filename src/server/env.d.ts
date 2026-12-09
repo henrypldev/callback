@@ -7,6 +7,11 @@ declare global {
     interface Env {
       /** Direct Postgres URL. Used when there's no HYPERDRIVE binding. */
       DATABASE_URL?: string
+      /** OAuth client from Google Cloud Console (README → "Google sign-in and Gmail"). */
+      GOOGLE_CLIENT_ID?: string
+      GOOGLE_CLIENT_SECRET?: string
+      /** 32 random bytes, base64. Encrypts Gmail refresh tokens at rest. `openssl rand -base64 32` */
+      TOKEN_ENCRYPTION_KEY?: string
     }
   }
 

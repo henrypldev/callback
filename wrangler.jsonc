@@ -4,12 +4,21 @@
   "compatibility_date": "2026-12-01",
   // Needed by the `pg` driver (it uses Node's net/tls APIs).
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry",
+  // TanStack Start's handler plus our cron handler (src/server.ts).
+  "main": "src/server.ts",
   "observability": { "enabled": true },
   // Workers AI, used for the Jev email classifier (model "typesafe/jev").
   // Only called when CLASSIFIER is "jev".
   "ai": { "binding": "AI" },
-  "vars": { "CLASSIFIER": "heuristic" },
+  "vars": {
+    "CLASSIFIER": "heuristic",
+    // Gmail sync steps per cron run. Keep 1 on the Workers free plan (50 outbound requests per run).
+    "SYNC_STEPS_PER_RUN": "1",
+  },
+  // Every minute: mailboxes still backfilling get a step each run, caught-up ones every 10 minutes.
+  "triggers": { "crons": ["* * * * *"] },
+  // Secrets (set with `wrangler secret put`, or .dev.vars locally):
+  //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY
   "hyperdrive": [
     {
       // Exposed to server code as `env.HYPERDRIVE` (import { env } from 'cloudflare:workers').

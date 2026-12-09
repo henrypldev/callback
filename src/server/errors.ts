@@ -32,3 +32,54 @@ export class ClassifierError extends Schema.TaggedError<ClassifierError>()('Clas
   classifier: Schema.String,
   cause: Schema.Defect(),
 }) {}
+
+export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()('NotSignedIn', {}) {
+  override get message() {
+    return 'Please sign in again'
+  }
+}
+
+/** A required secret or var is missing. `name` says which, so the fix is obvious from the log. */
+export class NotConfigured extends Schema.TaggedError<NotConfigured>()('NotConfigured', {
+  name: Schema.String,
+}) {
+  override get message() {
+    return `Server is missing configuration: ${this.name}. See README → "Google sign-in and Gmail".`
+  }
+}
+
+/** Google said the grant is no longer valid (revoked, expired, password changed). The person must reconnect. */
+export class MailAuthError extends Schema.TaggedError<MailAuthError>()('MailAuthError', {
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return 'Gmail access has expired. Reconnect Gmail to keep syncing.'
+  }
+}
+
+/** Any other failure talking to Google (network, 5xx, quota). Retried on the next run. */
+export class MailError extends Schema.TaggedError<MailError>()('MailError', {
+  operation: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `Gmail request failed (${this.operation})`
+  }
+}
+
+/** The OAuth callback couldn't complete (bad state, denied consent, missing scope). */
+export class OAuthError extends Schema.TaggedError<OAuthError>()('OAuthError', {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `Google sign-in failed: ${this.reason}`
+  }
+}
+
+export class TokenCryptoError extends Schema.TaggedError<TokenCryptoError>()('TokenCryptoError', {
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return 'Could not decrypt a stored token'
+  }
+}

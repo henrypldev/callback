@@ -19,7 +19,9 @@ storeContract('postgres', !!url, async () => {
   return {
     layer: Layer.succeed(Store, Store.of(makePostgresStore(db))),
     reset: async () => {
-      await db.execute(sql`truncate applications, interviews, emails, status_events cascade`)
+      await db.execute(
+        sql`truncate users, sessions, mailboxes, applications, interviews, emails, status_events cascade`,
+      )
     },
     close: () => client.end(),
   }
