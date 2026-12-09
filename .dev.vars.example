@@ -3,9 +3,13 @@
 # Forwarding addresses look like <token>@this domain (README → "Email forwarding").
 INBOUND_EMAIL_DOMAIN=inbox.test
 
-# Google sign-in, and the optional Gmail API sync (README → "Google sign-in and the optional Gmail API sync").
+# Clerk sign-in (README → "Sign-in"). With these set, Clerk replaces Google sign-in.
+# CLERK_PUBLISHABLE_KEY=pk_test_...
+# CLERK_SECRET_KEY=sk_test_...
+
+# Google sign-in (used when Clerk keys are absent), and the optional Gmail API sync (README → "Google sign-in and the optional Gmail API sync").
 # GMAIL_API_SYNC=on
-# Leave these out and use "Continue as local developer" on the sign-in page.
+# Leave out Clerk and Google and use "Continue as local developer" on the sign-in page.
 # GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
 # GOOGLE_CLIENT_SECRET=GOCSPX-...
 # Encrypts Gmail refresh tokens at rest. Generate with: openssl rand -base64 32

@@ -88,7 +88,7 @@ export async function finishGoogleOAuth(request: Request) {
 
       if (intent === 'signin') {
         const user = yield* store.upsertUser({
-          googleSub: result.identity.sub,
+          subject: `google:${result.identity.sub}`,
           email: result.identity.email,
           name: result.identity.name,
           avatarUrl: result.identity.picture,
@@ -140,7 +140,7 @@ export async function devSignIn() {
       }
       const store = yield* Store
       const user = yield* store.upsertUser({
-        googleSub: null,
+        subject: null,
         email: 'dev@localhost',
         name: 'Local developer',
         avatarUrl: null,

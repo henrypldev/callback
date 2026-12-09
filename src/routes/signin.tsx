@@ -1,3 +1,4 @@
+import { SignIn as ClerkSignIn } from '@clerk/tanstack-react-start'
 import { createFileRoute, useRouteContext } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
@@ -40,20 +41,23 @@ function SignIn() {
         </p>
       )}
 
-      <div className="cb-group cb-group__body space-y-3">
-        {/* A plain link: the server route answers with a redirect to Google. */}
-        <Button render={<a href="/auth/google/start?intent=signin" />} className="cb-btn cb-btn--primary w-full">
-          Continue with Google
-        </Button>
-        {viewer.devSignIn && (
-          <Button render={<a href="/auth/dev" />} className="cb-btn cb-btn--secondary w-full">
-            Continue as local developer
+      {viewer.signIn === 'clerk' ? (
+        // Hash routing keeps Clerk's multi-step flow (email code, SSO callback) on /signin.
+        <ClerkSignIn routing="hash" forceRedirectUrl="/" signUpForceRedirectUrl="/" />
+      ) : (
+        <div className="cb-group cb-group__body space-y-3">
+          {/* A plain link: the server route answers with a redirect to Google. */}
+          <Button render={<a href="/auth/google/start?intent=signin" />} className="cb-btn cb-btn--primary w-full">
+            Continue with Google
           </Button>
-        )}
-        <p className="cb-help text-center">
-          Signing in only shares your name and email. You’ll choose whether to connect Gmail next.
-        </p>
-      </div>
+          {viewer.devSignIn && (
+            <Button render={<a href="/auth/dev" />} className="cb-btn cb-btn--secondary w-full">
+              Continue as local developer
+            </Button>
+          )}
+          <p className="cb-help text-center">Signing in only shares your name and email.</p>
+        </div>
+      )}
     </div>
   )
 }

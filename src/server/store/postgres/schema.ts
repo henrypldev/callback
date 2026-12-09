@@ -35,8 +35,11 @@ export const users = pgTable(
   'users',
   {
     id: id(),
-    /** Google's stable account id (`sub`). Null only for the local dev user. */
-    googleSub: text('google_sub'),
+    /**
+     * Who this is at the sign-in provider, as "<provider>:<id>", e.g.
+     * "clerk:user_2abc" or "google:1234". Null only for the local dev user.
+     */
+    authSubject: text('auth_subject'),
     email: text('email').notNull(),
     name: text('name'),
     avatarUrl: text('avatar_url'),
@@ -45,7 +48,7 @@ export const users = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('users_google_sub_uq').on(t.googleSub), uniqueIndex('users_email_uq').on(t.email)],
+  (t) => [uniqueIndex('users_auth_subject_uq').on(t.authSubject), uniqueIndex('users_email_uq').on(t.email)],
 )
 
 /**

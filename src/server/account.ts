@@ -9,7 +9,7 @@ import { TokenCipher } from './auth/crypto'
 import { GoogleOAuth } from './auth/google'
 import { googleConfigured } from './auth/live'
 import { currentUser, endSession, requireUser } from './auth/session'
-import { gmailApiEnabled, inboundDomain } from './config'
+import { gmailApiEnabled, inboundDomain, signInProvider } from './config'
 import { ingestParsedMessage } from './inbound/receive'
 import { syncStep } from './mail/sync'
 import { runServer, runServerWithMail } from './runtime'
@@ -99,7 +99,9 @@ export const getViewer = createServerFn({ method: 'GET' }).handler(() =>
         /** The optional Gmail API sync is switched on for this server. */
         gmailApi: gmailApiEnabled(),
         googleConfigured: googleConfigured(),
-        devSignIn: import.meta.env.DEV,
+        /** Who runs sign-in: Clerk when its keys are set, else Google OAuth, else dev only. */
+        signIn: signInProvider(),
+        devSignIn: import.meta.env.DEV && signInProvider() !== 'clerk',
       }
     }),
   ),

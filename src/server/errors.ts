@@ -83,3 +83,13 @@ export class TokenCryptoError extends Schema.TaggedError<TokenCryptoError>()('To
     return 'Could not decrypt a stored token'
   }
 }
+
+/** The sign-in provider (Clerk) failed or returned an account we can't use. */
+export class AuthProviderError extends Schema.TaggedError<AuthProviderError>()('AuthProviderError', {
+  provider: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return 'Sign-in failed. Please try again.'
+  }
+}

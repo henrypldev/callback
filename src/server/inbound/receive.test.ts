@@ -80,7 +80,7 @@ describe.skipIf(!url)('inbound email (postgres)', () => {
     await run(
       Effect.gen(function* () {
         const store = yield* Store
-        userId = (yield* store.upsertUser({ googleSub: 's', email: 'me@x.com', name: null, avatarUrl: null })).id
+        userId = (yield* store.upsertUser({ subject: 'test:s', email: 'me@x.com', name: null, avatarUrl: null })).id
         yield* store.ensureInbox(userId, token)
       }),
     )

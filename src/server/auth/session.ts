@@ -1,10 +1,15 @@
 import { deleteCookie, getCookie, getRequestUrl, setCookie } from '@tanstack/react-start/server'
 import { Effect } from 'effect'
 
+import { signInProvider } from '../config'
 import { NotSignedIn } from '../errors'
 import { Store } from '../store/Store'
+import { clerkUser } from './clerk'
 import { randomToken, sha256 } from './crypto'
 
+// Our own sessions, used when Clerk isn't configured (Google sign-in for
+// self-hosters, and local dev). With Clerk, Clerk owns the session.
+//
 // Sessions: an opaque random token in an HttpOnly cookie, its SHA-256 in
 // the database.
 //
@@ -41,8 +46,8 @@ export const startSession = Effect.fn('startSession')(function* (userId: string)
   setCookie(COOKIE, token, cookieOptions(TTL_MS))
 })
 
-/** The signed-in user, or null. Renews the session when it's past halfway. */
-export const currentUser = Effect.gen(function* () {
+/** The signed-in user per our own session cookie (Google sign-in, local dev). Renews it past halfway. */
+const sessionUser = Effect.gen(function* () {
   const token = getCookie(COOKIE)
   if (!token) {
     return null
@@ -60,6 +65,12 @@ export const currentUser = Effect.gen(function* () {
   }
   return found.user
 })
+
+/**
+ * The signed-in user, or null: the one seam every server function goes
+ * through. Clerk when it's configured, our own sessions otherwise.
+ */
+export const currentUser = Effect.suspend(() => (signInProvider() === 'clerk' ? clerkUser : sessionUser))
 
 export const requireUser = currentUser.pipe(
   Effect.flatMap((user) => (user ? Effect.succeed(user) : Effect.fail(new NotSignedIn()))),

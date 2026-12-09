@@ -4,7 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Client } from 'pg'
 
-import type { Inbox } from '~/domain/models'
+import type { Inbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
 
@@ -114,20 +114,35 @@ export function makePostgresStore(db: Db): StoreShape {
     upsertUser: (profile) =>
       query(() =>
         db.transaction(async (tx) => {
-          const [found] = await tx
-            .select()
-            .from(users)
-            .where(profile.googleSub ? eq(users.googleSub, profile.googleSub) : eq(users.email, profile.email))
+          const [bySubject] = profile.subject
+            ? await tx.select().from(users).where(eq(users.authSubject, profile.subject))
+            : []
+          const found = bySubject ?? (await tx.select().from(users).where(eq(users.email, profile.email)))[0]
           if (found) {
             return single(
               await tx
                 .update(users)
-                .set({ email: profile.email, name: profile.name, avatarUrl: profile.avatarUrl })
+                .set({
+                  email: profile.email,
+                  name: profile.name,
+                  avatarUrl: profile.avatarUrl,
+                  authSubject: profile.subject ?? found.authSubject,
+                })
                 .where(eq(users.id, found.id))
                 .returning(),
             )
           }
-          const user = single(await tx.insert(users).values(profile).returning())
+          const user = single(
+            await tx
+              .insert(users)
+              .values({
+                authSubject: profile.subject,
+                email: profile.email,
+                name: profile.name,
+                avatarUrl: profile.avatarUrl,
+              })
+              .returning(),
+          )
           // Whoever signs in first inherits data entered before accounts existed.
           const [legacy] = await tx.delete(users).where(eq(users.id, LEGACY_OWNER_ID)).returning({ id: users.id })
           if (legacy) {
@@ -136,6 +151,11 @@ export function makePostgresStore(db: Db): StoreShape {
           }
           return user
         }),
+      ).pipe(Effect.map(toUser)),
+
+    findUserBySubject: (subject) =>
+      query(() => db.select().from(users).where(eq(users.authSubject, subject))).pipe(
+        Effect.map(([row]) => (row ? toUser(row) : null)),
       ),
 
     createSession: (session) => query(() => db.insert(sessions).values(session)).pipe(Effect.asVoid),
@@ -602,6 +622,17 @@ function toMailbox(row: typeof mailboxes.$inferSelect) {
     matched: row.matched,
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
+    createdAt: row.createdAt,
+  }
+}
+
+function toUser(row: typeof users.$inferSelect): User {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    onboardedAt: row.onboardedAt,
     createdAt: row.createdAt,
   }
 }
