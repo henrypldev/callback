@@ -1,11 +1,6 @@
 import { relations } from 'drizzle-orm'
 import { index, integer, pgTable, real, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
-import {
-  APPLICATION_STATUSES,
-  EMAIL_INTENTS,
-  INTERVIEW_KINDS,
-  INTERVIEW_OUTCOMES,
-} from '~/domain/types'
+import { APPLICATION_STATUSES, EMAIL_INTENTS, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '~/domain/types'
 
 // Postgres on PlanetScale, reached from Workers via Hyperdrive.
 // Conventions:

@@ -17,7 +17,6 @@ import { Store } from './store'
 // Note: each export must call `createServerFn(...)` directly; the compiler
 // finds server functions by that call, so don't wrap it in a helper.
 
-
 const Id = Schema.String.check(Schema.isUUID())
 const Status = Schema.Literals(APPLICATION_STATUSES)
 const OptionalText = Schema.NullOr(Schema.String)

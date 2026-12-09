@@ -13,7 +13,7 @@ export default defineConfig({
       viteEnvironment: { name: 'ssr' },
       // Workers AI (used by the Jev classifier) has no local emulator, so dev
       // would need a Cloudflare login. Off by default; run
-      // `CF_REMOTE_BINDINGS=1 pnpm dev` to try Jev against your account.
+      // `CF_REMOTE_BINDINGS=1 bun run dev` to try Jev against your account.
       remoteBindings: !!process.env.CF_REMOTE_BINDINGS,
     }),
     tailwindcss(),

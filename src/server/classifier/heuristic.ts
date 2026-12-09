@@ -19,9 +19,17 @@ const RULES: Array<{ intent: EmailIntent; patterns: RegExp[] }> = [
   { intent: 'offer', patterns: [/pleased to (?:extend|offer)/i, /offer letter/i, /formal offer/i] },
   {
     intent: 'interview_invite',
-    patterns: [/schedule (?:a|an|your) (?:call|interview|chat)/i, /next (?:step|round)/i, /availability/i, /calendly\.com|goodtime\.io/i],
+    patterns: [
+      /schedule (?:a|an|your) (?:call|interview|chat)/i,
+      /next (?:step|round)/i,
+      /availability/i,
+      /calendly\.com|goodtime\.io/i,
+    ],
   },
-  { intent: 'application_confirmation', patterns: [/thank you for (?:your )?appl/i, /application (?:has been )?received/i] },
+  {
+    intent: 'application_confirmation',
+    patterns: [/thank you for (?:your )?appl/i, /application (?:has been )?received/i],
+  },
 ]
 
 export const HeuristicClassifierLayer = Layer.succeed(

@@ -1,11 +1,5 @@
 import { Context, type Effect } from 'effect'
-import type {
-  Application,
-  ApplicationDetail,
-  ApplicationSummary,
-  Email,
-  Interview,
-} from '~/domain/models'
+import type { Application, ApplicationDetail, ApplicationSummary, Email, Interview } from '~/domain/models'
 import type { ApplicationStatus, ChangeSource } from '~/domain/types'
 import type { ApplicationNotFound, DatabaseError } from '../errors'
 

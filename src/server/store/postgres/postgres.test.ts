@@ -9,7 +9,7 @@ import { makePostgresStore } from '.'
 import * as schema from './schema'
 
 // Runs against a real Postgres when TEST_DATABASE_URL is set (migrate it
-// first with `DATABASE_URL=$TEST_DATABASE_URL pnpm db:migrate`).
+// first with `DATABASE_URL=$TEST_DATABASE_URL bun run db:migrate`).
 const url = process.env.TEST_DATABASE_URL
 
 if (url) {

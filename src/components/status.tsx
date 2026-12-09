@@ -18,7 +18,15 @@ export function StatusPill({ status }: { status: ApplicationStatus }) {
 }
 
 /** Pastel square with the company initial, echoing GoP's section icons. */
-export function CompanyTile({ company, status, size = 'md' }: { company: string; status: ApplicationStatus; size?: 'md' | 'lg' }) {
+export function CompanyTile({
+  company,
+  status,
+  size = 'md',
+}: {
+  company: string
+  status: ApplicationStatus
+  size?: 'md' | 'lg'
+}) {
   const tone = STATUS_TONE[status]
   const dims = size === 'lg' ? 'size-14 text-2xl rounded-2xl' : 'size-10 text-lg rounded-xl'
   return (

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { APPLICATION_STATUSES, STATUS_LABELS, type ApplicationStatus } from '~/domain/types'
+import { formText } from '~/lib/form'
 import type { ApplicationInput } from '~/server/applications'
 
 type Props = {
@@ -18,7 +19,7 @@ export function ApplicationForm({ initial, submitLabel, onSubmit, onCancel }: Pr
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    const s = (k: string) => String(f.get(k) ?? '').trim()
+    const s = (k: string) => formText(f, k)
     const orNull = (k: string) => s(k) || null
     setPending(true)
     setError(null)
@@ -48,12 +49,20 @@ export function ApplicationForm({ initial, submitLabel, onSubmit, onCancel }: Pr
           <input name="company" required defaultValue={initial?.company ?? ''} className="field" placeholder="Acme" />
         </Field>
         <Field label="Role">
-          <input name="role" required defaultValue={initial?.role ?? ''} className="field" placeholder="Senior React Native Engineer" />
+          <input
+            name="role"
+            required
+            defaultValue={initial?.role ?? ''}
+            className="field"
+            placeholder="Senior React Native Engineer"
+          />
         </Field>
         <Field label="Status">
           <select name="status" defaultValue={initial?.status ?? 'applied'} className="field">
             {APPLICATION_STATUSES.map((s) => (
-              <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
             ))}
           </select>
         </Field>
@@ -64,7 +73,12 @@ export function ApplicationForm({ initial, submitLabel, onSubmit, onCancel }: Pr
           <input name="location" defaultValue={initial?.location ?? ''} className="field" placeholder="Remote" />
         </Field>
         <Field label="Company email domain" hint="Helps match their emails later">
-          <input name="companyDomain" defaultValue={initial?.companyDomain ?? ''} className="field" placeholder="acme.com" />
+          <input
+            name="companyDomain"
+            defaultValue={initial?.companyDomain ?? ''}
+            className="field"
+            placeholder="acme.com"
+          />
         </Field>
       </div>
       <Field label="Job posting URL">
@@ -76,7 +90,9 @@ export function ApplicationForm({ initial, submitLabel, onSubmit, onCancel }: Pr
       {error && <p className="text-sm text-peach-ink">{error}</p>}
       <div className="flex justify-end gap-2">
         {onCancel && (
-          <button type="button" onClick={onCancel} className="btn-ghost">Cancel</button>
+          <button type="button" onClick={onCancel} className="btn-ghost">
+            Cancel
+          </button>
         )}
         <button type="submit" disabled={pending} className="btn-primary">
           {pending ? 'Saving…' : submitLabel}

@@ -2,7 +2,6 @@ import { and, asc, desc, eq, inArray, max } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer } from 'effect'
 import { Client } from 'pg'
-import type { ApplicationStatus } from '~/domain/types'
 import { ApplicationNotFound, DatabaseError } from '../../errors'
 import { Store, type StatusChange, type StoreShape } from '../Store'
 import * as schema from './schema'
@@ -49,7 +48,7 @@ export function makePostgresStore(db: Db): StoreShape {
       source: change.source,
       emailId: change.emailId ?? null,
     })
-    return { from: current.status as ApplicationStatus }
+    return { from: current.status }
   }
 
   return {
@@ -63,7 +62,10 @@ export function makePostgresStore(db: Db): StoreShape {
 
     listOpenApplications: () =>
       query(() =>
-        db.select().from(applications).where(inArray(applications.status, ['applied', 'interviewing', 'offer'])),
+        db
+          .select()
+          .from(applications)
+          .where(inArray(applications.status, ['applied', 'interviewing', 'offer'])),
       ),
 
     getApplication: (id) =>
@@ -93,9 +95,12 @@ export function makePostgresStore(db: Db): StoreShape {
       ),
 
     updateApplication: (id, patch) =>
-      query(() => db.update(applications).set({ ...patch, lastActivityAt: new Date() }).where(eq(applications.id, id))).pipe(
-        Effect.asVoid,
-      ),
+      query(() =>
+        db
+          .update(applications)
+          .set({ ...patch, lastActivityAt: new Date() })
+          .where(eq(applications.id, id)),
+      ).pipe(Effect.asVoid),
 
     deleteApplication: (id) => query(() => db.delete(applications).where(eq(applications.id, id))).pipe(Effect.asVoid),
 
@@ -119,12 +124,16 @@ export function makePostgresStore(db: Db): StoreShape {
             .insert(interviews)
             .values({ ...input, round: (row?.maxRound ?? 0) + 1 })
             .returning()
-          await tx.update(applications).set({ lastActivityAt: new Date() }).where(eq(applications.id, input.applicationId))
+          await tx
+            .update(applications)
+            .set({ lastActivityAt: new Date() })
+            .where(eq(applications.id, input.applicationId))
           return interview!
         }),
       ),
 
-    updateInterview: (id, patch) => query(() => db.update(interviews).set(patch).where(eq(interviews.id, id))).pipe(Effect.asVoid),
+    updateInterview: (id, patch) =>
+      query(() => db.update(interviews).set(patch).where(eq(interviews.id, id))).pipe(Effect.asVoid),
 
     deleteInterview: (id) => query(() => db.delete(interviews).where(eq(interviews.id, id))).pipe(Effect.asVoid),
 

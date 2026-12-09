@@ -29,8 +29,7 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (msg: IncomingEmai
   )
 
   const target = open.find((a) => a.id === result.applicationId)
-  const confident =
-    result.confidence >= AUTO_APPLY_CONFIDENCE && result.applicationConfidence >= AUTO_APPLY_CONFIDENCE
+  const confident = result.confidence >= AUTO_APPLY_CONFIDENCE && result.applicationConfidence >= AUTO_APPLY_CONFIDENCE
   const next = target && confident ? nextStatusForEmail(target.status, result.intent) : null
 
   const email = yield* store.recordEmail(

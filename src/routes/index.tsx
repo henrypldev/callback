@@ -17,9 +17,7 @@ export const Route = createFileRoute('/')({
 function Home() {
   const apps = Route.useLoaderData()
   const { status } = Route.useSearch()
-  const counts = Object.fromEntries(
-    APPLICATION_STATUSES.map((s) => [s, apps.filter((a) => a.status === s).length]),
-  )
+  const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, apps.filter((a) => a.status === s).length]))
   const active = apps.filter((a) => a.status === 'applied' || a.status === 'interviewing').length
   const visible = status ? apps.filter((a) => a.status === status) : apps
 
@@ -32,7 +30,7 @@ function Home() {
         <p className="mt-1 text-ink-soft">
           {apps.length === 0
             ? 'Add the jobs you’ve applied to. Email sync comes next.'
-            : `${apps.length} applications · ${active} in progress · ${counts.offer ?? 0} ${counts.offer === 1 ? "offer" : "offers"}`}
+            : `${apps.length} applications · ${active} in progress · ${counts.offer ?? 0} ${counts.offer === 1 ? 'offer' : 'offers'}`}
         </p>
         {apps.length > 0 && <Progress counts={counts} total={apps.length} />}
       </section>
@@ -77,15 +75,29 @@ function Home() {
       {apps.length === 0 && (
         <div className="card p-6 text-center">
           <p className="font-serif text-xl">Nothing here yet</p>
-          <p className="mt-1 text-sm text-muted">One application at a time. You’ll always know where each one stands.</p>
-          <Link to="/applications/new" className="btn-primary mt-4">Add your first application</Link>
+          <p className="mt-1 text-sm text-muted">
+            One application at a time. You’ll always know where each one stands.
+          </p>
+          <Link to="/applications/new" className="btn-primary mt-4">
+            Add your first application
+          </Link>
         </div>
       )}
     </div>
   )
 }
 
-function FilterChip({ label, count, active, status }: { label: string; count: number; active: boolean; status?: (typeof APPLICATION_STATUSES)[number] }) {
+function FilterChip({
+  label,
+  count,
+  active,
+  status,
+}: {
+  label: string
+  count: number
+  active: boolean
+  status?: (typeof APPLICATION_STATUSES)[number]
+}) {
   return (
     <Link
       to="/"
@@ -111,7 +123,12 @@ function Progress({ counts, total }: { counts: Record<string, number>; total: nu
   return (
     <div className="mt-4 flex h-1.5 gap-1">
       {APPLICATION_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
-        <span key={s} className={`rounded-full ${tones[s]}`} style={{ flexGrow: counts[s] ?? 0, flexBasis: 0 }} title={`${STATUS_LABELS[s]}: ${counts[s]}`} />
+        <span
+          key={s}
+          className={`rounded-full ${tones[s]}`}
+          style={{ flexGrow: counts[s] ?? 0, flexBasis: 0 }}
+          title={`${STATUS_LABELS[s]}: ${counts[s]}`}
+        />
       ))}
       {total === 0 && <span className="flex-1 rounded-full bg-line" />}
     </div>

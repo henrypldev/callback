@@ -1,10 +1,4 @@
-import type {
-  ApplicationStatus,
-  ChangeSource,
-  EmailIntent,
-  InterviewKind,
-  InterviewOutcome,
-} from './types'
+import type { ApplicationStatus, ChangeSource, EmailIntent, InterviewKind, InterviewOutcome } from './types'
 
 // Plain data shapes shared by every storage adapter. Deliberately not
 // inferred from Drizzle: a SQLite, MySQL or Mongo adapter should be able to

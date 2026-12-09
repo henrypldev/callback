@@ -1,0 +1,15 @@
+# Bun is the package manager, formatter (`bun fmt`), linter (`bun lint`)
+# and type checker (`bun check`) for this repo. Tests still run on Vitest.
+
+[fmt]
+printWidth = 120
+semi = false
+singleQuote = true
+
+[lint]
+# Rules that need type information (e.g. no-floating-promises).
+typeAware = true
+ignorePatterns = ["src/routeTree.gen.ts", "worker-configuration.d.ts", "migrations/**", "dist/**", ".wrangler/**"]
+
+[lint.rules]
+"eqeqeq" = ["error", "smart"]

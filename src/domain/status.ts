@@ -7,10 +7,7 @@ import type { ApplicationStatus, EmailIntent } from './types'
  * Lives outside the DB layer so the email sync (later) and the manual UI
  * share the same rules, and so it is trivially unit-testable.
  */
-export function nextStatusForEmail(
-  current: ApplicationStatus,
-  intent: EmailIntent,
-): ApplicationStatus | null {
+export function nextStatusForEmail(current: ApplicationStatus, intent: EmailIntent): ApplicationStatus | null {
   // Terminal-ish states are never changed automatically. If you withdrew,
   // a late "we'd like to interview you" email shouldn't resurrect it.
   if (current === 'withdrawn') return null
