@@ -1,9 +1,9 @@
 # Callback (placeholder name)
 
-A job-hunt tracker: sign in with Google, connect Gmail (read-only), and it
-finds the jobs you applied to, moves them to Rejected when the rejection
-arrives, and adds interview rounds from invites. You can still log and edit
-everything by hand.
+A job-hunt tracker. Forward your job emails to your own tracker address and
+it finds the jobs you applied to, moves them to Rejected when the rejection
+arrives, and adds interview rounds from invites. Past emails come in from a
+Google Takeout export. You can still log and edit everything by hand.
 
 Stack: [TanStack Start](https://tanstack.com/start) on Cloudflare Workers,
 [Effect](https://effect.website) on the server, Postgres via Drizzle,
@@ -59,13 +59,67 @@ bun run ci                                    # format check, lint, typecheck, t
 bun run build
 ```
 
-## Google sign-in and Gmail
+## Email forwarding
 
-Sign-in and Gmail use one Google OAuth client that you create. Self-hosters:
-this is the only Google setup there is.
+Everyone gets an address like `k7m2p9xq4rtw@inbox.example.com`. Gmail (or any
+mail provider) forwards job emails there, and a Cloudflare Email Worker reads
+them. No inbox access, no Google review: the person decides what leaves their
+inbox with a filter.
+
+Set it up on a domain whose DNS is on Cloudflare (a subdomain is fine):
+
+1. Cloudflare dashboard → your domain → **Email → Email Routing** → enable it
+   for the subdomain you'll use (e.g. `inbox.example.com`). Cloudflare adds
+   the MX and SPF records.
+2. **Routing rules → Catch-all address → Send to a Worker →** `job-tracker`.
+3. Set `INBOUND_EMAIL_DOMAIN` in `wrangler.jsonc` to that subdomain and deploy.
+
+Locally, put `INBOUND_EMAIL_DOMAIN=inbox.test` in `.dev.vars` and post raw
+emails to the Worker's `email()` handler while `bun run dev` runs:
+
+```sh
+curl -X POST "http://localhost:5173/cdn-cgi/handler/email?from=you@gmail.com&to=<token>@inbox.test" \
+  --data-binary @message.eml
+```
+
+### How it works
+
+- **Address**: a random 12-character token per person (`inboxes` table).
+  Anyone who knows it can email your tracker, so it's long enough to be
+  unguessable, and Settings → **Get a new address** retires a leaked one
+  (mail to the old one bounces).
+- **Email Worker** (`src/server.ts` → `server/inbound/receive.ts`): parse with
+  postal-mime, look the token up, then:
+  - Gmail's _forwarding confirmation_ (from `forwarding-noreply@google.com`)
+    is stored, and onboarding shows its code and link live.
+  - A manual forward (`Fwd:` with a quoted header block) is unwrapped, so the
+    original sender and date count, not yours.
+  - Everything else goes through the same pipeline as the Gmail API sync:
+    classify, plan, store (see below).
+- **Retries are safe**: if processing fails, the Worker throws, Cloudflare
+  answers the sending server with a temporary error, and it retries later.
+  The email's `Message-ID` is its key in the database, so a retry (or the same
+  email arriving by forward and again by import) is stored once.
+- **Past emails**: onboarding step 3 and Settings import a Google Takeout
+  `.mbox`. The browser streams the file (it can be gigabytes), skips Spam,
+  Sent and Promotions using Takeout's `X-Gmail-Labels` header, keeps
+  job-looking emails from the chosen date on, sorts them oldest first and
+  sends them in small batches (`src/lib/mbox.ts`).
+- **What gets forwarded** is the person's choice: a Gmail filter built from
+  the same keyword list the importer uses (`domain/inbound.ts`), or all mail.
+  Either way, only job emails are stored, and only sender, subject and preview.
+
+## Google sign-in and the optional Gmail API sync
+
+Sign-in uses a Google OAuth client that you create. The same client can also
+read Gmail directly (the original intake path), which is **off by default**:
+set `GMAIL_API_SYNC` to `"on"` in `wrangler.jsonc` to offer it. It makes
+sense for self-hosters on a Workspace _Internal_ app, or for yourself in
+_Testing_ mode. For everyone else, use forwarding (above).
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a
-   project, then **APIs & Services → Library → Gmail API → Enable**.
+   project (and, for the Gmail API sync only, **APIs & Services → Library →
+   Gmail API → Enable**).
 2. **Google Auth Platform → Branding**: app name, support email. **Audience**:
    External (or Internal if everyone is in your Google Workspace). While the
    app is in _Testing_, add yourself under **Test users**. **Data access**:
@@ -95,12 +149,13 @@ assessment (CASA) before strangers can connect, and caps unverified apps at
 100 users. A Workspace _Internal_ app avoids both for people in your own
 organization.
 
-### How it works
+### How the Gmail API sync works
 
 - **Sign in** asks only for `openid email profile`. **Connect Gmail** is a
   second consent in onboarding that adds `gmail.readonly` with offline
   access, so Google returns a refresh token for background sync.
-- **Onboarding**: connect Gmail → pick the date your search started → the
+- **Onboarding** (when `GMAIL_API_SYNC` is on, via "Connect Gmail with Google
+  sign-in instead"): connect Gmail → pick the date your search started → the
   page runs sync steps back to back and shows progress. You can leave; the
   cron finishes the backfill.
 - **Sync** (`src/server/mail/sync.ts`) walks forward in time from that date
@@ -121,11 +176,12 @@ organization.
 npx wrangler hyperdrive create job-tracker --connection-string="<PlanetScale Postgres URL>"
 # paste the returned id into wrangler.jsonc → hyperdrive[0].id
 DATABASE_URL="<PlanetScale URL>" bun run db:migrate
-# Google secrets: see "Google sign-in and Gmail" above
+# Email Routing and Google secrets: see "Email forwarding" and "Google sign-in" above
 bun run deploy
 ```
 
-The Cron Trigger in `wrangler.jsonc` deploys with the Worker. On the Workers
+The Cron Trigger in `wrangler.jsonc` deploys with the Worker and only does
+work when `GMAIL_API_SYNC` is on. On the Workers
 free plan keep `SYNC_STEPS_PER_RUN` at 1 (each step makes up to ~30 requests
 to Google; free Workers get 50 per run). On a paid plan raise it to sync more
 mailboxes per minute. Trigger the cron locally while `bun run dev` runs:

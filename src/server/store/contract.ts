@@ -302,6 +302,36 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       expect(await run((s) => s.getMailbox(me))).toBeNull()
     })
 
+    it('keeps one forwarding inbox per person, found by token', async () => {
+      const first = await run((s) => s.ensureInbox(me, 'tokenaaaaaaa'))
+      // A second call (another tab, a retry) returns the same inbox and ignores the new token.
+      expect(await run((s) => s.ensureInbox(me, 'tokenbbbbbbb'))).toMatchObject({ id: first.id, token: 'tokenaaaaaaa' })
+      expect(await run((s) => s.findInboxByToken('tokenaaaaaaa'))).toMatchObject({ userId: me })
+      expect(await run((s) => s.findInboxByToken('tokenbbbbbbb'))).toBeNull()
+
+      const at = new Date('2026-12-01T00:00:00Z')
+      await run((s) => s.recordForwardingRequest(first.id, { code: '123', url: null, requestedBy: 'me@gmail.com', at }))
+      await run((s) => s.recordInboxDelivery(first.id, { at, forwardedBy: 'me@gmail.com', matched: true }))
+      await run((s) =>
+        s.recordInboxDelivery(first.id, { at: new Date('2026-11-01'), forwardedBy: null, matched: false }),
+      )
+      expect(await run((s) => s.getInbox(me))).toMatchObject({
+        received: 2,
+        matched: 1,
+        lastReceivedAt: at, // an older delivery never moves it back
+        lastForwardedBy: 'me@gmail.com',
+        forwardingRequest: { code: '123', requestedBy: 'me@gmail.com', at },
+      })
+
+      // Rotating: new token works, old one is gone, pending confirmation cleared, counts kept.
+      expect(await run((s) => s.rotateInbox(me, 'tokenccccccc'))).toMatchObject({
+        token: 'tokenccccccc',
+        forwardingRequest: null,
+        received: 2,
+      })
+      expect(await run((s) => s.findInboxByToken('tokenaaaaaaa'))).toBeNull()
+    })
+
     it('deletes an application with its interviews', async () => {
       const app = await run((s) => s.createApplication(me, base))
       await run((s) => s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }))

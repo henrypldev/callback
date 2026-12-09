@@ -64,7 +64,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <body>
         {signedIn ? (
           <div className="app">
-            <Sidebar mailbox={viewer.mailbox} />
+            <Sidebar mailbox={viewer.mailbox} inbox={viewer.inbox} />
             <main className="app-sheet">
               <div className="app-content">{children}</div>
             </main>
@@ -79,7 +79,7 @@ function RootDocument({ children }: { children: ReactNode }) {
   )
 }
 
-function Sidebar({ mailbox }: { mailbox: Viewer['mailbox'] }) {
+function Sidebar({ mailbox, inbox }: { mailbox: Viewer['mailbox']; inbox: Viewer['inbox'] }) {
   return (
     <aside className="app-sidebar">
       <Brand />
@@ -101,10 +101,10 @@ function Sidebar({ mailbox }: { mailbox: Viewer['mailbox'] }) {
           <span className="cb-tile cb-tile--sm cb-tile--closed">
             <MailIcon />
           </span>
-          {mailbox ? 'Gmail' : 'Connect Gmail'}
+          {mailbox ? 'Gmail' : 'Email forwarding'}
           {mailbox?.status === 'needs_reauth' ? (
             <span className="cb-nav__end text-warning">Reconnect</span>
-          ) : mailbox ? (
+          ) : mailbox || inbox?.received ? (
             <span className="cb-dot cb-dot--live cb-nav__end" aria-label="Connected" />
           ) : null}
         </Link>

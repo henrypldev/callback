@@ -1,52 +1,226 @@
-import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
+import { createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
 
 import { Brand } from '~/components/Brand'
-import { DateField } from '~/components/ui/fields'
-import { CrossIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
-import { errorMessage, formText } from '~/lib/form'
-import { skipGmail, startSync, syncNow } from '~/server/account'
-import type { MailboxView } from '~/server/account'
+import {
+  CopyField,
+  DeliveryStatus,
+  FilterChoices,
+  ForwardingConfirmation,
+  GMAIL_FORWARDING_SETTINGS,
+  MboxImport,
+} from '~/components/Forwarding'
+import {
+  ConnectGmail,
+  GMAIL_ERRORS,
+  GMAIL_STEP_TITLES,
+  PickStartDate,
+  Syncing,
+  gmailStep,
+} from '~/components/GmailApiOnboarding'
+import { finishOnboarding } from '~/server/account'
+import type { InboxView } from '~/server/account'
 
-const ERRORS = new Map(
-  Object.entries({
-    scope: 'Google didn’t grant access to Gmail. Connect again and leave the Gmail box ticked.',
-    denied: 'Connecting Gmail was cancelled. You can try again, or skip for now.',
-    state: 'That link expired. Please connect again.',
-    not_configured: 'Gmail isn’t set up on this server yet (missing Google OAuth settings). See the README.',
-    failed: 'Something went wrong connecting Gmail. Please try again.',
-  }),
-)
+// Default onboarding: forward job emails to your own address.
+//   1. Add the address as a Gmail forwarding address (we show Gmail's code).
+//   2. Choose what to forward: a job-keyword filter, or everything.
+//   3. Bring in past emails: Takeout .mbox import, or forward a few by hand.
+// The step lives in the URL so a reload (or a trip to Gmail) keeps your place.
+//
+// Servers with the optional Gmail API sync on (and people who started that
+// way, `?via=gmail`) get the OAuth flow instead.
+
+const STEP_TITLES = [
+  'Forward job emails to your tracker.',
+  'Choose what Gmail forwards.',
+  'Bring in jobs you’ve already applied to.',
+]
 
 export const Route = createFileRoute('/onboarding')({
-  validateSearch: Schema.toStandardSchemaV1(Schema.Struct({ error: Schema.optional(Schema.String) })),
+  validateSearch: Schema.toStandardSchemaV1(
+    Schema.Struct({
+      step: Schema.optional(Schema.Literals([1, 2, 3])),
+      via: Schema.optional(Schema.Literals(['gmail'])),
+      error: Schema.optional(Schema.String),
+    }),
+  ),
   component: Onboarding,
 })
 
 function Onboarding() {
   const { viewer } = useRouteContext({ from: '__root__' })
-  const { error } = Route.useSearch()
-  const mailbox = viewer.mailbox
-  const step = !mailbox || mailbox.status === 'needs_reauth' ? 1 : mailbox.startDate ? 3 : 2
+  const search = Route.useSearch()
+  if (viewer.gmailApi && (search.via === 'gmail' || viewer.mailbox)) {
+    return <GmailApiFlow />
+  }
+  const step = search.step ?? 1
+  const inbox = viewer.inbox
 
   return (
     <div className="mx-auto max-w-xl space-y-8">
       <Brand />
       <div>
         <p className="text-small text-secondary">Step {step} of 3</p>
-        <h1 className="text-page-title mt-1">
-          {step === 1 && 'Let your inbox do the tracking.'}
-          {step === 2 && 'How far back should we look?'}
-          {step === 3 && 'Finding your applications…'}
-        </h1>
+        <h1 className="text-page-title mt-1">{STEP_TITLES[step - 1]}</h1>
+      </div>
+      {!inbox?.address ? (
+        <NotConfigured />
+      ) : step === 1 ? (
+        <AddAddress inbox={inbox} address={inbox.address} gmailApi={viewer.gmailApi} />
+      ) : step === 2 ? (
+        <ChooseFilter inbox={inbox} address={inbox.address} />
+      ) : (
+        <PastEmails address={inbox.address} />
+      )}
+    </div>
+  )
+}
+
+function NotConfigured() {
+  return (
+    <div className="space-y-4">
+      <p className="cb-alert">
+        This server isn’t set up to receive email yet (INBOUND_EMAIL_DOMAIN is empty). See “Email forwarding” in the
+        README. You can still add jobs by hand.
+      </p>
+      <Finish label="Add jobs by hand" />
+    </div>
+  )
+}
+
+function AddAddress({ inbox, address, gmailApi }: { inbox: InboxView; address: string; gmailApi: boolean }) {
+  const navigate = useNavigate({ from: '/onboarding' })
+  return (
+    <div className="space-y-6">
+      <p className="text-body text-body-2">
+        This is your tracker’s own email address. Job emails forwarded here are read for you: confirmations add an
+        application, interview invites add a round, rejections close it.
+      </p>
+      <CopyField value={address} what="forwarding address" />
+      <div className="cb-group">
+        <div className="cb-group__body">
+          <ol className="cb-steps">
+            <li>
+              <span>
+                Open{' '}
+                <a href={GMAIL_FORWARDING_SETTINGS} target="_blank" rel="noreferrer noopener">
+                  Gmail’s forwarding settings
+                </a>{' '}
+                and click <b>Add a forwarding address</b>.
+              </span>
+            </li>
+            <li>
+              <span>Paste the address above and click Next, then Proceed.</span>
+            </li>
+            <li>
+              <span>Gmail emails us a confirmation code. It appears here:</span>
+            </li>
+          </ol>
+        </div>
+        <ForwardingConfirmation inbox={inbox} />
+      </div>
+      <p className="text-meta text-secondary">
+        Not on Gmail? Outlook, iCloud, Fastmail and Proton can forward too: add a forwarding rule that sends job emails
+        to this address. There’s no code to wait for, so skip ahead.
+      </p>
+      <div className="space-y-3">
+        <Button className="cb-btn cb-btn--primary w-full" onClick={() => void navigate({ search: { step: 2 } })}>
+          {inbox.forwardingRequest ? 'I’ve confirmed it, next' : 'Next'}
+        </Button>
+        {gmailApi && (
+          <Button className="cb-btn cb-btn--ghost w-full" onClick={() => void navigate({ search: { via: 'gmail' } })}>
+            Connect Gmail with Google sign-in instead
+          </Button>
+        )}
+        <Finish label="Skip for now, I’ll add jobs by hand" ghost />
+      </div>
+    </div>
+  )
+}
+
+function ChooseFilter({ inbox, address }: { inbox: InboxView; address: string }) {
+  const navigate = useNavigate({ from: '/onboarding' })
+  return (
+    <div className="space-y-6">
+      <FilterChoices address={address} />
+      <div className="cb-group">
+        <DeliveryStatus inbox={inbox} poll />
+      </div>
+      <div className="flex gap-2">
+        <Button className="cb-btn cb-btn--secondary" onClick={() => void navigate({ search: { step: 1 } })}>
+          Back
+        </Button>
+        <Button className="cb-btn cb-btn--primary flex-1" onClick={() => void navigate({ search: { step: 3 } })}>
+          Next
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function PastEmails({ address }: { address: string }) {
+  const navigate = useNavigate({ from: '/onboarding' })
+  return (
+    <div className="space-y-6">
+      <p className="text-body text-body-2">
+        Forwarding only sends new email. For applications you sent before today, import your mail or forward a few by
+        hand.
+      </p>
+      <MboxImport />
+      <div className="cb-group">
+        <div className="cb-group__body space-y-2">
+          <p className="cb-row__title">Or forward them one by one</p>
+          <p className="text-meta text-secondary">
+            Open a confirmation or rejection email, click Forward, and send it to <b className="text-ink">{address}</b>.
+            We read the original sender and date from the forwarded message, so it lands on the right application.
+          </p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button className="cb-btn cb-btn--secondary" onClick={() => void navigate({ search: { step: 2 } })}>
+          Back
+        </Button>
+        <Finish label="Go to my tracker" />
+      </div>
+    </div>
+  )
+}
+
+function Finish({ label, ghost }: { label: string; ghost?: boolean }) {
+  const navigate = useNavigate()
+  const router = useRouter()
+  const finish = useServerFn(finishOnboarding)
+  return (
+    <Button
+      className={ghost ? 'cb-btn cb-btn--ghost w-full' : 'cb-btn cb-btn--primary flex-1'}
+      onClick={async () => {
+        await finish()
+        await router.invalidate()
+        await navigate({ to: '/' })
+      }}
+    >
+      {label}
+    </Button>
+  )
+}
+
+function GmailApiFlow() {
+  const { viewer } = useRouteContext({ from: '__root__' })
+  const { error } = Route.useSearch()
+  const mailbox = viewer.mailbox
+  const step = gmailStep(mailbox)
+  return (
+    <div className="mx-auto max-w-xl space-y-8">
+      <Brand />
+      <div>
+        <p className="text-small text-secondary">Step {step} of 3</p>
+        <h1 className="text-page-title mt-1">{GMAIL_STEP_TITLES[step - 1]}</h1>
       </div>
       {error && (
         <p role="alert" className="cb-alert">
-          {ERRORS.get(error) ?? ERRORS.get('failed')}
+          {GMAIL_ERRORS.get(error) ?? GMAIL_ERRORS.get('failed')}
         </p>
       )}
       {step === 1 && <ConnectGmail configured={viewer.googleConfigured} reconnect={!!mailbox} />}
@@ -55,200 +229,3 @@ function Onboarding() {
     </div>
   )
 }
-
-function ConnectGmail({ configured, reconnect }: { configured: boolean; reconnect: boolean }) {
-  const navigate = useNavigate()
-  const router = useRouter()
-  const skip = useServerFn(skipGmail)
-  return (
-    <div className="space-y-6">
-      <ul className="cb-group">
-        <li className="cb-row">
-          <span className="cb-tile cb-tile--md cb-tile--applied">
-            <SendIcon />
-          </span>
-          <p className="text-body">We find the confirmation emails for jobs you’ve applied to and add them for you.</p>
-        </li>
-        <li className="cb-row">
-          <span className="cb-tile cb-tile--md cb-tile--interview">
-            <VideoIcon />
-          </span>
-          <p className="text-body">Interview invites add a round.</p>
-        </li>
-        <li className="cb-row">
-          <span className="cb-tile cb-tile--md cb-tile--closed">
-            <CrossIcon />
-          </span>
-          <p className="text-body">Rejections move a job to Rejected.</p>
-        </li>
-      </ul>
-      <p className="text-meta text-secondary">
-        Access is <b className="text-ink font-medium">read-only</b>: we can’t send, delete or change anything in your
-        inbox. We keep the sender, subject and a short preview of job emails only. Everything else is skipped.
-      </p>
-      {configured ? (
-        <Button render={<a href="/auth/google/start?intent=gmail" />} className="cb-btn cb-btn--primary w-full">
-          {reconnect ? 'Reconnect Gmail' : 'Connect Gmail'}
-        </Button>
-      ) : (
-        <p className="cb-alert">{ERRORS.get('not_configured')}</p>
-      )}
-      {!reconnect && (
-        <Button
-          className="cb-btn cb-btn--ghost -mt-3 w-full"
-          onClick={async () => {
-            await skip()
-            await router.invalidate()
-            await navigate({ to: '/' })
-          }}
-        >
-          Skip for now, I’ll add jobs by hand
-        </Button>
-      )}
-    </div>
-  )
-}
-
-const monthsAgo = (n: number) => {
-  const d = new Date()
-  d.setMonth(d.getMonth() - n)
-  return d.toISOString().slice(0, 10)
-}
-
-function PickStartDate({ address }: { address: string }) {
-  const router = useRouter()
-  const start = useServerFn(startSync)
-  const [day, setDay] = useState(monthsAgo(3))
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const value = formText(new FormData(e.currentTarget), 'startDate')
-    setPending(true)
-    setError(null)
-    try {
-      await start({ data: { startDate: new Date(`${value}T00:00:00`) } })
-      await router.invalidate()
-    } catch (error_) {
-      setError(errorMessage(error_))
-      setPending(false)
-    }
-  }
-
-  return (
-    <form onSubmit={(e) => void submit(e)} className="cb-group cb-group__body space-y-5">
-      <p className="text-body text-body-2">
-        Connected <b className="text-ink font-medium">{address}</b>. Pick when your job search started. We’ll read
-        emails from then on, and keep up with new ones automatically.
-      </p>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Quick start dates">
-        {[1, 3, 6].map((n) => (
-          <Button
-            key={n}
-            type="button"
-            className="cb-chip"
-            aria-pressed={day === monthsAgo(n)}
-            onClick={() => setDay(monthsAgo(n))}
-          >
-            {n === 1 ? 'Last month' : `Last ${n} months`}
-          </Button>
-        ))}
-      </div>
-      {/* Keyed so a quick pick re-mounts the uncontrolled date input with the new day. */}
-      <DateField key={day} label="Start date" name="startDate" required defaultValue={day} />
-      {error && (
-        <p role="alert" className="cb-alert">
-          {error}
-        </p>
-      )}
-      <Button type="submit" className="cb-btn cb-btn--primary w-full" disabled={pending}>
-        {pending ? 'Starting…' : 'Start scanning'}
-      </Button>
-    </form>
-  )
-}
-
-/**
- * Drives the sync while you watch: calls one bounded step after another
- * until the cursor reaches today. If you leave, the cron picks up where this
- * stopped, so there's nothing to wait for.
- */
-function Syncing({ initial }: { initial: MailboxView }) {
-  const step = useServerFn(syncNow)
-  const router = useRouter()
-  const [mailbox, setMailbox] = useState(initial)
-  const [problem, setProblem] = useState<string | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    const sleep = (ms: number) =>
-      new Promise((resolve) => {
-        setTimeout(resolve, ms)
-      })
-    void (async () => {
-      let failures = 0
-      while (alive) {
-        try {
-          const { step: result, mailbox: next } = await step()
-          if (!alive) {
-            return
-          }
-          if (next) {
-            setMailbox(next)
-          }
-          if (result.kind === 'needs_reauth') {
-            await router.invalidate() // sends the page back to step 1
-            return
-          }
-          if (result.kind === 'ran' && result.caughtUp) {
-            return
-          }
-          if (result.kind === 'failed') {
-            failures++
-            setProblem(result.message)
-          } else {
-            failures = 0
-            setProblem(null)
-          }
-          // "skipped" means the background sync holds the mailbox right now.
-          await sleep(result.kind === 'ran' ? 0 : Math.min(30_000, 3000 * 2 ** failures))
-        } catch (error_) {
-          setProblem(errorMessage(error_))
-          failures++
-          await sleep(Math.min(30_000, 3000 * 2 ** failures))
-        }
-      }
-    })()
-    return () => {
-      alive = false
-    }
-  }, [step, router])
-
-  const pct = Math.round(mailbox.progress * 100)
-  return (
-    <div className="cb-group cb-group__body space-y-4">
-      <div
-        className="cb-progress"
-        role="progressbar"
-        aria-label="Inbox scan progress"
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div style={{ width: `${pct}%` }} />
-      </div>
-      <p className="text-body text-body-2" aria-live="polite">
-        {mailbox.caughtUp ? 'All caught up. ' : `Scanned up to ${formatCursor(mailbox.cursor)}. `}
-        {mailbox.scanned} emails checked, {mailbox.matched} matched to applications.
-      </p>
-      {problem && <p className="cb-help">Retrying: {problem}</p>}
-      <Button render={<Link to="/" />} className="cb-btn cb-btn--primary w-full">
-        {mailbox.caughtUp ? 'See your applications' : 'Go to your tracker (we’ll keep going)'}
-      </Button>
-    </div>
-  )
-}
-
-const formatCursor = (d: Date | null) =>
-  d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'the start'

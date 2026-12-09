@@ -1,6 +1,8 @@
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 
+import type { EmailProvider } from '~/domain/types'
+
 import type { MailAuthError, MailError } from '../errors'
 
 // Seam for mail providers. Gmail (./gmail.ts) implements `MailProvider`;
@@ -8,7 +10,7 @@ import type { MailAuthError, MailError } from '../errors'
 // types, and tests provide a fake mailbox.
 
 export interface IncomingEmail {
-  provider: 'gmail'
+  provider: EmailProvider
   providerMessageId: string
   threadId: string | null
   fromAddress: string
@@ -41,7 +43,7 @@ export interface MailReader {
 export class MailProvider extends Context.Service<
   MailProvider,
   {
-    readonly provider: IncomingEmail['provider']
+    readonly provider: 'gmail'
     /** Trades the stored refresh token for a reader. MailAuthError means the person must reconnect. */
     open(refreshToken: string): Effect.Effect<MailReader, MailError | MailAuthError>
   }

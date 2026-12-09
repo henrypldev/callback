@@ -2,6 +2,7 @@ import type {
   ApplicationStatus,
   ChangeSource,
   EmailIntent,
+  EmailProvider,
   InterviewKind,
   InterviewOutcome,
   MailboxStatus,
@@ -45,6 +46,27 @@ export interface Mailbox {
   createdAt: Date
 }
 
+/**
+ * A person's forwarding address (`<token>@<INBOUND_EMAIL_DOMAIN>`) and what
+ * has arrived at it. One per person.
+ */
+export interface Inbox {
+  id: string
+  userId: string
+  /** The local part of the address. Secret-ish: knowing it lets you email the tracker. */
+  token: string
+  /** Emails received (job-related or not). */
+  received: number
+  /** Emails that were attached to an application. */
+  matched: number
+  lastReceivedAt: Date | null
+  /** Envelope sender of the latest email, i.e. the account that forwarded it. */
+  lastForwardedBy: string | null
+  /** Latest Gmail forwarding confirmation sent to this address, shown in onboarding. */
+  forwardingRequest: { code: string | null; url: string | null; requestedBy: string | null; at: Date } | null
+  createdAt: Date
+}
+
 export interface Application {
   id: string
   company: string
@@ -78,7 +100,7 @@ export interface Interview {
 export interface Email {
   id: string
   applicationId: string | null
-  provider: 'gmail'
+  provider: EmailProvider
   providerMessageId: string
   threadId: string | null
   fromAddress: string

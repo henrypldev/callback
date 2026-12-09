@@ -7,6 +7,7 @@ import type {
   ApplicationDetail,
   ApplicationSummary,
   Email,
+  Inbox,
   Interview,
   Mailbox,
   User,
@@ -135,6 +136,19 @@ export interface StoreShape {
    * synced since `idleBefore`. Least recently synced first.
    */
   listMailboxesToSync(when: { now: Date; behindBefore: Date; idleBefore: Date }, limit: number): Op<Array<string>>
+
+  // Forwarding inbox
+  getInbox(userId: string): Op<Inbox | null>
+  /** Returns the person's inbox, creating it with `token` if they have none. Safe to call on every page load. */
+  ensureInbox(userId: string, token: string): Op<Inbox>
+  /** Looks up an inbox by its address token. The Email Worker calls this for every message. */
+  findInboxByToken(token: string): Op<Inbox | null>
+  /** Gives the inbox a new token (the old address stops working at once) and clears any pending confirmation. */
+  rotateInbox(userId: string, token: string): Op<Inbox>
+  /** Counts one received email. */
+  recordInboxDelivery(inboxId: string, delivery: { at: Date; forwardedBy: string | null; matched: boolean }): Op<void>
+  /** Keeps the latest Gmail forwarding confirmation so onboarding can show its code. */
+  recordForwardingRequest(inboxId: string, request: NonNullable<Inbox['forwardingRequest']>): Op<void>
 
   // Applications
   listApplications(userId: string): Op<Array<ApplicationSummary>>

@@ -39,7 +39,7 @@ function Home() {
             {apps.length === 0
               ? mailbox?.startDate
                 ? 'We’re reading your inbox. Applications appear here as we find them.'
-                : 'Add the jobs you’ve applied to, or connect Gmail in Settings to find them for you.'
+                : 'Add the jobs you’ve applied to, or forward job emails to your tracker address (see Settings).'
               : `${apps.length} tracked · ${active} in progress · ${offers} ${offers === 1 ? 'offer' : 'offers'}`}
           </p>
         </div>
