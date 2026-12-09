@@ -1,0 +1,10 @@
+# Dev image: Node (runs Vite, Wrangler and workerd, same as on your Mac)
+# plus Bun (package manager and script runner). The full (non-slim) image
+# ships CA certificates, which workerd needs to start. No app code is baked in;
+# compose.yaml bind-mounts the repo.
+FROM oven/bun:1.4.5 AS bun
+
+FROM node:22-bookworm
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
+WORKDIR /app

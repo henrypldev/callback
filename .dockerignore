@@ -1,0 +1,4 @@
+# The dev image needs no files from the repo (compose bind-mounts it),
+# so send nothing but the Dockerfile to the build.
+*
+!Dockerfile.dev
