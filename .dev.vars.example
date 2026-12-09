@@ -1,6 +1,10 @@
 # Copy to .dev.vars for local secrets (never commit .dev.vars).
 
-# Google sign-in + Gmail (README → "Google sign-in and Gmail").
+# Forwarding addresses look like <token>@this domain (README → "Email forwarding").
+INBOUND_EMAIL_DOMAIN=inbox.test
+
+# Google sign-in, and the optional Gmail API sync (README → "Google sign-in and the optional Gmail API sync").
+# GMAIL_API_SYNC=on
 # Leave these out and use "Continue as local developer" on the sign-in page.
 # GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
 # GOOGLE_CLIENT_SECRET=GOCSPX-...

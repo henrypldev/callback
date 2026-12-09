@@ -44,7 +44,7 @@ export class NotConfigured extends Schema.TaggedError<NotConfigured>()('NotConfi
   name: Schema.String,
 }) {
   override get message() {
-    return `Server is missing configuration: ${this.name}. See README → "Google sign-in and Gmail".`
+    return `Server is missing configuration: ${this.name}. See README → "Google sign-in and the optional Gmail API sync".`
   }
 }
 

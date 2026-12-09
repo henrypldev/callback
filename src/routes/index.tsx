@@ -3,7 +3,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
 import { StatusPicker, StatusPill, StatusTile, daysAgo } from '~/components/status'
-import { InboxIcon, PlusIcon, SendIcon } from '~/components/ui/icons'
+import { InboxIcon, MailIcon, PlusIcon, SendIcon } from '~/components/ui/icons'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
 import { listApplications } from '~/server/applications'
 
@@ -39,7 +39,9 @@ function Home() {
             {apps.length === 0
               ? mailbox?.startDate
                 ? 'We’re reading your inbox. Applications appear here as we find them.'
-                : 'Add the jobs you’ve applied to, or connect Gmail in Settings to find them for you.'
+                : viewer.inbox?.received
+                  ? 'Job emails you forward show up here as they arrive. You can also add jobs by hand.'
+                  : 'Add the jobs you’ve applied to, or forward job emails to your tracker address (see Settings).'
               : `${apps.length} tracked · ${active} in progress · ${offers} ${offers === 1 ? 'offer' : 'offers'}`}
           </p>
         </div>
@@ -64,6 +66,20 @@ function Home() {
             <span className="cb-row__time">{Math.round(mailbox.progress * 100)}%</span>
           </div>
         </div>
+      )}
+
+      {apps.length < 5 && viewer.inbox?.address && (
+        <Link to="/import" className="cb-group block">
+          <div className="cb-row cb-row--hover">
+            <span className="cb-tile cb-tile--md cb-tile--applied">
+              <MailIcon />
+            </span>
+            <div className="cb-row__main">
+              <p className="cb-row__title">Bring in jobs you applied to before</p>
+              <p className="cb-row__meta">Import from Google Takeout, or forward a few emails by hand.</p>
+            </div>
+          </div>
+        </Link>
       )}
 
       {apps.length > 0 && (

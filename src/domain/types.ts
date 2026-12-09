@@ -54,6 +54,15 @@ export const CHANGE_SOURCES = ['manual', 'email'] as const
 export type ChangeSource = (typeof CHANGE_SOURCES)[number]
 
 /**
+ * Where an email came from. "gmail" is the optional Gmail API sync;
+ * "inbound" is everything that reaches us as an email: forwarding (auto or
+ * by hand) and .mbox imports. Message ids are unique per provider, so the
+ * same email forwarded and imported is still stored once.
+ */
+export const EMAIL_PROVIDERS = ['gmail', 'inbound'] as const
+export type EmailProvider = (typeof EMAIL_PROVIDERS)[number]
+
+/**
  * A connected mailbox is either syncing or waiting for the person to sign in
  * to Google again (they revoked access, changed their password, or the
  * refresh token expired).

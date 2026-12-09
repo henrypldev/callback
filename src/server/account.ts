@@ -1,18 +1,54 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Option, Schema } from 'effect'
 
-import type { Mailbox } from '~/domain/models'
+import { IMPORT_BATCH, inboxAddress, newInboxToken } from '~/domain/inbound'
+import type { Inbox, Mailbox } from '~/domain/models'
+import { MAX_TEXT } from '~/lib/mime'
 
 import { TokenCipher } from './auth/crypto'
 import { GoogleOAuth } from './auth/google'
 import { googleConfigured } from './auth/live'
 import { currentUser, endSession, requireUser } from './auth/session'
+import { gmailApiEnabled, inboundDomain } from './config'
+import { ingestParsedMessage } from './inbound/receive'
 import { syncStep } from './mail/sync'
 import { runServer, runServerWithMail } from './runtime'
 import { Store } from './store'
 
-// Server functions for the signed-in person: who am I, onboarding, and the
-// Gmail connection. Same pattern as ./applications.ts.
+// Server functions for the signed-in person: who am I, onboarding, the
+// forwarding address and .mbox import, and the optional Gmail API
+// connection. Same pattern as ./applications.ts.
+
+/** What the UI may know about the forwarding inbox. */
+export interface InboxView {
+  /** Null when this server has no INBOUND_EMAIL_DOMAIN. */
+  address: string | null
+  received: number
+  matched: number
+  lastReceivedAt: Date | null
+  lastForwardedBy: string | null
+  forwardingRequest: Inbox['forwardingRequest']
+}
+
+const toInboxView = (inbox: Inbox): InboxView => {
+  const domain = inboundDomain()
+  return {
+    address: domain ? inboxAddress(inbox.token, domain) : null,
+    received: inbox.received,
+    matched: inbox.matched,
+    lastReceivedAt: inbox.lastReceivedAt,
+    lastForwardedBy: inbox.lastForwardedBy,
+    forwardingRequest: inbox.forwardingRequest,
+  }
+}
+
+/** Everyone gets an inbox the first time they need one; after that it's a single read. */
+const loadInbox = (userId: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const inbox = (yield* store.getInbox(userId)) ?? (yield* store.ensureInbox(userId, newInboxToken()))
+    return toInboxView(inbox)
+  })
 
 /** What the UI may know about a mailbox: never the token. */
 export interface MailboxView {
@@ -58,7 +94,10 @@ export const getViewer = createServerFn({ method: 'GET' }).handler(() =>
       const user = yield* currentUser
       return {
         user,
+        inbox: user ? yield* loadInbox(user.id) : null,
         mailbox: user ? yield* loadMailbox(user.id) : null,
+        /** The optional Gmail API sync is switched on for this server. */
+        gmailApi: gmailApiEnabled(),
         googleConfigured: googleConfigured(),
         devSignIn: import.meta.env.DEV,
       }
@@ -98,8 +137,8 @@ export const startSync = createServerFn({ method: 'POST' })
     ),
   )
 
-/** "I'll add jobs by hand": finishes onboarding without Gmail. */
-export const skipGmail = createServerFn({ method: 'POST' }).handler(() =>
+/** Last onboarding step, or "I'll add jobs by hand". */
+export const finishOnboarding = createServerFn({ method: 'POST' }).handler(() =>
   runServer(
     Effect.gen(function* () {
       const user = yield* requireUser
@@ -140,3 +179,60 @@ export const disconnectGmail = createServerFn({ method: 'POST' }).handler(() =>
     }),
   ),
 )
+
+/** Fresh forwarding address. The old one bounces from now on, so forwarding rules must be updated. */
+export const rotateInboxAddress = createServerFn({ method: 'POST' }).handler(() =>
+  runServer(
+    Effect.gen(function* () {
+      const user = yield* requireUser
+      const store = yield* Store
+      yield* store.ensureInbox(user.id, newInboxToken())
+      return toInboxView(yield* store.rotateInbox(user.id, newInboxToken()))
+    }),
+  ),
+)
+
+const ImportedMessage = Schema.Struct({
+  messageId: Schema.NullOr(Schema.String.check(Schema.isMaxLength(998))),
+  inReplyTo: Schema.NullOr(Schema.String.check(Schema.isMaxLength(998))),
+  references: Schema.Array(Schema.String).check(Schema.isMaxLength(100)),
+  fromAddress: Schema.String.check(Schema.isMaxLength(320)),
+  fromName: Schema.NullOr(Schema.String.check(Schema.isMaxLength(320))),
+  subject: Schema.String.check(Schema.isMaxLength(2000)),
+  date: Schema.NullOr(Schema.Date),
+  text: Schema.String.check(Schema.isMaxLength(MAX_TEXT)),
+})
+
+/**
+ * Past emails from a Google Takeout .mbox. The browser reads the file,
+ * keeps job-looking messages from the chosen date on, sorts them oldest
+ * first, and sends them here in small batches. Order matters: the
+ * confirmation should create an application before the rejection closes it.
+ */
+export const importMessages = createServerFn({ method: 'POST' })
+  .validator(
+    Schema.toStandardSchemaV1(
+      Schema.Struct({ messages: Schema.Array(ImportedMessage).check(Schema.isMaxLength(IMPORT_BATCH)) }),
+    ),
+  )
+  .handler(({ data }) =>
+    runServer(
+      Effect.gen(function* () {
+        const user = yield* requireUser
+        const now = new Date()
+        const counts = { recorded: 0, matched: 0, skipped: 0 }
+        for (const msg of data.messages) {
+          const result = yield* ingestParsedMessage(user.id, { ...msg, references: [...msg.references] }, now)
+          if (result.kind === 'recorded') {
+            counts.recorded++
+            if (result.applicationId) {
+              counts.matched++
+            }
+          } else {
+            counts.skipped++
+          }
+        }
+        return counts
+      }),
+    ),
+  )

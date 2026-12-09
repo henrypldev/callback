@@ -4,13 +4,14 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Client } from 'pg'
 
+import type { Inbox } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
 
 import { ApplicationNotFound, DatabaseError } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
-import { applications, emails, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
+import { applications, emails, inboxes, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -282,6 +283,71 @@ export function makePostgresStore(db: Db): StoreShape {
           .limit(limit),
       ).pipe(Effect.map((rows) => rows.map((r) => r.userId))),
 
+    // Forwarding inbox
+
+    getInbox: (userId) =>
+      query(() => db.select().from(inboxes).where(eq(inboxes.userId, userId))).pipe(
+        Effect.map(([row]) => (row ? toInbox(row) : null)),
+      ),
+
+    ensureInbox: (userId, token) =>
+      query(async () => {
+        // Insert-or-nothing, then read: two tabs loading at once both end up
+        // with the same row instead of one failing on the unique index.
+        await db.insert(inboxes).values({ userId, token }).onConflictDoNothing({ target: inboxes.userId })
+        return single(await db.select().from(inboxes).where(eq(inboxes.userId, userId)))
+      }).pipe(Effect.map(toInbox)),
+
+    findInboxByToken: (token) =>
+      query(() => db.select().from(inboxes).where(eq(inboxes.token, token))).pipe(
+        Effect.map(([row]) => (row ? toInbox(row) : null)),
+      ),
+
+    rotateInbox: (userId, token) =>
+      query(async () =>
+        single(
+          await db
+            .update(inboxes)
+            .set({
+              token,
+              forwardingCode: null,
+              forwardingUrl: null,
+              forwardingRequestedBy: null,
+              forwardingRequestedAt: null,
+              forwardingConfirmedAt: null,
+            })
+            .where(eq(inboxes.userId, userId))
+            .returning(),
+        ),
+      ).pipe(Effect.map(toInbox)),
+
+    recordInboxDelivery: (inboxId, d) =>
+      query(() =>
+        db
+          .update(inboxes)
+          .set({
+            received: sql`${inboxes.received} + 1`,
+            matched: sql`${inboxes.matched} + ${d.matched ? 1 : 0}`,
+            lastReceivedAt: sql`greatest(${inboxes.lastReceivedAt}, ${d.at})`,
+            lastForwardedBy: d.forwardedBy ?? sql`${inboxes.lastForwardedBy}`,
+          })
+          .where(eq(inboxes.id, inboxId)),
+      ).pipe(Effect.asVoid),
+
+    recordForwardingRequest: (inboxId, r) =>
+      query(() =>
+        db
+          .update(inboxes)
+          .set({
+            forwardingCode: r.code,
+            forwardingUrl: r.url,
+            forwardingRequestedBy: r.requestedBy,
+            forwardingRequestedAt: r.at,
+            forwardingConfirmedAt: r.confirmedAt,
+          })
+          .where(eq(inboxes.id, inboxId)),
+      ).pipe(Effect.asVoid),
+
     // Applications
 
     listApplications: (userId) =>
@@ -536,6 +602,28 @@ function toMailbox(row: typeof mailboxes.$inferSelect) {
     matched: row.matched,
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
+    createdAt: row.createdAt,
+  }
+}
+
+function toInbox(row: typeof inboxes.$inferSelect): Inbox {
+  return {
+    id: row.id,
+    userId: row.userId,
+    token: row.token,
+    received: row.received,
+    matched: row.matched,
+    lastReceivedAt: row.lastReceivedAt,
+    lastForwardedBy: row.lastForwardedBy,
+    forwardingRequest: row.forwardingRequestedAt
+      ? {
+          code: row.forwardingCode,
+          url: row.forwardingUrl,
+          requestedBy: row.forwardingRequestedBy,
+          at: row.forwardingRequestedAt,
+          confirmedAt: row.forwardingConfirmedAt,
+        }
+      : null,
     createdAt: row.createdAt,
   }
 }
