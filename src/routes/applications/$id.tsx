@@ -1,20 +1,22 @@
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@ui-sdk/react/alert-dialog'
+import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 
 import { ApplicationForm } from '~/components/ApplicationForm'
-import { CompanyTile, StatusPill, formatDay } from '~/components/status'
-import {
-  APPLICATION_STATUSES,
-  INTERVIEW_KINDS,
-  INTERVIEW_KIND_LABELS,
-  INTERVIEW_OUTCOMES,
-  INTERVIEW_OUTCOME_LABELS,
-  STATUS_LABELS,
-} from '~/domain/types'
-import { formChoice, formText, parseChoice } from '~/lib/form'
-import { useAction } from '~/lib/useAction'
+import { Interviews } from '~/components/Interviews'
+import { CompanyTile, StatusPicker, StatusPill, formatDay } from '~/components/status'
+import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
+import { errorMessage } from '~/lib/form'
 import {
   addInterview,
   deleteApplication,
@@ -32,15 +34,20 @@ export const Route = createFileRoute('/applications/$id')({
 
 type App = Awaited<ReturnType<typeof getApplication>>
 
+const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value], status: value }))
+
 function ApplicationDetail() {
   const app = Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
-  const { act, error } = useAction()
+  const [error, setError] = useState<string | null>(null)
   const setStatus = useServerFn(setApplicationStatus)
   const update = useServerFn(updateApplication)
   const remove = useServerFn(deleteApplication)
+  const add = useServerFn(addInterview)
+  const updateRound = useServerFn(updateInterview)
+  const removeRound = useServerFn(deleteInterview)
 
   // After any write, re-run this route's loader so the UI reflects the DB.
   const refresh = () => router.invalidate()
@@ -50,7 +57,11 @@ function ApplicationDetail() {
       <Link to="/" className="text-muted hover:text-ink text-sm">
         ← All applications
       </Link>
-      {error && <p className="text-peach-ink text-sm">{error}</p>}
+      {error && (
+        <p role="alert" className="text-peach-ink text-sm">
+          {error}
+        </p>
+      )}
 
       <section className="flex items-start gap-4">
         <CompanyTile company={app.company} status={app.status} size="lg" />
@@ -71,9 +82,9 @@ function ApplicationDetail() {
           </p>
         </div>
         {!editing && (
-          <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
+          <Button className="btn-ghost" onClick={() => setEditing(true)}>
             Edit
-          </button>
+          </Button>
         )}
       </section>
 
@@ -90,185 +101,88 @@ function ApplicationDetail() {
         />
       ) : (
         <>
-          <section className="card p-4">
+          <section className="card space-y-3 p-4">
             <p className="label">Status</p>
-            <div className="flex flex-wrap gap-2">
-              {APPLICATION_STATUSES.map((s) => (
-                <button
-                  type="button"
-                  key={s}
-                  onClick={act(async () => {
-                    await setStatus({ data: { id: app.id, status: s } })
-                    await refresh()
-                  })}
-                  className={`rounded-full border px-3 py-1 text-sm transition ${
-                    app.status === s
-                      ? 'border-ink bg-ink text-paper'
-                      : 'border-line text-ink-soft hover:border-ink-soft/40'
-                  }`}
-                >
-                  {STATUS_LABELS[s]}
-                </button>
-              ))}
+            <div className="-mx-1 overflow-x-auto px-1">
+              <StatusPicker
+                label="Status"
+                options={STATUS_OPTIONS}
+                value={app.status}
+                onValueChange={async (status) => {
+                  setError(null)
+                  try {
+                    await setStatus({ data: { id: app.id, status } })
+                  } catch (error_) {
+                    setError(errorMessage(error_))
+                    throw error_
+                  }
+                  await refresh()
+                }}
+              />
             </div>
-            {app.notes && <p className="text-ink-soft mt-4 text-sm whitespace-pre-wrap">{app.notes}</p>}
+            {app.notes && <p className="text-ink-soft text-sm whitespace-pre-wrap">{app.notes}</p>}
           </section>
 
-          <Interviews app={app} onChange={refresh} />
+          <Interviews
+            interviews={app.interviews}
+            onAdd={async (round) => {
+              await add({ data: { applicationId: app.id, outcome: 'scheduled', ...round } })
+              await refresh()
+            }}
+            onOutcome={async (i, outcome) => {
+              await updateRound({
+                data: { id: i.id, kind: i.kind, notes: i.notes, scheduledAt: i.scheduledAt, outcome },
+              })
+              await refresh()
+            }}
+            onRemove={async (i) => {
+              await removeRound({ data: { id: i.id } })
+              await refresh()
+            }}
+          />
           <Emails app={app} />
           <Timeline app={app} />
 
           <div className="pt-4 text-right">
-            <button
-              type="button"
-              className="btn-ghost text-peach-ink"
-              onClick={act(async () => {
-                if (!confirm(`Delete ${app.company}? This removes its interviews and history.`)) {
-                  return
-                }
-                await remove({ data: { id: app.id } })
-                await navigate({ to: '/' })
-              })}
-            >
-              Delete application
-            </button>
+            <AlertDialog pendingAnnouncement="Deleting application">
+              <AlertDialogTrigger className="btn-ghost text-peach-ink">Delete application</AlertDialogTrigger>
+              <AlertDialogBackdrop className="dialog-backdrop" />
+              <AlertDialogContent className="dialog card max-w-sm text-left">
+                <AlertDialogTitle className="font-serif text-2xl tracking-tight">
+                  Delete {app.company}?
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-ink-soft mt-1 text-sm">
+                  This removes the application, its interview rounds and its history. It can’t be undone.
+                </AlertDialogDescription>
+                <AlertDialogClose
+                  value="confirm"
+                  data-agent-confirm={`Deletes ${app.company} with its interviews and history`}
+                  action={async () => {
+                    await remove({ data: { id: app.id } })
+                    await navigate({ to: '/' })
+                  }}
+                  render={(props, state) => (
+                    <div className="mt-5 space-y-2">
+                      {state.error !== undefined && state.error !== null && (
+                        <p role="alert" className="text-peach-ink text-sm">
+                          {errorMessage(state.error)}
+                        </p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <AlertDialogClose className="btn-ghost">Keep it</AlertDialogClose>
+                        <button type="button" {...props} className="btn-danger">
+                          {state.pending ? 'Deleting…' : 'Delete forever'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                />
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </>
       )}
     </div>
-  )
-}
-
-function Interviews({ app, onChange }: { app: App; onChange: () => Promise<void> }) {
-  const [adding, setAdding] = useState(false)
-  const { act, error } = useAction()
-  const add = useServerFn(addInterview)
-  const update = useServerFn(updateInterview)
-  const remove = useServerFn(deleteInterview)
-
-  async function handleAdd(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    await add({
-      data: {
-        applicationId: app.id,
-        kind: formChoice(f, 'kind', INTERVIEW_KINDS, 'other'),
-        outcome: 'scheduled',
-        scheduledAt: formText(f, 'scheduledAt') ? new Date(formText(f, 'scheduledAt')) : null,
-        notes: formText(f, 'notes') || null,
-      },
-    })
-    setAdding(false)
-    await onChange()
-  }
-
-  return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h2 className="font-serif text-2xl tracking-tight">Interviews</h2>
-        {!adding && (
-          <button type="button" className="btn-ghost" onClick={() => setAdding(true)}>
-            + Add round
-          </button>
-        )}
-      </div>
-      {error && <p className="text-peach-ink text-sm">{error}</p>}
-
-      {app.interviews.length === 0 && !adding && (
-        <p className="text-muted text-sm">No rounds yet. Add one when it gets scheduled.</p>
-      )}
-
-      <ol className="space-y-2">
-        {app.interviews.map((i) => (
-          <li
-            key={i.id}
-            className={`card flex items-center gap-3 p-3.5 ${i.outcome === 'cancelled' ? 'opacity-60' : ''}`}
-          >
-            <span className="bg-lavender text-lavender-ink grid size-10 shrink-0 place-items-center rounded-xl font-serif text-lg">
-              {i.round}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">{INTERVIEW_KIND_LABELS[i.kind]}</p>
-              <p className="text-muted truncate text-sm">
-                {i.scheduledAt
-                  ? new Date(i.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-                  : 'Not scheduled'}
-                {i.notes && ` · ${i.notes}`}
-              </p>
-            </div>
-            <select
-              aria-label="Outcome"
-              value={i.outcome}
-              className="field w-auto py-1"
-              onChange={act(async (e) => {
-                await update({
-                  data: {
-                    id: i.id,
-                    kind: i.kind,
-                    notes: i.notes,
-                    scheduledAt: i.scheduledAt,
-                    outcome: parseChoice(e.target.value, INTERVIEW_OUTCOMES, i.outcome),
-                  },
-                })
-                await onChange()
-              })}
-            >
-              {INTERVIEW_OUTCOMES.map((o) => (
-                <option key={o} value={o}>
-                  {INTERVIEW_OUTCOME_LABELS[o]}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              aria-label="Remove round"
-              className="btn-ghost px-2"
-              onClick={act(async () => {
-                await remove({ data: { id: i.id } })
-                await onChange()
-              })}
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ol>
-
-      {adding && (
-        <form onSubmit={act(handleAdd)} className="card grid gap-3 p-4 sm:grid-cols-[1fr_1fr]">
-          <label>
-            <span className="label">Round {app.interviews.length + 1}</span>
-            <select
-              name="kind"
-              className="field"
-              defaultValue={app.interviews.length === 0 ? 'recruiter_screen' : 'technical'}
-            >
-              {INTERVIEW_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {INTERVIEW_KIND_LABELS[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="label">When</span>
-            <input name="scheduledAt" type="datetime-local" className="field" />
-          </label>
-          <label className="sm:col-span-2">
-            <span className="label">Notes</span>
-            <input name="notes" className="field" placeholder="Who, prep, links…" />
-          </label>
-          <div className="flex justify-end gap-2 sm:col-span-2">
-            <button type="button" className="btn-ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary">
-              Add round
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
   )
 }
 

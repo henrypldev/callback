@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
@@ -5,12 +6,16 @@ import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
 import { errorMessage, formChoice, formText } from '~/lib/form'
 import type { ApplicationInput } from '~/server/applications'
 
+import { DateField, SelectField, TextField, TextareaField } from './ui/fields'
+
 type Props = {
   initial?: Partial<ApplicationInput>
   submitLabel: string
   onSave: (values: ApplicationInput) => Promise<void>
   onCancel?: () => void
 }
+
+const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))
 
 const isoDay = (d: Date = new Date()) => new Date(d).toISOString().slice(0, 10)
 
@@ -47,69 +52,48 @@ export function ApplicationForm({ initial, submitLabel, onSave, onCancel }: Prop
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="card space-y-4 p-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Company">
-          <input name="company" required defaultValue={initial?.company ?? ''} className="field" placeholder="Acme" />
-        </Field>
-        <Field label="Role">
-          <input
-            name="role"
-            required
-            defaultValue={initial?.role ?? ''}
-            className="field"
-            placeholder="Senior React Native Engineer"
-          />
-        </Field>
-        <Field label="Status">
-          <select name="status" defaultValue={initial?.status ?? 'applied'} className="field">
-            {APPLICATION_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Applied on">
-          <input name="appliedAt" type="date" required defaultValue={isoDay(initial?.appliedAt)} className="field" />
-        </Field>
-        <Field label="Location">
-          <input name="location" defaultValue={initial?.location ?? ''} className="field" placeholder="Remote" />
-        </Field>
-        <Field label="Company email domain" hint="Helps match their emails later">
-          <input
-            name="companyDomain"
-            defaultValue={initial?.companyDomain ?? ''}
-            className="field"
-            placeholder="acme.com"
-          />
-        </Field>
+        <TextField label="Company" name="company" required defaultValue={initial?.company ?? ''} placeholder="Acme" />
+        <TextField
+          label="Role"
+          name="role"
+          required
+          defaultValue={initial?.role ?? ''}
+          placeholder="Senior React Native Engineer"
+        />
+        <SelectField label="Status" name="status" items={STATUS_OPTIONS} defaultValue={initial?.status ?? 'applied'} />
+        <DateField label="Applied on" name="appliedAt" required defaultValue={isoDay(initial?.appliedAt)} />
+        <TextField label="Location" name="location" defaultValue={initial?.location ?? ''} placeholder="Remote" />
+        <TextField
+          label="Email domain"
+          description="Helps match their emails later"
+          name="companyDomain"
+          defaultValue={initial?.companyDomain ?? ''}
+          placeholder="acme.com"
+        />
       </div>
-      <Field label="Job posting URL">
-        <input name="jobUrl" type="url" defaultValue={initial?.jobUrl ?? ''} className="field" placeholder="https://" />
-      </Field>
-      <Field label="Notes">
-        <textarea name="notes" rows={3} defaultValue={initial?.notes ?? ''} className="field" />
-      </Field>
-      {error && <p className="text-peach-ink text-sm">{error}</p>}
+      <TextField
+        label="Job posting URL"
+        name="jobUrl"
+        type="url"
+        defaultValue={initial?.jobUrl ?? ''}
+        placeholder="https://"
+      />
+      <TextareaField label="Notes" name="notes" rows={3} defaultValue={initial?.notes ?? ''} />
+      {error && (
+        <p role="alert" className="text-peach-ink text-sm">
+          {error}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         {onCancel && (
-          <button type="button" onClick={onCancel} className="btn-ghost">
+          <Button onClick={onCancel} className="btn-ghost">
             Cancel
-          </button>
+          </Button>
         )}
-        <button type="submit" disabled={pending} className="btn-primary">
+        <Button type="submit" disabled={pending} focusableWhenDisabled className="btn-primary">
           {pending ? 'Saving…' : submitLabel}
-        </button>
+        </Button>
       </div>
     </form>
-  )
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="label">{label}</span>
-      {children}
-      {hint && <span className="text-muted mt-1 block text-xs">{hint}</span>}
-    </label>
   )
 }
