@@ -49,8 +49,17 @@ export const INTERVIEW_OUTCOME_LABELS: Record<InterviewOutcome, string> = {
 export const EMAIL_INTENTS = ['application_confirmation', 'interview_invite', 'rejection', 'offer', 'other'] as const
 export type EmailIntent = (typeof EMAIL_INTENTS)[number]
 
-/** Where a status change came from. Lets the UI show "moved by email". */
-export type ChangeSource = 'manual' | 'email'
+/** Where a status change (or an application) came from. Lets the UI show "found in your inbox". */
+export const CHANGE_SOURCES = ['manual', 'email'] as const
+export type ChangeSource = (typeof CHANGE_SOURCES)[number]
+
+/**
+ * A connected mailbox is either syncing or waiting for the person to sign in
+ * to Google again (they revoked access, changed their password, or the
+ * refresh token expired).
+ */
+export const MAILBOX_STATUSES = ['active', 'needs_reauth'] as const
+export type MailboxStatus = (typeof MAILBOX_STATUSES)[number]
 
 /** Type guard for the literal unions above, e.g. `isOneOf(APPLICATION_STATUSES)(value)`. */
 export const isOneOf =
