@@ -88,10 +88,14 @@ curl -X POST "http://localhost:5173/cdn-cgi/handler/email?from=you@gmail.com&to=
   Anyone who knows it can email your tracker, so it's long enough to be
   unguessable, and Settings → **Get a new address** retires a leaked one
   (mail to the old one bounces).
+- **Onboarding** is one page with two Gmail tasks that tick themselves off:
+  add the address as a forwarding address, then import a ready-made filter
+  file (`gmailFilterXml`: the job keywords plus "forward to your address").
 - **Email Worker** (`src/server.ts` → `server/inbound/receive.ts`): parse with
   postal-mime, look the token up, then:
-  - Gmail's _forwarding confirmation_ (from `forwarding-noreply@google.com`)
-    is stored, and onboarding shows its code and link live.
+  - Gmail's _forwarding confirmation_ (from `forwarding-noreply@google.com`):
+    the Worker opens its link itself, which confirms the address, so nobody
+    copies a code. If Google doesn't accept that, onboarding shows the code.
   - A manual forward (`Fwd:` with a quoted header block) is unwrapped, so the
     original sender and date count, not yours.
   - Everything else goes through the same pipeline as the Gmail API sync:
@@ -100,7 +104,8 @@ curl -X POST "http://localhost:5173/cdn-cgi/handler/email?from=you@gmail.com&to=
   answers the sending server with a temporary error, and it retries later.
   The email's `Message-ID` is its key in the database, so a retry (or the same
   email arriving by forward and again by import) is stored once.
-- **Past emails**: onboarding step 3 and Settings import a Google Takeout
+- **Past emails** are optional: `/import` (linked from the home page and
+  Settings) imports a Google Takeout
   `.mbox`. The browser streams the file (it can be gigabytes), skips Spam,
   Sent and Promotions using Takeout's `X-Gmail-Labels` header, keeps
   job-looking emails from the chosen date on, sorts them oldest first and

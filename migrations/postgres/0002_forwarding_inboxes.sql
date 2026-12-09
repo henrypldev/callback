@@ -10,6 +10,7 @@ CREATE TABLE "inboxes" (
 	"forwarding_url" text,
 	"forwarding_requested_by" text,
 	"forwarding_requested_at" timestamp with time zone,
+	"forwarding_confirmed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

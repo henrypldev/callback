@@ -106,6 +106,42 @@ export function gmailFilterQuery(): string {
   return `{${words} OR ${senders}} -category:promotions -category:social`
 }
 
+const xmlAttr = (v: string) =>
+  v
+    .replaceAll('&', '&amp;')
+    .replaceAll("'", '&apos;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+
+const xmlProp = (name: string, value: string) => `    <apps:property name='${name}' value='${xmlAttr(value)}'/>`
+
+/**
+ * The same filter as a Gmail filter-export file. Gmail Settings → Filters →
+ * Import filters reads this format, so setting up the filter (search words
+ * *and* "forward to <address>") is a download and two clicks instead of
+ * copying text between tabs. Gmail only accepts a forwardTo address that's
+ * already confirmed, which is why this comes after adding the address.
+ */
+export function gmailFilterXml(address: string): string {
+  return [
+    "<?xml version='1.0' encoding='UTF-8'?>",
+    "<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>",
+    '  <title>Mail Filters</title>',
+    '  <entry>',
+    "    <category term='filter'></category>",
+    '    <title>Mail Filter</title>',
+    '    <content></content>',
+    xmlProp('hasTheWord', gmailFilterQuery()),
+    xmlProp('forwardTo', address),
+    xmlProp('sizeOperator', 's_sl'),
+    xmlProp('sizeUnit', 's_smb'),
+    '  </entry>',
+    '</feed>',
+    '',
+  ].join('\n')
+}
+
 const KEYWORD_RE = new RegExp(
   String.raw`\b(?:${JOB_KEYWORDS.map((w) => w.replace(' ', String.raw`\s+`)).join('|')})\b`,
   'i',

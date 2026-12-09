@@ -12,7 +12,7 @@ import {
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
-import { CopyField, DeliveryStatus, FilterChoices, MboxImport } from '~/components/Forwarding'
+import { AddressStep, CopyField, DeliveryStatus, FilterStep, addressConfirmed } from '~/components/Forwarding'
 import { formatDay } from '~/components/status'
 import { MailIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
@@ -241,6 +241,9 @@ function ForwardingSettings({ inbox }: { inbox: InboxView }) {
               <Button className="cb-btn cb-btn--secondary" onClick={() => setShowSetup((v) => !v)}>
                 {showSetup ? 'Hide Gmail setup' : 'Show Gmail setup'}
               </Button>
+              <Button render={<Link to="/import" />} className="cb-btn cb-btn--secondary">
+                Import past emails
+              </Button>
               <AlertDialog pendingAnnouncement="Changing address">
                 <AlertDialogTrigger className="cb-btn cb-btn--ghost">Get a new address</AlertDialogTrigger>
                 <AlertDialogBackdrop className="cb-backdrop" />
@@ -280,11 +283,12 @@ function ForwardingSettings({ inbox }: { inbox: InboxView }) {
           <DeliveryStatus inbox={inbox} />
         </div>
       </div>
-      {showSetup && <FilterChoices address={inbox.address} />}
-      <div>
-        <h2 className="cb-section">Past emails</h2>
-        <MboxImport />
-      </div>
+      {(showSetup || !addressConfirmed(inbox)) && (
+        <div className="space-y-4">
+          <AddressStep inbox={inbox} address={inbox.address} />
+          <FilterStep inbox={inbox} address={inbox.address} />
+        </div>
+      )}
     </section>
   )
 }

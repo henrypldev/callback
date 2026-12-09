@@ -1,5 +1,5 @@
 {
-  "id": "813dc628-666d-4c58-83f4-033ed9f42ccf",
+  "id": "3a9148e2-36b7-4b54-b94f-bdac6e6159b6",
   "prevId": "9904a772-aee1-49cd-bddf-b2239d556f79",
   "version": "7",
   "dialect": "postgresql",
@@ -459,6 +459,12 @@
         },
         "forwarding_requested_at": {
           "name": "forwarding_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forwarding_confirmed_at": {
+          "name": "forwarding_confirmed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

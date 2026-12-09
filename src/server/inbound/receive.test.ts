@@ -60,9 +60,11 @@ describe.skipIf(!url)('inbound email (postgres)', () => {
   let userId: string
   let address: string
 
+  const opened: Array<string> = []
   const deliver = async (mime: string, to = address) =>
     run(
       receiveInboundEmail({
+        confirm: (link) => Effect.sync(() => opened.push(link) > 0),
         recipient: to,
         envelopeFrom: 'henry@gmail.com',
         message: await parseMessage(mime),
@@ -128,7 +130,7 @@ describe.skipIf(!url)('inbound email (postgres)', () => {
     expect(detail.statusEvents).toHaveLength(1)
   })
 
-  it('keeps Gmail’s confirmation code for onboarding instead of classifying it', async () => {
+  it('confirms Gmail forwarding by opening its link, and keeps the code as a fallback', async () => {
     const result = await deliver(
       raw({
         id: 'fwd@google.com',
@@ -143,7 +145,9 @@ describe.skipIf(!url)('inbound email (postgres)', () => {
       code: '612345678',
       url: 'https://mail-settings.google.com/mail/vf-abc',
       requestedBy: 'henry@gmail.com',
+      confirmedAt: new Date('2026-12-09T12:00:00Z'),
     })
+    expect(opened).toEqual(['https://mail-settings.google.com/mail/vf-abc'])
     expect(await apps()).toEqual([])
   })
 

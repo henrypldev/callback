@@ -120,6 +120,8 @@ export const inboxes = pgTable(
     forwardingUrl: text('forwarding_url'),
     forwardingRequestedBy: text('forwarding_requested_by'),
     forwardingRequestedAt: ts('forwarding_requested_at'),
+    /** Set when we opened Gmail's confirmation link ourselves and Google answered OK. */
+    forwardingConfirmedAt: ts('forwarding_confirmed_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

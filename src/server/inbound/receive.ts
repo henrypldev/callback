@@ -40,6 +40,8 @@ export const receiveInboundEmail = Effect.fn('receiveInboundEmail')(function* (i
   message: ParsedMessage
   domain: string
   now?: Date
+  /** Opens Gmail's confirmation link. Tests pass a fake. */
+  confirm?: (url: string) => Effect.Effect<boolean>
 }) {
   const store = yield* Store
   const now = input.now ?? new Date()
@@ -52,7 +54,11 @@ export const receiveInboundEmail = Effect.fn('receiveInboundEmail')(function* (i
 
   const confirmation = gmailForwardingConfirmation(input.message)
   if (confirmation) {
-    yield* store.recordForwardingRequest(inbox.id, { ...confirmation, at: now })
+    // Opening Gmail's link is what confirms the address, so we open it
+    // ourselves: the person never has to copy a code. If Google doesn't
+    // accept it, onboarding still shows the code as a fallback.
+    const confirmed = confirmation.url ? yield* (input.confirm ?? openConfirmationLink)(confirmation.url) : false
+    yield* store.recordForwardingRequest(inbox.id, { ...confirmation, at: now, confirmedAt: confirmed ? now : null })
     return { kind: 'forwarding_request' } satisfies ReceiveResult
   }
 
@@ -92,6 +98,18 @@ export const ingestParsedMessage = Effect.fn('ingestParsedMessage')(function* (
   }
   return yield* ingestEmail(userId, email)
 })
+
+/**
+ * GET Gmail's confirmation link. Only ever a Google mail-settings URL
+ * (`gmailForwardingConfirmation` only extracts those), so a forged
+ * "confirmation" email can't make us fetch anything else.
+ */
+const openConfirmationLink = (url: string) =>
+  Effect.tryPromise(() => fetch(url, { redirect: 'follow' })).pipe(
+    Effect.map((res) => res.ok),
+    Effect.timeout('10 seconds'),
+    Effect.catch((error) => Effect.logWarning('Gmail forwarding confirmation failed', error).pipe(Effect.as(false))),
+  )
 
 /** Stand-in Message-ID for the rare email without one: a hash of what identifies it. */
 const fingerprint = (m: ParsedMessage) =>

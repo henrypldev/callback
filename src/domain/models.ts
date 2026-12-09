@@ -63,7 +63,14 @@ export interface Inbox {
   /** Envelope sender of the latest email, i.e. the account that forwarded it. */
   lastForwardedBy: string | null
   /** Latest Gmail forwarding confirmation sent to this address, shown in onboarding. */
-  forwardingRequest: { code: string | null; url: string | null; requestedBy: string | null; at: Date } | null
+  forwardingRequest: {
+    code: string | null
+    url: string | null
+    requestedBy: string | null
+    at: Date
+    /** We opened Gmail's confirmation link ourselves and Google accepted it. */
+    confirmedAt: Date | null
+  } | null
   createdAt: Date
 }
 

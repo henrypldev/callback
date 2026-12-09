@@ -314,6 +314,7 @@ export function makePostgresStore(db: Db): StoreShape {
               forwardingUrl: null,
               forwardingRequestedBy: null,
               forwardingRequestedAt: null,
+              forwardingConfirmedAt: null,
             })
             .where(eq(inboxes.userId, userId))
             .returning(),
@@ -342,6 +343,7 @@ export function makePostgresStore(db: Db): StoreShape {
             forwardingUrl: r.url,
             forwardingRequestedBy: r.requestedBy,
             forwardingRequestedAt: r.at,
+            forwardingConfirmedAt: r.confirmedAt,
           })
           .where(eq(inboxes.id, inboxId)),
       ).pipe(Effect.asVoid),
@@ -619,6 +621,7 @@ function toInbox(row: typeof inboxes.$inferSelect): Inbox {
           url: row.forwardingUrl,
           requestedBy: row.forwardingRequestedBy,
           at: row.forwardingRequestedAt,
+          confirmedAt: row.forwardingConfirmedAt,
         }
       : null,
     createdAt: row.createdAt,

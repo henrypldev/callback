@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   TOKEN_LENGTH,
   gmailFilterQuery,
+  gmailFilterXml,
   gmailForwardingConfirmation,
   inboxTokenFrom,
   looksJobRelated,
@@ -47,6 +48,13 @@ describe('what to forward', () => {
     expect(q).toContain('"next steps"')
     expect(q).toContain('from:greenhouse.io')
     expect(q).toContain('-category:promotions')
+  })
+
+  it('writes the filter as an importable Gmail filter file, escaped', () => {
+    const xml = gmailFilterXml('abc@inbox.example.com')
+    expect(xml).toContain("<apps:property name='forwardTo' value='abc@inbox.example.com'/>")
+    expect(xml).toContain('&quot;next steps&quot;')
+    expect(xml).not.toContain('"next steps"')
   })
 
   it('treats ATS senders and job words as job-related, and newsletters as not', () => {
