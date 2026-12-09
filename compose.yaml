@@ -1,0 +1,56 @@
+# One-command local setup: `docker compose up`, then open http://localhost:5173
+#
+#   db   Postgres 16 with a persistent volume
+#   app  installs deps, applies migrations, runs the Vite + workerd dev server
+#
+# Your source is bind-mounted, so edits hot-reload. node_modules lives in a
+# named volume so Linux-native binaries (workerd, oxc) don't clash with your
+# Mac's. Reset everything (including data) with `docker compose down -v`.
+
+name: job-tracker
+
+x-database-url: &database-url postgres://postgres:postgres@db:5432/job_tracker
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: job_tracker
+    ports:
+      # Exposed so host tools (bun run test, db:studio) can reach it too.
+      - '${DB_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d job_tracker']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    command: >
+      sh -c "bun install --frozen-lockfile &&
+             bun run db:migrate &&
+             bun run dev --host 0.0.0.0 --port 5173"
+    environment:
+      DATABASE_URL: *database-url
+      # Points the HYPERDRIVE binding at the db container instead of localhost.
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: *database-url
+    ports:
+      - '${APP_PORT:-5173}:5173'
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  node_modules:

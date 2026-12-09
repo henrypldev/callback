@@ -13,14 +13,34 @@ Tailwind v4. [Bun](https://bun.com) for packages and type checking,
 
 ## Run it locally
 
+### With Docker (recommended)
+
+Only needs Docker Desktop (or OrbStack/Colima).
+
+```sh
+docker compose up
+```
+
+Open http://localhost:5173. That one command starts Postgres, installs
+dependencies, applies migrations and runs the dev server with hot reload.
+Data persists between runs. `docker compose down -v` wipes it (and the
+container's node_modules) for a fresh start. Ports are overridable:
+`APP_PORT=3000 DB_PORT=5433 docker compose up`.
+
+The database is also published on `localhost:5432` (user/password
+`postgres`/`postgres`, db `job_tracker`), so host tools like
+`bun run db:studio` and `TEST_DATABASE_URL=… bun run test` can use it.
+
+### Without Docker
+
 You need Bun 1.4.5+, Node 22.18+ (Oxlint loads `oxlint.config.ts` with it)
-and a Postgres (any: Docker, Postgres.app, Neon…).
+and a Postgres whose user has a password (Wrangler's local Hyperdrive
+requires one).
 
 ```sh
 bun install
-createdb job_tracker   # or point DATABASE_URL at any Postgres
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/job_tracker bun run db:migrate
-bun run dev              # http://localhost:5173
+bun run dev            # http://localhost:5173
 ```
 
 `bun run dev` connects through the `localConnectionString` in `wrangler.jsonc`
