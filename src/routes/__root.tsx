@@ -1,11 +1,13 @@
 import { HeadContent, Link, Outlet, Scripts, createRootRoute, redirect, useRouteContext } from '@tanstack/react-router'
-import { Button } from '@ui-sdk/react/button'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_NAME } from '~/brand'
+import { Brand } from '~/components/Brand'
+import { GearIcon, HomeIcon, ListIcon, MailIcon, PlusIcon } from '~/components/ui/icons'
 import { connectBrowserAgent } from '~/lib/agent'
 import { getViewer } from '~/server/account'
+import type { Viewer } from '~/server/account'
 
 import css from '~/styles.css?url'
 
@@ -37,7 +39,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { name: 'theme-color', content: '#f4f1e8' },
+      { name: 'theme-color', content: '#f2f2f1', media: '(prefers-color-scheme: light)' },
+      { name: 'theme-color', content: '#0e0e10', media: '(prefers-color-scheme: dark)' },
       { title: APP_NAME },
     ],
     links: [{ rel: 'stylesheet', href: css }],
@@ -58,26 +61,73 @@ function RootDocument({ children }: { children: ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body className="min-h-dvh font-sans">
-        <header className="mx-auto flex max-w-3xl items-center justify-between px-5 pt-6">
-          <Link to="/" className="flex items-center gap-2">
-            <span className="bg-ink text-paper grid size-8 place-items-center rounded-lg font-serif text-lg">C</span>
-            <span className="font-serif text-xl tracking-tight">{APP_NAME}</span>
-          </Link>
-          {signedIn && (
-            <nav className="flex items-center gap-1">
-              <Button render={<Link to="/settings" />} className="btn-ghost">
-                {viewer.mailbox?.status === 'needs_reauth' ? 'Reconnect Gmail' : 'Settings'}
-              </Button>
-              <Button render={<Link to="/applications/new" />} className="btn-primary">
-                + Add application
-              </Button>
-            </nav>
-          )}
-        </header>
-        <main className="mx-auto max-w-3xl px-5 pt-8 pb-24">{children}</main>
+      <body>
+        {signedIn ? (
+          <div className="app">
+            <Sidebar mailbox={viewer.mailbox} />
+            <main className="app-sheet">
+              <div className="app-content">{children}</div>
+            </main>
+            <TabBar />
+          </div>
+        ) : (
+          <main className="app-solo">{children}</main>
+        )}
         <Scripts />
       </body>
     </html>
+  )
+}
+
+function Sidebar({ mailbox }: { mailbox: Viewer['mailbox'] }) {
+  return (
+    <aside className="app-sidebar">
+      <Brand />
+      <nav className="cb-nav" aria-label="Main">
+        <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className="cb-nav__item">
+          <span className="cb-tile cb-tile--sm cb-tile--applied">
+            <ListIcon />
+          </span>
+          Applications
+        </Link>
+        <Link to="/applications/new" className="cb-nav__item">
+          <span className="cb-tile cb-tile--sm cb-tile--interview">
+            <PlusIcon />
+          </span>
+          Add application
+        </Link>
+        <div className="cb-nav__label">Connected</div>
+        <Link to="/settings" className="cb-nav__item">
+          <span className="cb-tile cb-tile--sm cb-tile--closed">
+            <MailIcon />
+          </span>
+          {mailbox ? 'Gmail' : 'Connect Gmail'}
+          {mailbox?.status === 'needs_reauth' ? (
+            <span className="cb-nav__end text-warning">Reconnect</span>
+          ) : mailbox ? (
+            <span className="cb-dot cb-dot--live cb-nav__end" aria-label="Connected" />
+          ) : null}
+        </Link>
+      </nav>
+    </aside>
+  )
+}
+
+function TabBar() {
+  return (
+    <nav className="cb-tabbar app-tabbar" aria-label="Tabs">
+      <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className="cb-tabbar__tab">
+        <HomeIcon />
+        Home
+      </Link>
+      <Link to="/applications/new" className="cb-tabbar__tab">
+        <PlusIcon />
+        Add
+      </Link>
+      <Link to="/settings" className="cb-tabbar__tab">
+        <GearIcon />
+        Settings
+      </Link>
+    </nav>
   )
 }

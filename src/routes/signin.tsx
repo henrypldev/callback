@@ -3,6 +3,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
 import { APP_NAME } from '~/brand'
+import { Brand } from '~/components/Brand'
 
 const ERRORS = new Map(
   Object.entries({
@@ -23,32 +24,33 @@ function SignIn() {
   const { viewer } = useRouteContext({ from: '__root__' })
 
   return (
-    <div className="mx-auto max-w-md space-y-6 pt-6 text-center">
+    <div className="mx-auto max-w-md space-y-8">
+      <Brand />
       <div>
-        <h1 className="font-serif text-4xl leading-tight tracking-tight">Your job search, kept for you.</h1>
-        <p className="text-ink-soft mt-2">
+        <h1 className="text-greeting">Your job search, kept for you.</h1>
+        <p className="text-body text-body-2 mt-3">
           {APP_NAME} reads the emails companies send you and keeps every application, interview and rejection in one
           place.
         </p>
       </div>
 
       {error && (
-        <p role="alert" className="text-peach-ink text-sm">
+        <p role="alert" className="cb-alert">
           {ERRORS.get(error) ?? ERRORS.get('failed')}
         </p>
       )}
 
-      <div className="card space-y-3 p-5">
+      <div className="cb-group cb-group__body space-y-3">
         {/* A plain link: the server route answers with a redirect to Google. */}
-        <Button render={<a href="/auth/google/start?intent=signin" />} className="btn-primary w-full">
+        <Button render={<a href="/auth/google/start?intent=signin" />} className="cb-btn cb-btn--primary w-full">
           Continue with Google
         </Button>
         {viewer.devSignIn && (
-          <Button render={<a href="/auth/dev" />} className="btn-ghost w-full">
+          <Button render={<a href="/auth/dev" />} className="cb-btn cb-btn--secondary w-full">
             Continue as local developer
           </Button>
         )}
-        <p className="text-muted text-xs">
+        <p className="cb-help text-center">
           Signing in only shares your name and email. You’ll choose whether to connect Gmail next.
         </p>
       </div>

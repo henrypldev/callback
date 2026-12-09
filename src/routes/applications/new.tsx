@@ -12,10 +12,10 @@ function NewApplication() {
   const navigate = useNavigate()
   const create = useServerFn(createApplication)
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl tracking-tight">New application</h1>
-        <p className="text-ink-soft">The basics now. Interviews and emails attach as they happen.</p>
+        <h1 className="text-page-title">New application</h1>
+        <p className="text-meta text-secondary mt-1">The basics now. Interviews and emails attach as they happen.</p>
       </div>
       <ApplicationForm
         submitLabel="Add application"
