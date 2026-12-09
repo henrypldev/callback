@@ -6,6 +6,29 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
+  environments: {
+    ssr: {
+      optimizeDeps: {
+        include: [
+          '@ui-sdk/react/agent',
+          '@ui-sdk/react/alert-dialog',
+          '@ui-sdk/react/button',
+          '@ui-sdk/react/date-input',
+          '@ui-sdk/react/dialog',
+          '@ui-sdk/react/field',
+          '@ui-sdk/react/input',
+          '@ui-sdk/react/segmented-control',
+          '@ui-sdk/react/select',
+          '@ui-sdk/react/textarea',
+          'drizzle-orm',
+          'drizzle-orm/node-postgres',
+          'drizzle-orm/pg-core',
+          'effect',
+          'pg',
+        ],
+      },
+    },
+  },
   plugins: [
     // Runs the SSR build inside workerd (the real Workers runtime), so
     // `vite dev` gives us real D1 bindings locally instead of a Node shim.
