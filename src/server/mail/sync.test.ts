@@ -1,26 +1,20 @@
-import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
 import { Effect, Layer } from 'effect'
-import { Client } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { EMAIL_INTENTS, isOneOf } from '~/domain/types'
 
 import { EmailClassifier } from '../classifier/EmailClassifier'
 import { MailAuthError } from '../errors'
-import { makePostgresStore } from '../store/postgres'
-import { schema } from '../store/postgres/schema'
+import { testDatabase } from '../store/sqlite/testing'
 import { Store } from '../store/Store'
 import { syncStep } from './sync'
 import { MailProvider } from './types'
 import type { RawMessage } from './types'
 
 // The whole pipeline (lease → IMAP folder → parse → classify → plan →
-// Postgres) against a real database, with a fake folder of raw emails and a
+// SQLite) against a real database, with a fake folder of raw emails and a
 // classifier that reads the intent from the subject, so each case says
 // exactly what it tests.
-
-const url = process.env.TEST_DATABASE_URL
 
 const day = (d: string) => new Date(`${d}T12:00:00Z`)
 
@@ -95,27 +89,27 @@ function fakeFolder(messages: Array<RawMessage>, opts: { uidValidity?: string; l
   return { layer, calls }
 }
 
-describe.skipIf(!url)('mailbox sync (postgres)', () => {
-  const client = new Client({ connectionString: url })
-  const db = drizzle(client, { schema })
-  const storeLayer = Layer.succeed(Store, Store.of(makePostgresStore(db)))
+describe('mailbox sync', () => {
+  let database: Awaited<ReturnType<typeof testDatabase>>
   let userId: string
 
   const run = <A, E>(
     eff: Effect.Effect<A, E, Store | EmailClassifier | MailProvider>,
     folder: Layer.Layer<MailProvider>,
-  ) => Effect.runPromise(eff.pipe(Effect.provide(Layer.mergeAll(storeLayer, SubjectClassifier, folder))))
+  ) => Effect.runPromise(eff.pipe(Effect.provide(Layer.mergeAll(database.layer, SubjectClassifier, folder))))
   const store = <A, E>(f: (s: typeof Store.Service) => Effect.Effect<A, E>) =>
-    Effect.runPromise(Effect.flatMap(Store, f).pipe(Effect.provide(storeLayer)))
+    Effect.runPromise(Effect.flatMap(Store, f).pipe(Effect.provide(database.layer)))
 
-  beforeAll(() => client.connect())
+  beforeAll(async () => {
+    database = await testDatabase()
+  })
   beforeEach(async () => {
-    await db.execute(sql`truncate users, sessions, mailboxes, applications, interviews, emails, status_events cascade`)
+    await database.reset()
     userId = (await store((s) => s.upsertUser({ email: 'me@x.com', name: null }))).id
     await store((s) => s.connectMailbox({ userId, provider: 'imap', address: ADDRESS }))
     await store((s) => s.startMailboxSync(userId, day('2026-09-01')))
   })
-  afterAll(() => client.end())
+  afterAll(() => database.close())
 
   const now = day('2026-12-09')
 

@@ -1,33 +1,18 @@
 # The whole app on your computer: `docker compose up -d`, then forget it.
 #
-#   db   Postgres 16. Data lives in the `pgdata` volume and survives
-#        restarts and upgrades. Not reachable from outside Docker.
-#   app  The tracker. Applies migrations on start, serves the web app, and
-#        syncs your mailbox in the background.
+# One container. It applies migrations on start, serves the web app and the
+# MCP endpoint, and syncs your mailbox in the background. Your data is one
+# SQLite file, ./data/job-tracker.db next to this file, so it survives
+# rebuilds (README → "Back up").
 #
 # The app listens on 127.0.0.1 only, so nothing on your Wi-Fi can reach it.
 # `tailscale serve` publishes it to your tailnet over HTTPS (README →
-# "Reach it from your phone"). `restart: unless-stopped` brings both back
+# "Reach it from your phone"). `restart: unless-stopped` brings it back
 # after a crash or a reboot (with Docker set to start on login).
 
 name: job-tracker
 
 services:
-  db:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: job_tracker
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d job_tracker']
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
   app:
     build: .
     restart: unless-stopped
@@ -36,12 +21,8 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/job_tracker
+      DATABASE_PATH: /data/job-tracker.db
+    volumes:
+      - ./data:/data
     ports:
       - '127.0.0.1:${APP_PORT:-3000}:3000'
-    depends_on:
-      db:
-        condition: service_healthy
-
-volumes:
-  pgdata:

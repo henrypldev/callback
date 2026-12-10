@@ -16,7 +16,7 @@ import { Store } from './store'
 // Each handler is a tiny Effect program: check who's signed in
 // (`requireUser`), ask for the services it needs with `yield* Store`, do the
 // work, and hand it to `runServer`, which provides the real implementations
-// (Postgres, Jev/heuristic) and closes resources. Every store call is scoped
+// (SQLite, Jev/heuristic) and closes resources. Every store call is scoped
 // to the signed-in user's id, so ids from someone else's account 404.
 //
 // Validators are Effect Schemas, exposed to TanStack as Standard Schema.

@@ -8,8 +8,5 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test/setup.ts'],
-    // The Postgres-backed suites share one test database and truncate it
-    // between tests, so files must not run concurrently.
-    fileParallelism: false,
   },
 })
