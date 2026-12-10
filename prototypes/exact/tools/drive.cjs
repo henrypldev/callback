@@ -20,6 +20,7 @@ const SHOTS = process.env.SHOTS || '/tmp/exact-shots';
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
+const current = {};
 const api = async (path, { token = TOKEN, method = 'GET', body } = {}) => {
   const res = await fetch(`${SERVER}/api/v1${path}`, {
     method,
@@ -36,11 +37,16 @@ async function open() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
+  current.page = page;
   page.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 200)));
   await page.goto(URL);
   const t = (id) => `[data-testid="${id}"]`;
   const ui = {
     page,
+    back: async () => {
+      await page.getByText('Back', { exact: true }).filter({ visible: true }).last().click();
+      await sleep(300);
+    },
     t,
     tap: async (id) => {
       await page.locator(t(id)).first().click({ timeout: 8000 });
@@ -74,12 +80,18 @@ async function open() {
   return { browser, ui };
 }
 
+// The gear opens Settings; its Server row opens the connect sheet. Back out to the list afterwards.
 async function connect(ui, token = TOKEN) {
+  const viaSettings = await ui.has('open-settings');
+  if (viaSettings) await ui.tap('open-settings');
   await ui.tap('open-connect');
   await ui.type('server', SERVER);
   await ui.type('token', token);
   await ui.tap('connect-save');
   await ui.waitGone('connect-save');
+  if (viaSettings) {
+    await ui.back();
+  }
 }
 
 async function step(name, fn) {
@@ -90,6 +102,7 @@ async function step(name, fn) {
   } catch (e) {
     results.push([false, name]);
     console.log(`FAIL ${name}\n     ${String(e.message || e).split('\n')[0]}`);
+    if (current.page) await current.page.screenshot({ path: `${SHOTS}/fail-${results.length}.png` }).catch(() => {});
   }
 }
 

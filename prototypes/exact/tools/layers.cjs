@@ -87,13 +87,13 @@ module.exports = {
   },
 
   async detail(ctx) {
-    const { ui, api, step, assert, eq, sleep } = ctx;
+    const { ui, api, step, assert, eq, sleep, connect } = ctx;
     const id = (name) => ctx.ids[name];
     const staff = id('Acme Robotics/Staff Engineer');
     const principal = id('Acme Robotics/Principal Engineer');
     const initech = id('Initech/Product Manager');
     const rounds = async (appId) => (await api(`/applications/${appId}`)).body.interviews;
-    const back = () => ui.page.getByText('Back', { exact: true }).first().click().then(() => sleep(300));
+    const back = () => ui.back();
     const count = (prefix) => ui.page.locator(`[data-testid^="${prefix}"]`).count();
 
     await step('a row opens its application with the facts the server holds', async () => {
@@ -213,10 +213,7 @@ module.exports = {
     });
     await step('an agent token can edit but sees no Delete or Merge', async () => {
       const agent = (await api('/tokens', { method: 'POST', body: { name: 'driver agent', access: 'agent' } })).body.token;
-      await ui.tap('open-connect');
-      await ui.type('token', agent);
-      await ui.tap('connect-save');
-      await ui.waitGone('connect-save');
+      await connect(ui, agent);
       await ui.tap(`app-${id('Hooli/Engineering Manager')}`);
       await ui.waitText('actions-note', 'Deleting and merging need a Device token.');
       assert(!(await ui.has('delete')) && !(await ui.has('merge')), 'no destructive buttons');
@@ -224,16 +221,13 @@ module.exports = {
       await sleep(500);
       eq((await api(`/applications/${id('Hooli/Engineering Manager')}`)).body.status, 'withdrawn', 'agent status change');
       await back();
-      await ui.tap('open-connect');
-      await ui.type('token', ctx.TOKEN);
-      await ui.tap('connect-save');
-      await ui.waitGone('connect-save');
+      await connect(ui, ctx.TOKEN);
     });
   },
 
   async add(ctx) {
     const { ui, api, step, assert, eq, sleep } = ctx;
-    const back = () => ui.page.getByText('Back', { exact: true }).first().click().then(() => sleep(300));
+    const back = () => ui.back();
     const find = async (company) => (await api('/applications')).body.filter((a) => a.company === company);
     await step('New Application starts disabled, says why, and defaults the day to today', async () => {
       await ui.tap('add-application');
@@ -281,6 +275,139 @@ module.exports = {
       await ui.waitGone('add-company');
       await sleep(300);
       eq((await api('/applications')).body.length, before, 'application count');
+    });
+  },
+
+  async settings(ctx) {
+    const { ui, api, step, assert, eq, sleep, connect } = ctx;
+    const viewer = async () => (await api('/viewer')).body;
+    const day = (n) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return new Intl.DateTimeFormat('en-CA').format(d);
+    };
+    const localMidnight = (iso) => new Date(`${iso}T00:00:00`).toISOString();
+
+    await step('Home offers onboarding until a start date is chosen', async () => {
+      eq((await viewer()).user.onboardedAt, null, 'server starts not onboarded');
+      await ui.waitFor('onboarding-text');
+      assert(/Pick when your job search started/.test(await ui.text('onboarding-text')), 'mailbox text');
+      await ui.shot('onboarding');
+    });
+    await step('Choosing "Last month" starts the mailbox sync from that day', async () => {
+      await ui.tap('onboarding-start');
+      await ui.tap('start-1');
+      eq(await ui.page.locator(ui.t('start-day')).inputValue(), day(30), 'quick pick day');
+      await ui.tap('start-save');
+      await ui.waitGone('start-save');
+      const v = await viewer();
+      eq(v.mailbox.startDate, localMidnight(day(30)), 'server start date');
+      assert(v.user.onboardedAt !== null, 'server marks the user onboarded');
+      await ui.waitGone('onboarding-text');
+    });
+    await step('Home shows the inbox being read while the sync is behind', async () => {
+      await ui.waitFor('syncing');
+      await ui.shot('home-syncing');
+    });
+    await step('Settings shows the mailbox the server reports', async () => {
+      await ui.tap('open-settings');
+      await ui.waitText('mailbox-user', 'me@example.com');
+      const v = (await viewer()).mailbox;
+      eq(await ui.text('mailbox-where'), `${v.host} · ${v.folder} · since ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${day(30)}T12:00:00`))}`, 'where');
+      eq(await ui.text('classifier'), 'Keyword heuristic', 'classifier');
+      eq(await ui.text('server-address'), ctx.SERVER, 'server');
+      await ui.shot('settings');
+    });
+    await step('Check for New Email runs a sync step and reports it', async () => {
+      await ui.tap('mailbox-sync');
+      await ui.waitText('mailbox-message', /^Check failed: .*ECONNREFUSED/);
+      const v = (await viewer()).mailbox;
+      assert(v.lastSyncedAt !== null && /ECONNREFUSED/.test(v.lastError), 'server recorded the attempt');
+      await ui.waitText('mailbox-error', /^Last error: .*ECONNREFUSED/);
+    });
+    await step('Change Start Date moves the server\'s start date', async () => {
+      await ui.tap('mailbox-start');
+      await ui.type('start-day', day(60));
+      await ui.tap('start-save');
+      await ui.waitGone('start-save');
+      eq((await viewer()).mailbox.startDate, localMidnight(day(60)), 'server start date');
+    });
+    await step('Rescan From Scratch asks first, then rescans and keeps hand-added applications', async () => {
+      const before = (await api('/applications')).body.length;
+      await ui.tap('mailbox-rescan');
+      await ui.tap('rescan-cancel');
+      assert(!(await ui.has('mailbox-message')) || !/Rescanning/.test(await ui.text('mailbox-message')), 'cancel does nothing');
+      await ui.tap('mailbox-rescan');
+      await ui.tap('rescan-confirm');
+      await ui.waitText('mailbox-message', /^(Rescanning from the start date|A check is running right now)/);
+      eq((await api('/applications')).body.length, before, 'hand-added applications stay');
+    });
+    await step('a new agent token is listed once, works on the server, and is not shown again', async () => {
+      await ui.tap('open-tokens');
+      await ui.type('token-name', 'Claude on my laptop');
+      await ui.tap('token-create');
+      await ui.waitFor('token-value');
+      const secret = await ui.text('token-value');
+      assert(/^cbk_/.test(secret), 'a cbk_ secret is shown');
+      const mine = (await api('/tokens')).body.find((t) => t.name === 'Claude on my laptop');
+      eq([mine.access, mine.hint], ['agent', secret.slice(-4)], 'server token');
+      eq((await api('/viewer', { token: secret })).status, 200, 'the secret authenticates');
+      eq((await api('/tokens', { token: secret })).status, 403, 'an agent token cannot list tokens');
+      await ui.shot('tokens');
+      await ui.tap('token-done');
+      assert(!(await ui.has('token-value')), 'secret hidden after Done');
+      ctx.agentTokenId = mine.id;
+    });
+    await step('a Device token can be made too, and the current device cannot revoke itself', async () => {
+      await ui.type('token-name', 'Spare phone');
+      await ui.choose('token-access', 'full');
+      await ui.tap('token-create');
+      await ui.waitFor('token-value');
+      const secret = await ui.text('token-value');
+      eq((await api('/tokens', { token: secret })).status, 200, 'a device token can list tokens');
+      await ui.tap('token-done');
+      const rows = (await api('/tokens')).body;
+      const current = rows.find((t) => t.hint === ctx.TOKEN.slice(-4));
+      assert(!(await ui.has(`revoke-${current.id}`)), 'no revoke on this device');
+      ctx.spare = { id: rows.find((t) => t.name === 'Spare phone').id, secret };
+    });
+    await step('Revoke asks first, and the server stops accepting the token', async () => {
+      await ui.tap(`revoke-${ctx.agentTokenId}`);
+      await ui.tap('revoke-cancel');
+      eq((await api('/tokens')).body.some((t) => t.id === ctx.agentTokenId), true, 'still there after Keep It');
+      await ui.tap(`revoke-${ctx.agentTokenId}`);
+      await ui.tap('revoke-confirm');
+      await ui.waitGone(`revoke-${ctx.agentTokenId}`);
+      eq((await api('/tokens')).body.some((t) => t.id === ctx.agentTokenId), false, 'gone from the server');
+      await ui.tap(`revoke-${ctx.spare.id}`);
+      await ui.tap('revoke-confirm');
+      await ui.waitGone(`revoke-${ctx.spare.id}`);
+      eq((await api('/viewer', { token: ctx.spare.secret })).status, 401, 'the revoked token is refused');
+    });
+    await step('with an agent token, Settings explains what it can not do', async () => {
+      const agent = (await api('/tokens', { method: 'POST', body: { name: 'settings agent', access: 'agent' } })).body.token;
+      await ui.back();
+      await ui.tap('open-connect');
+      await ui.type('token', agent);
+      await ui.tap('connect-save');
+      await ui.waitGone('connect-save');
+      await ui.waitFor('mailbox-needs-device');
+      assert(!(await ui.has('mailbox-sync')), 'no mailbox actions for an agent token');
+      assert(await ui.page.locator(ui.t('open-tokens')).evaluate((e) => e.hasAttribute('disabled')), 'the tokens link is disabled');
+      assert(/agent token: it can read and edit/.test(await ui.body()), 'the agent note is shown');
+      await ui.shot('settings-agent');
+      await ui.tap('open-connect');
+      await ui.type('token', ctx.TOKEN);
+      await ui.tap('connect-save');
+      await ui.waitGone('connect-save');
+      await ui.waitFor('mailbox-user');
+    });
+    await step('Disconnect forgets the token, and the list offers to connect again', async () => {
+      await ui.tap('disconnect');
+      await ui.waitFor('connect-first');
+      assert(!(await ui.has('search')), 'no list without a connection');
+      await connect(ui);
+      await ui.waitFor('search');
     });
   },
 };

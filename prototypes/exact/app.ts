@@ -181,6 +181,96 @@ const sources: Sources = {
     return { full: true };
   },
 
+  loadViewer: async ([server], store): Promise<Result<'loadViewer'>> => {
+    const v = await json(store, server, '/viewer');
+    if (!isObj(v)) throw new Error('The server returned an invalid viewer.');
+    const user = isObj(v.user) ? v.user : {};
+    const m = isObj(v.mailbox) ? v.mailbox : null;
+    const classifier = isObj(v.classifier) ? v.classifier : {};
+    return {
+      onboarded: user.onboardedAt != null,
+      hasMailbox: m !== null,
+      user: str(m?.user),
+      host: str(m?.host),
+      folder: str(m?.folder),
+      status: str(m?.status),
+      startDay: str(m?.startDate).slice(0, 10),
+      scanned: Number(m?.scanned) || 0,
+      matched: Number(m?.matched) || 0,
+      lastSyncedMs: ms(m?.lastSyncedAt),
+      lastError: str(m?.lastError),
+      progress: Number(m?.progress) || 0,
+      caughtUp: m?.caughtUp === true,
+      cursorMs: ms(m?.cursor),
+      classifier: str(classifier.kind),
+      fallback: str(classifier.fallbackReason),
+    };
+  },
+
+  finishOnboarding: async ([server], store) => {
+    const { ok: done, error } = await write(store, server, '/onboarding/finish', 'POST');
+    return { ok: done, error };
+  },
+
+  startMailbox: async ([server, day, offset], store) => {
+    const startDate = instant(`${day}T00:00`, offset);
+    if (!startDate) return { ok: false, error: 'Choose a start date.', message: '' };
+    const { ok: done, error } = await write(store, server, '/mailbox/start', 'POST', { startDate });
+    return { ok: done, error, message: '' };
+  },
+
+  syncMailbox: async ([server], store) => {
+    const r = await write(store, server, '/mailbox/sync', 'POST', {});
+    if (!r.ok || !r.res) return { ok: false, error: r.error, message: '' };
+    const body = (await r.res.json()) as { step?: Obj };
+    const step = body.step ?? {};
+    const message =
+      step.kind === 'ran'
+        ? `Checked ${Number(step.fetched) || 0} new emails, ${Number(step.matched) || 0} matched.${step.caughtUp === true ? '' : ' More to go; it continues in the background.'}`
+        : step.kind === 'skipped' ? 'A check is already running in the background.'
+        : step.kind === 'login_failed' ? 'The mail server refused the login.'
+        : `Check failed: ${str(step.message)}`;
+    return { ok: true, error: '', message };
+  },
+
+  rescanMailbox: async ([server], store) => {
+    const r = await write(store, server, '/mailbox/rescan', 'POST', {});
+    if (!r.ok || !r.res) return { ok: false, error: r.error, message: '' };
+    const body = (await r.res.json()) as { result?: string };
+    const message =
+      body.result === 'started' ? 'Rescanning from the start date. Applications found in email will reappear as it goes.'
+      : body.result === 'busy' ? 'A check is running right now. Try again in a minute.'
+      : 'Choose a start date first.';
+    return { ok: true, error: '', message };
+  },
+
+  loadTokens: async ([server], store): Promise<Result<'loadTokens'>> => {
+    const body = await json(store, server, '/tokens');
+    if (!Array.isArray(body)) throw new Error('The server returned an invalid list.');
+    const mine = (store.get('token') ?? '').slice(-4);
+    return body.filter(isObj).map((t) => ({
+      id: str(t.id),
+      name: str(t.name),
+      hint: str(t.hint),
+      access: str(t.access),
+      createdMs: ms(t.createdAt),
+      usedMs: ms(t.lastUsedAt),
+      current: str(t.hint) === mine,
+    }));
+  },
+
+  createToken: async ([server, name, access], store) => {
+    const r = await write(store, server, '/tokens', 'POST', { name: name.trim(), access });
+    if (!r.ok || !r.res) return { ok: false, error: r.error, name: '', token: '' };
+    const body = await r.res.json();
+    return { ok: true, error: '', name: isObj(body) ? str(body.name) : name, token: isObj(body) ? str(body.token) : '' };
+  },
+
+  revokeToken: async ([server, id], store) => {
+    const { ok: done, error } = await write(store, server, `/tokens/${encodeURIComponent(id)}`, 'DELETE');
+    return { ok: done, error };
+  },
+
   saveStatus: async ([server, id, status], store) => {
     const { ok: done, error } = await write(store, server, `/applications/${encodeURIComponent(id)}/status`, 'PUT', { status });
     return { ok: done, error };

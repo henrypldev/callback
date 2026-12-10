@@ -14,6 +14,9 @@ routes nav
       merge "/application/:id/merge"
       newRound "/application/:id/rounds/new"
       round "/application/:id/rounds/:rid"
+    settings "/settings"
+      tokens "/settings/agents"
+      start "/settings/start"
   connect "/connect"
 
 shape Connection
@@ -28,6 +31,44 @@ shape Created
   ok: bool
   error: string
   id: string
+
+shape Viewer
+  onboarded: bool
+  hasMailbox: bool
+  user: string
+  host: string
+  folder: string
+  status: string
+  startDay: string
+  scanned: number
+  matched: number
+  lastSyncedMs: number
+  lastError: string
+  progress: number
+  caughtUp: bool
+  cursorMs: number
+  classifier: string
+  fallback: string
+
+shape Said
+  ok: bool
+  error: string
+  message: string
+
+shape Token
+  id: string
+  name: string
+  hint: string
+  access: string
+  createdMs: number
+  usedMs: number
+  current: bool
+
+shape Minted
+  ok: bool
+  error: string
+  name: string
+  token: string
 
 shape Changes
   count: number
@@ -123,6 +164,7 @@ fn kindLabel(k: string): string = k == "recruiter_screen" ? "Recruiter screen" :
 fn statusTint(s: string): string = s == "applied" ? "-exact-system-purple" : s == "interviewing" ? "-exact-system-blue" : s == "offer" ? "-exact-system-green" : "-exact-system-gray"
 fn intentLabel(i: string): string = i == "application_confirmation" ? "Confirmation" : i == "interview_invite" ? "Interview invite" : i == "rejection" ? "Rejection" : i == "offer" ? "Offer" : ""
 fn outcomeLabel(o: string): string = o == "scheduled" ? "Scheduled" : o == "completed" ? "Completed" : "Cancelled"
+fn mailboxStatus(v: Viewer): string = v.status == "login_failed" ? "Login failed" : v.startDay == "" ? "No start date yet" : v.caughtUp ? "Up to date" : `Catching up ${round(v.progress * 100)}%`
 fn plural(n: number, one: string, many: string): string = n == 1 ? `1 ${one}` : `${n} ${many}`
 fn greeting(hour: number): string = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
 fn roundsOf(r: Row): number = r.rounds.filter(i => i.outcome != "cancelled").length
@@ -134,6 +176,11 @@ component App
   state filter = "all"
   state now = 0
   state pendingTarget = ""
+  state tokenName = ""
+  state tokenAccess = "agent"
+  state shownToken = ""
+  state shownTokenName = ""
+  state aimed = ""
   resource time = exactTime() as shape Time
   resource conn = loadConnection() as shape Connection else empty()
   resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
@@ -143,19 +190,33 @@ component App
     every(60000, tick)
   resource access = loadAccess(conn.server, changes.count) when conn.connected as shape Access else empty()
   resource targets = loadMergeTargets(conn.server, selected, changes.count) when conn.connected and selected != "" and access.full as shape Target[] else empty()
+  resource viewer = loadViewer(conn.server, changes.count) when conn.connected as shape Viewer else empty()
+  resource tokens = loadTokens(conn.server, changes.count) when conn.connected and access.full as shape Token[] else empty()
+  mutation onboarded as shape Reply refreshes viewer
+  mutation mailboxStarted as shape Said refreshes viewer then afterStarted
+  mutation mailboxRan as shape Said refreshes viewer
+  mutation minted as shape Minted refreshes tokens then afterMinted
+  mutation revoked as shape Reply refreshes tokens
   mutation added as shape Created refreshes apps then afterAdded
   mutation appSaved as shape Reply queue refreshes apps, detail, targets then afterAppSaved
   mutation removed as shape Reply refreshes apps then afterRemoved
   mutation merged as shape Reply refreshes apps, detail, targets then afterMerged
   mutation roundSaved as shape Reply queue refreshes apps, detail then afterRoundSaved
   mutation roundRemoved as shape Reply queue refreshes apps, detail then afterRoundRemoved
-  mutation connected as shape Reply refreshes conn then afterConnect
+  mutation connected as shape Reply refreshes conn, apps, access, viewer, tokens then afterConnect
   mutation disconnected as shape Reply refreshes conn
   mutation statusSaved as shape Reply queue refreshes apps, detail
   derive selected = match stack(nav).filter(e => e.name == "detail").at(-1) { case some(e) => e.params.id, case none => "" }
   derive offset = time.utcOffset
   derive likely = targets.filter(t => t.likely)
   derive nextRounds = current(detail) ? detail.interviews.filter(r => r.outcome == "scheduled" and r.ms >= clock) : []
+  derive full = access.full
+  derive startError = match mailboxStarted { case some(r) => r.error, case none => "" }
+  derive ranError = match mailboxRan { case some(r) => r.error, case none => "" }
+  derive ranMessage = pending(mailboxRan) ? "" : match mailboxRan { case some(r) => r.message, case none => "" }
+  derive mintError = match minted { case some(r) => r.error, case none => "" }
+  derive revokeError = match revoked { case some(r) => r.error, case none => "" }
+  derive syncing = current(viewer) and viewer.hasMailbox and viewer.startDay != "" and not viewer.caughtUp and viewer.status == "active"
   derive dupText = likely.length == 1 ? match first(likely) { case some(t) => `${t.company} · ${t.role} is also in your list.`, case none => "" } : `${likely.length} other applications look like ${detail.company}.`
   derive statusError = match statusSaved { case some(r) => r.error, case none => "" }
   derive addError = match added { case some(r) => r.error, case none => "" }
@@ -201,6 +262,8 @@ component App
       nav = back(nav)
   action disconnect
     send disconnected = forgetConnection()
+    if top(nav).name == "settings"
+      nav = back(nav)
   action setStatus(id: string, status: string)
     send statusSaved = saveStatus(conn.server, id, status)
   action reload
@@ -212,6 +275,45 @@ component App
   action afterAdded
     if addError == "" and addedId != "" and top(nav).name == "add"
       nav = push(back(nav), path("detail", addedId))
+  action openSettings
+    nav = push(nav, "/settings")
+  action openTokens
+    nav = push(nav, "/settings/agents")
+  action openStart
+    nav = push(nav, "/settings/start")
+  action skipOnboarding
+    send onboarded = finishOnboarding(conn.server)
+  action startScan(day: string)
+    send mailboxStarted = startMailbox(conn.server, day, offset)
+  action afterStarted
+    if startError == "" and top(nav).name == "start"
+      nav = back(nav)
+  action syncNow
+    send mailboxRan = syncMailbox(conn.server)
+  action askRescan
+    showModal("rescan")
+  action rescan
+    send mailboxRan = rescanMailbox(conn.server)
+  action editTokenName(v: string)
+    tokenName = v
+  action setTokenAccess(v: string)
+    tokenAccess = v
+  action mint
+    if tokenName.trim() != "" and not pending(minted)
+      send minted = createToken(conn.server, tokenName.trim(), tokenAccess)
+  action afterMinted
+    if mintError == ""
+      shownToken = match minted { case some(r) => r.token, case none => "" }
+      shownTokenName = tokenName.trim()
+      tokenName = ""
+      tokenAccess = "agent"
+  action dismissToken
+    shownToken = ""
+  action askRevoke(id: string)
+    aimed = id
+    showModal("revoke")
+  action revoke
+    send revoked = revokeToken(conn.server, aimed)
   action openEdit
     nav = push(nav, path("edit", detail.id))
   action openMerge
@@ -260,7 +362,7 @@ component App
               if conn.connected
                 button press=openAdd aria-label="Add Application" testId="add-application"
                   image "symbol:add"
-              button press=openConnect aria-label="Server" testId="open-connect"
+              button press=openSettings aria-label="Settings" testId="open-settings"
                 image "symbol:settings"
               if conn.connected
                 input type="search" value=query input=search placeholder="Search" aria-label="Search applications"
@@ -285,6 +387,24 @@ component App
                       text formatDate(clock, time.utcOffset, "weekday") + ", " + formatDate(clock, time.utcOffset, "month-day") font="-exact-footnote" color="-exact-secondary-label" testId="today"
                       text greeting(hour) font="-exact-title1" color="-exact-label" testId="greeting"
                       text summary color="-exact-secondary-label" testId="summary"
+                if current(viewer) and not viewer.onboarded
+                  section
+                    header
+                      text "Let your inbox do the tracking"
+                    row
+                      text (viewer.hasMailbox and viewer.status == "active" ? "Pick when your job search started. The server reads your email from then on and keeps up with new mail on its own." : "Connect your mailbox in the server’s .env (IMAP_USER and IMAP_PASSWORD), then restart it. Settings has the details.") flex=1 min-width=0 testId="onboarding-text"
+                    if viewer.hasMailbox and viewer.status == "active" and full
+                      button press=openStart testId="onboarding-start"
+                        text "Choose a Start Date" flex=1
+                    button press=skipOnboarding testId="onboarding-skip"
+                      text "Skip for now, I’ll add jobs by hand" flex=1
+                if syncing
+                  section
+                    link href=path("settings") testId="syncing"
+                      column flex=1 min-width=0 gap=2
+                        text "Still reading your inbox"
+                        text "New finds show up here as they arrive." font="-exact-subheadline" color="-exact-secondary-label"
+                      text `${round(viewer.progress * 100)}%` testId="syncing-percent"
                 if upcoming.length > 0 and filter == "all" and q == ""
                   section
                     header
@@ -457,6 +577,132 @@ component App
           if current(detail)
             for r in detail.interviews.filter(x => x.id == e.params.rid) key=r.id
               RoundForm(route=e.id, title=`Round ${r.round}`, initial=r, offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=access.full)
+        if e.name == "settings"
+          column navigationKey=`${e.id}` navigationScroll="settings" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Settings" role="heading" aria-level=2 testId="settings-title"
+            list id="settings" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                header
+                  text "Mailbox"
+                if not full
+                  row
+                    text "The mailbox is managed with a Device token." color="-exact-secondary-label" testId="mailbox-needs-device"
+                else if not current(viewer)
+                  row
+                    progress aria-label="Loading"
+                else if not viewer.hasMailbox
+                  row
+                    text "No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in the server’s .env and restart it." color="-exact-secondary-label" testId="no-mailbox"
+                else
+                  row
+                    column flex=1 min-width=0 gap=2
+                      text viewer.user testId="mailbox-user"
+                      text `${viewer.host} · ${viewer.folder}${viewer.startDay == "" ? "" : ` · since ${formatDate(viewer.startDay, 0, "medium")}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="mailbox-where"
+                    Badge(label=mailboxStatus(viewer), tint=some(viewer.status == "login_failed" ? "-exact-system-orange" : viewer.caughtUp ? "-exact-system-green" : "-exact-system-blue"))
+                  if viewer.status == "login_failed"
+                    row
+                      text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="mailbox-login-failed"
+                  else
+                    row
+                      text `${viewer.scanned} emails checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
+                    if viewer.lastSyncedMs > 0
+                      row
+                        text `Last checked ${formatDate(viewer.lastSyncedMs, offset, "month-day")}, ${formatTime(viewer.lastSyncedMs, offset, "short")}` color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-last"
+                  if viewer.lastError != "" and viewer.status == "active"
+                    row
+                      text `Last error: ${viewer.lastError}` font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-error"
+                  if ranMessage != "" or ranError != ""
+                    row
+                      text (ranError != "" ? ranError : ranMessage) flex=1 min-width=0 testId="mailbox-message"
+                  if viewer.status == "active" and viewer.startDay != ""
+                    button press=syncNow disabled=pending(mailboxRan) testId="mailbox-sync"
+                      text (pending(mailboxRan) ? "Checking…" : "Check for New Email") flex=1
+                  if viewer.status == "active"
+                    button press=openStart testId="mailbox-start"
+                      text (viewer.startDay == "" ? "Choose a Start Date" : "Change Start Date") flex=1
+                  if viewer.status == "active" and viewer.startDay != ""
+                    button press=askRescan destructive=true disabled=pending(mailboxRan) testId="mailbox-rescan"
+                      text "Rescan From Scratch" flex=1
+              if full and current(viewer)
+                section
+                  header
+                    text "Email classifier"
+                  row
+                    column flex=1 min-width=0 gap=2
+                      text (viewer.classifier == "jev" ? "Jev (TypeSafe)" : "Keyword heuristic") testId="classifier"
+                      text (viewer.classifier == "jev" ? "Reads each job email and decides what it means." : viewer.fallback == "no_api_key" ? "Jev isn’t set up on the server (TYPESAFE_API_KEY). The heuristic stores job emails but is too unsure to move applications on its own." : "Chosen with CLASSIFIER=heuristic. It stores job emails but is too unsure to move applications on its own.") font="-exact-subheadline" color="-exact-secondary-label"
+              section
+                header
+                  text "Agents"
+                link href=path("tokens") disabled=(not full) testId="open-tokens"
+                  column flex=1 min-width=0 gap=2
+                    text "Agent and device tokens"
+                    text (full ? `${tokens.length} ${tokens.length == 1 ? "token" : "tokens"}` : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
+                  image "symbol:forward-chevron"
+              section
+                header
+                  text "This device"
+                row
+                  text "Server"
+                  text (conn.server == "" ? "Not connected" : conn.server) flex=1 min-width=0 text-align="end" line-clamp=1 color="-exact-secondary-label" testId="server-address"
+                button press=openConnect testId="open-connect"
+                  text (conn.connected ? "Change Server or Token…" : "Connect…") flex=1
+                if conn.connected
+                  button press=disconnect destructive=true testId="disconnect"
+                    text "Disconnect"
+                footer
+                  text (full ? "This device has full access." : conn.connected ? "This is an agent token: it can read and edit, but not delete, merge or manage the mailbox." : "")
+        if e.name == "tokens"
+          column navigationKey=`${e.id}` navigationScroll="tokens" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Agents" role="heading" aria-level=2 testId="tokens-title"
+            list id="tokens" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                header
+                  text "New token"
+                row
+                  input value=tokenName input=editTokenName submit=mint placeholder="Claude Code on my laptop" aria-label="Token name" testId="token-name" flex=1 min-width=0
+                row
+                  text "Access"
+                  select value=tokenAccess change=setTokenAccess aria-label="Access" testId="token-access"
+                    option "Agent: read and edit" value="agent"
+                    option "Device: everything" value="full"
+                button press=mint disabled=(tokenName.trim() == "" or pending(minted)) testId="token-create"
+                  text (pending(minted) ? "Creating…" : "Create Token") flex=1
+                if mintError != "" and not pending(minted)
+                  row
+                    text mintError font="-exact-footnote" color="-exact-system-orange" testId="token-error"
+                footer
+                  text "An agent token can list and edit applications, change statuses and add rounds, but can’t delete anything. A device token, for your own phone app or scripts, can do everything the web app can."
+              if shownToken != ""
+                section
+                  header
+                    text `Token for “${shownTokenName}”`
+                  row padding-top=10 padding-bottom=10
+                    text shownToken flex=1 min-width=0 user-select="text" testId="token-value" font-family="monospace"
+                  button press=dismissToken testId="token-done"
+                    text "Done" flex=1
+                  footer
+                    text "Copy it now. It won’t be shown again; if you lose it, revoke it and make another."
+              section
+                header
+                  text `Tokens · ${tokens.length}`
+                for t in tokens key=t.id
+                  row testId=`token-${t.id}`
+                    column flex=1 min-width=0 gap=2
+                      text t.name
+                      text `…${t.hint} · ${t.access == "full" ? "device" : "agent"} · created ${formatDate(t.createdMs, offset, "month-day")} · ${t.usedMs > 0 ? `used ${formatDate(t.usedMs, offset, "month-day")}` : "never used"}${t.current ? " · this device" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
+                    if not t.current
+                      button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
+                        text "Revoke"
+                if revokeError != ""
+                  row
+                    text revokeError font="-exact-footnote" color="-exact-system-orange" testId="revoke-error"
+        if e.name == "start"
+          StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
         if e.name == "connect"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
             header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -479,15 +725,23 @@ component App
                       text connectError font="-exact-footnote" color="-exact-system-red" testId="connect-error"
                 footer
                   text "Make a token with Device access on the tracker’s Agents page."
-              if conn.connected
-                section
-                  button press=disconnect destructive=true testId="disconnect"
-                    text "Disconnect"
       dialog id="remove" role="alertdialog" aria-label=`Delete ${current(detail) ? detail.company : "application"}?`
         text "This removes the application, its interview rounds and its history. It can’t be undone."
         button press=remove destructive=true commandfor="remove" command="close" testId="remove-confirm"
           text "Delete Forever"
         button commandfor="remove" command="close" testId="remove-cancel"
+          text "Keep It"
+      dialog id="rescan" role="alertdialog" aria-label="Rescan From Scratch?"
+        text "Removes the applications that were found in email, and everything email added to them, then reads your mailbox again from the start date. Applications you added by hand stay. Emails from a Takeout import need importing again."
+        button press=rescan destructive=true commandfor="rescan" command="close" testId="rescan-confirm"
+          text "Remove and Rescan"
+        button commandfor="rescan" command="close" testId="rescan-cancel"
+          text "Keep Everything"
+      dialog id="revoke" role="alertdialog" aria-label="Revoke This Token?"
+        text "Anything using it stops working right away."
+        button press=revoke destructive=true commandfor="revoke" command="close" testId="revoke-confirm"
+          text "Revoke"
+        button commandfor="revoke" command="close" testId="revoke-cancel"
           text "Keep It"
 
 // The fields of an application: the sheet for a new one and for an edit.
@@ -686,3 +940,53 @@ component MergeSheet
           section
             row
               text error font="-exact-footnote" color="-exact-system-orange" testId="merge-error"
+
+// When the job search started: the server reads the mailbox from this day on.
+component StartSheet
+  props
+    route: number
+    clock: number
+    offset: number
+    address: string
+    changing: bool
+    start: action
+    cancel: action
+    error: string
+    busy: bool
+  state day = formatDate(clock - 91 * 86400000, offset, "iso")
+  action setDay(v: string)
+    day = v
+  action lastMonth
+    day = formatDate(clock - 30 * 86400000, offset, "iso")
+  action last3
+    day = formatDate(clock - 91 * 86400000, offset, "iso")
+  action last6
+    day = formatDate(clock - 183 * 86400000, offset, "iso")
+  action submit
+    if day != "" and not busy
+      start(day)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll="start-form" position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId="start-cancel"
+          image "symbol:close"
+        text "How Far Back?" role="heading"
+        button press=submit buttonStyle="bordered-prominent" aria-label=(changing ? "Rescan from this date" : "Start scanning") testId="start-save" disabled=(day == "" or busy)
+          image "symbol:checkmark"
+      list id="start-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          button press=lastMonth testId="start-1"
+            text "Last month" flex=1
+          button press=last3 testId="start-3"
+            text "Last 3 months" flex=1
+          button press=last6 testId="start-6"
+            text "Last 6 months" flex=1
+          row
+            text "Start date"
+            input type="date" value=day change=setDay aria-label="Start date" testId="start-day"
+          footer
+            text `Connected to ${address}. The server reads email from this day on, and keeps up with new mail on its own.`
+        if error != "" and not busy
+          section
+            row
+              text error font="-exact-footnote" color="-exact-system-orange" testId="start-error"
