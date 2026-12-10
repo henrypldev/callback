@@ -5,8 +5,8 @@ import { EmailClassifier } from './EmailClassifier'
 import { HeuristicClassifierLayer } from './heuristic'
 
 const candidates = [
-  { id: 'a1', company: 'Acme', role: 'Mobile Engineer', companyDomain: 'acme.com' },
-  { id: 'a2', company: 'Globex', role: 'RN Developer', companyDomain: null },
+  { id: 'a1', company: 'Acme', role: 'Mobile Engineer', companyDomain: 'acme.com', status: 'applied' as const },
+  { id: 'a2', company: 'Globex', role: 'RN Developer', companyDomain: null, status: 'applied' as const },
 ]
 
 const classify = (email: Parameters<EmailClassifier['Service']['classify']>[0]) =>

@@ -7,6 +7,7 @@ import type {
   Application,
   ApplicationDetail,
   ApplicationSummary,
+  CompanyAlias,
   Email,
   Interview,
   Mailbox,
@@ -155,6 +156,17 @@ export interface StoreShape {
    * transaction. Returns null if it was already in that status.
    */
   changeStatus(userId: string, change: StatusChange): Op<{ from: ApplicationStatus } | null, ApplicationNotFound>
+
+  /**
+   * Folds `sourceId` into `targetId` in one transaction: its emails, rounds
+   * and history move over, the status becomes the latest event's, blank
+   * details are filled from the source, and the source is deleted. Its
+   * company name and domain are remembered as aliases of the target's
+   * company, so later emails about them join the target.
+   */
+  mergeApplications(userId: string, sourceId: string, targetId: string): Op<void, ApplicationNotFound>
+  /** Company links from earlier merges. Kept when applications are deleted or rescanned. */
+  listCompanyAliases(userId: string): Op<Array<CompanyAlias>>
 
   /** Appends a round (round = max existing + 1). */
   addInterview(userId: string, input: NewInterview): Op<Interview, ApplicationNotFound>

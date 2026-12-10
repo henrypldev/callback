@@ -122,6 +122,17 @@ export interface StatusEvent {
   createdAt: Date
 }
 
+/**
+ * Another name for a company, learned when the person merged two
+ * applications. Emails whose company has this `companyKey` resolve to `company`.
+ */
+export interface CompanyAlias {
+  key: string
+  /** As it first appeared, for display. */
+  label: string
+  company: string
+}
+
 export type ApplicationSummary = Application & {
   interviews: Array<Pick<Interview, 'id' | 'outcome'>>
 }

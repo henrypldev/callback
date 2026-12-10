@@ -4,6 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Pool } from 'pg'
 
+import { aliasForMerge, mergedFields, mergedStatus } from '~/domain/duplicates'
 import { UNKNOWN_ROLE } from '~/domain/emailPlan'
 import type { AgentToken, Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
@@ -15,6 +16,7 @@ import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
 import {
   agentTokens,
   applications,
+  companyAliases,
   emails,
   interviews,
   mailboxes,
@@ -398,6 +400,78 @@ export function makePostgresStore(db: Db): StoreShape {
       query(() => db.delete(applications).where(ownApplication(userId, id))).pipe(Effect.asVoid),
 
     changeStatus: (userId, change) => txQuery(() => db.transaction((tx) => changeStatusIn(tx, userId, change))),
+
+    mergeApplications: (userId, sourceId, targetId) =>
+      txQuery(() =>
+        db.transaction(async (tx) => {
+          if (sourceId === targetId) {
+            return
+          }
+          // Lock both rows, in id order so two opposite merges can't deadlock.
+          const rows = await tx
+            .select()
+            .from(applications)
+            .where(and(eq(applications.userId, userId), inArray(applications.id, [sourceId, targetId])))
+            .orderBy(asc(applications.id))
+            .for('update')
+          const source = rows.find((r) => r.id === sourceId)
+          const target = rows.find((r) => r.id === targetId)
+          if (!source) {
+            throw new ApplicationNotFound({ id: sourceId })
+          }
+          if (!target) {
+            throw new ApplicationNotFound({ id: targetId })
+          }
+
+          for (const table of [emails, interviews, statusEvents]) {
+            await tx.update(table).set({ applicationId: targetId }).where(eq(table.applicationId, sourceId))
+          }
+          // Rounds from both, renumbered in the order they happened.
+          await tx.execute(sql`
+            update ${interviews} set round = ordered.n
+            from (
+              select id, row_number() over (order by coalesce(scheduled_at, created_at), round, created_at) as n
+              from ${interviews} where application_id = ${targetId}
+            ) as ordered
+            where ${interviews.id} = ordered.id`)
+          await tx.update(applications).set(mergedFields(target, source)).where(eq(applications.id, targetId))
+          await tx.delete(applications).where(eq(applications.id, sourceId))
+          // Logged as an event of its own, so the history says why the status changed.
+          await changeStatusIn(tx, userId, {
+            applicationId: targetId,
+            to: mergedStatus(target.status, source.status),
+            source: 'manual',
+          })
+
+          // Links that pointed at the source's company now point at the target's.
+          await tx
+            .update(companyAliases)
+            .set({ company: target.company })
+            .where(and(eq(companyAliases.userId, userId), eq(companyAliases.company, source.company)))
+          const alias = aliasForMerge(source, target)
+          if (alias) {
+            await tx
+              .insert(companyAliases)
+              .values({ ...alias, userId })
+              .onConflictDoUpdate({
+                target: [companyAliases.userId, companyAliases.key],
+                set: { company: alias.company },
+              })
+          }
+        }),
+      ),
+
+    listCompanyAliases: (userId) =>
+      query(() =>
+        db
+          .select({
+            key: companyAliases.key,
+            label: companyAliases.label,
+            company: companyAliases.company,
+          })
+          .from(companyAliases)
+          .where(eq(companyAliases.userId, userId)),
+      ),
 
     addInterview: (userId, input) =>
       txQuery(() =>
