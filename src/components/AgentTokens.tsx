@@ -7,6 +7,7 @@ import type { AgentToken } from '~/domain/models'
 import { errorMessage } from '~/lib/form'
 import { createAgentToken, revokeAgentToken } from '~/server/agents'
 
+import { AgentSetup } from './AgentSetup'
 import { formatDay } from './status'
 import { TextField } from './ui/fields'
 import { LockIcon } from './ui/icons'
@@ -15,8 +16,8 @@ import { LockIcon } from './ui/icons'
 const noSubscription = () => () => {}
 
 /**
- * Settings → Agents: the MCP endpoint and the tokens that unlock it. A new
- * token is shown once, with the command that adds it to Claude Code; after
+ * Settings → Agents: the MCP endpoint, setup for each client, and the tokens
+ * that unlock it. A new token is shown once and filled into the setup; after
  * that only its last four characters are known.
  */
 export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
@@ -62,14 +63,12 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
 
   return (
     <div className="space-y-4">
+      <p className="text-meta text-secondary">
+        Let AI agents like Claude Code read and update your tracker over MCP. They can list and edit applications,
+        change statuses and add interview rounds, but can’t delete anything. Each agent needs its own token.
+      </p>
+      <AgentSetup endpoint={endpoint} token={created?.token ?? null} />
       <div className="cb-group cb-group__body space-y-3">
-        <p className="text-meta text-secondary">
-          Let AI agents like Claude Code read and update your tracker over MCP. They can list and edit applications,
-          change statuses and add interview rounds, but can’t delete anything. Each agent needs its own token.
-        </p>
-        <p className="text-meta">
-          Server URL: <code>{endpoint}</code>
-        </p>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
           <TextField
             className="min-w-56 flex-1"
@@ -100,12 +99,7 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
           <p className="cb-row__title">Token for “{created.name}”</p>
           <p className="cb-alert">Copy it now. It won’t be shown again; if you lose it, revoke it and make another.</p>
           <pre className="cb-code">{created.token}</pre>
-          <p className="text-meta text-secondary">Add it to Claude Code:</p>
-          <pre className="cb-code">{`claude mcp add --transport http --scope user job-tracker ${endpoint} --header "Authorization: Bearer ${created.token}"`}</pre>
-          <p className="text-meta text-secondary">
-            Other agents: point them at the server URL with the header <code>Authorization: Bearer &lt;token&gt;</code>.
-            The README covers Claude Desktop.
-          </p>
+          <p className="text-meta text-secondary">It’s filled into the setup above, ready to copy.</p>
           <Button className="cb-btn cb-btn--ghost" onClick={() => setCreated(null)}>
             Done
           </Button>

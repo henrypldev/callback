@@ -112,8 +112,9 @@ and add or edit interview rounds. Agents can't delete anything.
 
 Every agent needs a token, even without `APP_PASSWORD`. In the app, go to
 **Settings → Agents (MCP)**, name the token (say, "Claude Code on my
-laptop") and click **Create token**. It's shown once, with the command to
-paste. Revoke it there when you stop using that agent.
+laptop") and click **Create token**. It's shown once and filled into the
+setup above it: pick Claude, Codex or Cursor and copy the command or config.
+Revoke it there when you stop using that agent.
 
 **Claude Code**, on any computer on your tailnet:
 

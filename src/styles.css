@@ -754,6 +754,53 @@ html {
       monospace;
   }
 
+  /* A command or config with a copy button in its corner. */
+  .cb-snippet {
+    position: relative;
+    & .cb-code {
+      padding-right: 48px;
+    }
+  }
+  .cb-snippet--block .cb-code {
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .cb-snippet__copy {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+  }
+
+  /* Settings → Agents: server URL beside its copy button. */
+  .cb-endpoint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+  }
+  .cb-endpoint__main {
+    flex: 1 1 14rem;
+  }
+  .cb-endpoint__url {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    & code {
+      padding: 6px 10px;
+      border-radius: var(--radius-control);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font:
+        400 13px/1.4 ui-monospace,
+        'SF Mono',
+        Menlo,
+        monospace;
+      overflow-wrap: anywhere;
+    }
+  }
+
   /* Numbered how-to steps. */
   .cb-steps {
     counter-reset: cb-step;
