@@ -3,6 +3,7 @@ import type { Effect } from 'effect'
 
 import type { EmailPlan } from '~/domain/emailPlan'
 import type {
+  AgentToken,
   Application,
   ApplicationDetail,
   ApplicationSummary,
@@ -96,6 +97,14 @@ export interface StoreShape {
   findSession(tokenHash: string, now: Date): Op<{ user: User; expiresAt: Date } | null>
   extendSession(tokenHash: string, expiresAt: Date): Op<void>
   deleteSession(tokenHash: string): Op<void>
+  // Agent (MCP) tokens. Stored as SHA-256 hashes, like sessions.
+  createAgentToken(token: { userId: string; name: string; hint: string; tokenHash: string }): Op<AgentToken>
+  listAgentTokens(userId: string): Op<Array<AgentToken>>
+  /** The token's owner if the token exists, stamping when it was last used. Null for an unknown (or revoked) token. */
+  useAgentToken(tokenHash: string, now: Date): Op<{ user: User; tokenId: string } | null>
+  /** Revokes the token. Someone else's id is a no-op. */
+  deleteAgentToken(userId: string, id: string): Op<void>
+
   /** Records that onboarding is done. Keeps the first timestamp if called again. */
   markOnboarded(userId: string, at: Date): Op<void>
 

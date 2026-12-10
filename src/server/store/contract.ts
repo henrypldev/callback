@@ -309,5 +309,28 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       await expect(run((s) => s.getApplication(me, app.id))).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
       expect(await run((s) => s.listApplications(me))).toHaveLength(0)
     })
+
+    it('finds agent tokens by hash until they are revoked', async () => {
+      const token = await run((s) =>
+        s.createAgentToken({ userId: me, name: 'Claude Code', hint: 'abcd', tokenHash: 't1' }),
+      )
+      expect(token).toMatchObject({ name: 'Claude Code', hint: 'abcd', lastUsedAt: null })
+      expect(await run((s) => s.useAgentToken('nope', new Date()))).toBeNull()
+
+      const now = new Date('2026-12-10T12:00:00Z')
+      expect(await run((s) => s.useAgentToken('t1', now))).toMatchObject({ user: { id: me }, tokenId: token.id })
+      const [listed] = await run((s) => s.listAgentTokens(me))
+      expect(listed?.lastUsedAt?.toISOString()).toBe(now.toISOString())
+
+      // Someone else can neither see nor revoke it.
+      const other = (await run((s) => s.upsertUser(profile('other')))).id
+      expect(await run((s) => s.listAgentTokens(other))).toHaveLength(0)
+      await run((s) => s.deleteAgentToken(other, token.id))
+      expect(await run((s) => s.useAgentToken('t1', now))).not.toBeNull()
+
+      await run((s) => s.deleteAgentToken(me, token.id))
+      expect(await run((s) => s.useAgentToken('t1', now))).toBeNull()
+      expect(await run((s) => s.listAgentTokens(me))).toHaveLength(0)
+    })
   })
 }
