@@ -10,25 +10,10 @@
 
 import { join, normalize } from 'node:path'
 
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
-import { Pool } from 'pg'
+import { migrateDatabase } from './migrate'
 
 const root = join(import.meta.dir, '..')
 const clientDir = join(root, 'dist/client')
-
-async function migrateDatabase() {
-  const url = process.env.DATABASE_URL
-  if (!url) {
-    throw new Error('DATABASE_URL is not set. See .env.example.')
-  }
-  const pool = new Pool({ connectionString: url, max: 1 })
-  try {
-    await migrate(drizzle(pool), { migrationsFolder: join(root, 'migrations/postgres') })
-  } finally {
-    await pool.end()
-  }
-}
 
 /** A file under dist/client for this path, or null. Never escapes the folder. */
 async function staticFile(pathname: string) {
