@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
 
+import { likelyDuplicates } from '~/domain/duplicates'
 import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '~/domain/types'
 
 import { requireUser } from './auth/session'
@@ -119,6 +120,44 @@ export const deleteApplication = createServerFn({ method: 'POST' })
         const user = yield* requireUser
         yield* store.deleteApplication(user.id, data.id)
         return { ok: true }
+      }),
+    ),
+  )
+
+/**
+ * Applications this one could be merged into, likely duplicates first. Not
+ * exposed to agents: a merge deletes the source application.
+ */
+export const listMergeTargets = createServerFn({ method: 'GET' })
+  .validator(Schema.toStandardSchemaV1(ById))
+  .handler(({ data }) =>
+    runServer(
+      Effect.gen(function* () {
+        const store = yield* Store
+        const user = yield* requireUser
+        const apps = yield* store.listApplications(user.id)
+        const self = apps.find((a) => a.id === data.id)
+        if (!self) {
+          return []
+        }
+        const likely = new Set(likelyDuplicates(self, apps, yield* store.listCompanyAliases(user.id)).map((a) => a.id))
+        return apps
+          .filter((a) => a.id !== self.id)
+          .map((a) => ({ id: a.id, company: a.company, role: a.role, status: a.status, likely: likely.has(a.id) }))
+          .sort((a, b) => Number(b.likely) - Number(a.likely))
+      }),
+    ),
+  )
+
+export const mergeApplication = createServerFn({ method: 'POST' })
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ sourceId: Id, targetId: Id })))
+  .handler(({ data }) =>
+    runServer(
+      Effect.gen(function* () {
+        const store = yield* Store
+        const user = yield* requireUser
+        yield* store.mergeApplications(user.id, data.sourceId, data.targetId)
+        return { id: data.targetId }
       }),
     ),
   )

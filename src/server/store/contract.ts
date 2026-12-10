@@ -131,6 +131,86 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       expect(detail.interviews).toMatchObject([{ id: round.id, outcome: 'scheduled' }])
     })
 
+    it('merges a duplicate: history moves over, latest status wins, the name is remembered', async () => {
+      const kept = await run((s) => s.createApplication(me, { ...base, status: 'interviewing', notes: 'Kept' }))
+      await run((s) => s.addInterview(me, { applicationId: kept.id, kind: 'technical', outcome: 'completed' }))
+      const created = await run((s) =>
+        s.applyEmail(
+          me,
+          email('m1', { receivedAt: new Date('2099-01-01T00:00:00Z') }),
+          plan({
+            target: {
+              kind: 'create',
+              company: 'Acme Robotics',
+              role: 'Mobile Engineer',
+              companyDomain: 'acmerobotics.com',
+              status: 'rejected',
+            },
+            statusIntent: 'rejection',
+          }),
+        ),
+      )
+      const dupeId = created.kind === 'recorded' ? created.applicationId : null
+      if (!dupeId) {
+        throw new Error('expected the email to create an application')
+      }
+      await run((s) =>
+        s.addInterview(me, {
+          applicationId: dupeId,
+          kind: 'recruiter_screen',
+          outcome: 'completed',
+          scheduledAt: new Date('2026-11-21T12:00:00Z'),
+        }),
+      )
+
+      await run((s) => s.mergeApplications(me, dupeId, kept.id))
+
+      await expect(run((s) => s.getApplication(me, dupeId))).rejects.toMatchObject({
+        _tag: 'ApplicationNotFound',
+      })
+      const merged = await run((s) => s.getApplication(me, kept.id))
+      expect(merged).toMatchObject({ status: 'rejected', companyDomain: 'acmerobotics.com', notes: 'Kept' })
+      expect(merged.emails).toHaveLength(1)
+      expect(merged.statusEvents.map((e) => e.toStatus)).toEqual(['rejected', 'interviewing'])
+      // The screen was scheduled before the round added today, so it's round 1.
+      expect(merged.interviews.map((i) => [i.round, i.kind])).toEqual([
+        [1, 'recruiter_screen'],
+        [2, 'technical'],
+      ])
+      expect(await run((s) => s.listCompanyAliases(me))).toEqual(
+        expect.arrayContaining([
+          { kind: 'name', key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' },
+          { kind: 'domain', key: 'acmerobotics.com', label: 'acmerobotics.com', company: 'Acme' },
+        ]),
+      )
+    })
+
+    it('follows earlier links when the merged-into application is merged again', async () => {
+      const a = await run((s) => s.createApplication(me, { ...base, company: 'Acme Robotics' }))
+      const b = await run((s) => s.createApplication(me, { ...base, company: 'Acme Inc' }))
+      const c = await run((s) => s.createApplication(me, { ...base, company: 'Acme Corporation' }))
+      await run((s) => s.mergeApplications(me, a.id, b.id))
+      await run((s) => s.mergeApplications(me, b.id, c.id))
+      const aliases = await run((s) => s.listCompanyAliases(me))
+      // "Acme Inc" and "Acme Corporation" share a key, so only Robotics needs a link.
+      expect(aliases).toEqual([
+        { kind: 'name', key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme Corporation' },
+      ])
+    })
+
+    it('won’t merge someone else’s application', async () => {
+      const mine = await run((s) => s.createApplication(me, base))
+      const other = (await run((s) => s.upsertUser(profile('other')))).id
+      const theirs = await run((s) => s.createApplication(other, base))
+      await expect(run((s) => s.mergeApplications(me, theirs.id, mine.id))).rejects.toMatchObject({
+        _tag: 'ApplicationNotFound',
+      })
+      await expect(run((s) => s.mergeApplications(other, mine.id, theirs.id))).rejects.toMatchObject({
+        _tag: 'ApplicationNotFound',
+      })
+      expect(await run((s) => s.listApplications(other))).toHaveLength(1)
+    })
+
     it('lists applications of any status for matching', async () => {
       await run((s) => s.createApplication(me, base))
       await run((s) => s.createApplication(me, { ...base, company: 'Gone', status: 'rejected' }))

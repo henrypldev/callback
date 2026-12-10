@@ -91,7 +91,12 @@ describe('planEmail', () => {
   it('trusts a less sure classifier pick over creating a duplicate', () => {
     const apps = [{ id: 'a1', company: 'Acme', companyDomain: null }]
     const details = { company: 'Talent Team', role: null, companyDomain: null }
-    const classification = { intent: 'rejection' as const, confidence: 0.95, applicationId: 'a1', applicationConfidence: 0.6 }
+    const classification = {
+      intent: 'rejection' as const,
+      confidence: 0.95,
+      applicationId: 'a1',
+      applicationConfidence: 0.6,
+    }
     expect(planEmail(input({ details, applications: apps, classification }))).toMatchObject({
       target: { kind: 'existing', applicationId: 'a1' },
       statusIntent: 'rejection',

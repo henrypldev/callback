@@ -4,6 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Pool } from 'pg'
 
+import { aliasesForMerge, mergedFields } from '~/domain/duplicates'
 import { UNKNOWN_ROLE } from '~/domain/emailPlan'
 import type { Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
@@ -12,7 +13,17 @@ import type { ApplicationStatus } from '~/domain/types'
 import { ApplicationNotFound, DatabaseError } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
-import { applications, emails, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
+import {
+  applications,
+  companyAliases,
+  emails,
+  interviews,
+  mailboxes,
+  schema,
+  sessions,
+  statusEvents,
+  users,
+} from './schema'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -357,6 +368,82 @@ export function makePostgresStore(db: Db): StoreShape {
       query(() => db.delete(applications).where(ownApplication(userId, id))).pipe(Effect.asVoid),
 
     changeStatus: (userId, change) => txQuery(() => db.transaction((tx) => changeStatusIn(tx, userId, change))),
+
+    mergeApplications: (userId, sourceId, targetId) =>
+      txQuery(() =>
+        db.transaction(async (tx) => {
+          if (sourceId === targetId) {
+            return
+          }
+          // Lock both rows, in id order so two opposite merges can't deadlock.
+          const rows = await tx
+            .select()
+            .from(applications)
+            .where(and(eq(applications.userId, userId), inArray(applications.id, [sourceId, targetId])))
+            .orderBy(asc(applications.id))
+            .for('update')
+          const source = rows.find((r) => r.id === sourceId)
+          const target = rows.find((r) => r.id === targetId)
+          if (!source) {
+            throw new ApplicationNotFound({ id: sourceId })
+          }
+          if (!target) {
+            throw new ApplicationNotFound({ id: targetId })
+          }
+
+          for (const table of [emails, interviews, statusEvents]) {
+            await tx.update(table).set({ applicationId: targetId }).where(eq(table.applicationId, sourceId))
+          }
+          // Rounds from both, renumbered in the order they happened.
+          await tx.execute(sql`
+            update ${interviews} set round = ordered.n
+            from (
+              select id, row_number() over (order by coalesce(scheduled_at, created_at), round, created_at) as n
+              from ${interviews} where application_id = ${targetId}
+            ) as ordered
+            where ${interviews.id} = ordered.id`)
+          // Each event is dated by what caused it, so the latest one across both is the current status.
+          const [latest] = await tx
+            .select({ status: statusEvents.toStatus })
+            .from(statusEvents)
+            .where(eq(statusEvents.applicationId, targetId))
+            .orderBy(desc(statusEvents.createdAt))
+            .limit(1)
+          await tx
+            .update(applications)
+            .set({ ...mergedFields(target, source), status: latest?.status ?? target.status })
+            .where(eq(applications.id, targetId))
+          await tx.delete(applications).where(eq(applications.id, sourceId))
+
+          // Links that pointed at the source's company now point at the target's.
+          await tx
+            .update(companyAliases)
+            .set({ company: target.company })
+            .where(and(eq(companyAliases.userId, userId), eq(companyAliases.company, source.company)))
+          for (const alias of aliasesForMerge(source, target)) {
+            await tx
+              .insert(companyAliases)
+              .values({ ...alias, userId })
+              .onConflictDoUpdate({
+                target: [companyAliases.userId, companyAliases.kind, companyAliases.key],
+                set: { company: alias.company },
+              })
+          }
+        }),
+      ),
+
+    listCompanyAliases: (userId) =>
+      query(() =>
+        db
+          .select({
+            kind: companyAliases.kind,
+            key: companyAliases.key,
+            label: companyAliases.label,
+            company: companyAliases.company,
+          })
+          .from(companyAliases)
+          .where(eq(companyAliases.userId, userId)),
+      ),
 
     addInterview: (userId, input) =>
       txQuery(() =>

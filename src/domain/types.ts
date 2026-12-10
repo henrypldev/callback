@@ -62,6 +62,10 @@ export type ChangeSource = (typeof CHANGE_SOURCES)[number]
 export const EMAIL_PROVIDERS = ['inbound', 'gmail'] as const
 export type EmailProvider = (typeof EMAIL_PROVIDERS)[number]
 
+/** How an alias identifies a company: by a normalized name, or by an email domain. */
+export const COMPANY_ALIAS_KINDS = ['name', 'domain'] as const
+export type CompanyAliasKind = (typeof COMPANY_ALIAS_KINDS)[number]
+
 /** Kinds of mailbox the sync can read. */
 export const MAIL_PROVIDERS = ['imap'] as const
 export type MailProviderKind = (typeof MAIL_PROVIDERS)[number]
