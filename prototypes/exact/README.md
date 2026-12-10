@@ -20,7 +20,7 @@ app does, laid out for a phone.
 | Agents: tokens (agent or device), create, revoke | Agents screen; a new token is shown once |
 | Import a Google Takeout `.mbox` | Settings, Import: pick the file, only job mail is sent |
 | Sign in with a password | Connect: the server address and a device token |
-| Live updates | The app follows `GET /api/v1/events`; every screen asks again when the server says something changed |
+| Live updates | The app follows `GET /api/v1/events`; every screen asks again when the server says something changed. If the feed ends (Wi-Fi, a server restart), a quiet “Reconnecting…” shows, the feed reopens after 1, 2, 4, 8 then every 10 s, and the screens ask again once it is back |
 
 An agent token can read and edit. Delete, merge, the mailbox and tokens need a
 Device token (`full`); the app finds out which it has by asking for the token
@@ -57,6 +57,9 @@ Differences from the web app, all on purpose:
 - `tools/drive.cjs`, `tools/layers.cjs`: a Playwright script that drives the web
   build at 390x844 against a real server and checks the server's state after
   each action. `tools/fixtures/takeout.mbox` is its import file.
+- `tools/reconnect.cjs`: the same, for the feed: kills and restarts the server under the
+  open app and checks the app catches up. `app.test.contract` with `tools/feed-test.mjs`
+  (`CHROME=… bun tools/feed-test.mjs`) tests the reopen against `tools/feed-peer.mjs`.
 
 It is outside the Bun workspace on purpose: Exact apps carry their own
 toolchain and aren't an npm package.

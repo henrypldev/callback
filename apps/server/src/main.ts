@@ -26,6 +26,21 @@ async function staticFile(pathname: string) {
   return (await file.exists()) ? file : null
 }
 
+/**
+ * The change feed sends nothing until something changes, so a client's request stays unanswered
+ * (no status, no headers) and it can't tell "connected" from "still trying". A comment line at
+ * the start sends the head at once; clients ignore it.
+ */
+function openedAtOnce(response: Response) {
+  if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+    return response
+  }
+  const opening = new TransformStream<Uint8Array, Uint8Array>({
+    start: (controller) => controller.enqueue(new TextEncoder().encode(': connected\n\n')),
+  })
+  return new Response(response.body.pipeThrough(opening), response)
+}
+
 await migrateDatabase()
 console.log('Database is up to date.')
 
@@ -55,7 +70,8 @@ const server = Bun.serve({
         return new Response(file, { headers: { 'cache-control': cache } })
       }
     }
-    return app.fetch(request)
+    const response = await app.fetch(request)
+    return pathname === '/api/v1/events' ? openedAtOnce(response) : response
   },
 })
 console.log(`Listening on port ${server.port}.`)

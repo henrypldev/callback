@@ -64,6 +64,9 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 // An ISO date as epoch milliseconds; 0 when the field is null.
 const ms = (v: unknown) => (typeof v === 'string' ? Date.parse(v) || 0 : 0);
 
+// Events seen across every stream; never reset, so a reopened feed still changes `count`.
+let feedCount = 0;
+
 const sources: Sources = {
   loadConnection: async (_args, store): Promise<Result<'loadConnection'>> => {
     const server = store.get('server') ?? '';
@@ -91,18 +94,21 @@ const sources: Sources = {
   },
 
   // One event per write on the server; the count is what the list and detail re-ask on.
-  watchChanges: ([server], store) => {
-    let count = 0;
-    return fetch(`${base(server)}/events`, {
+  // The count outlives a stream, so a reopened feed (its `open` event counts) asks them again
+  // and a change made during the gap shows. An ended stream answers `down`; the view reopens
+  // it by refreshing this resource, after a back-off (the data module has no timers).
+  watchChanges: ([server], store) =>
+    fetch(`${base(server)}/events`, {
       headers: { authorization: `Bearer ${store.get('token') ?? ''}` },
       exactStream: (event: { type: string }) => {
-        if (event.type === 'error') throw new Error('The change feed closed.');
-        count += 1;
-        return { count };
+        if (event.type === 'error') return { count: feedCount, down: true };
+        feedCount += 1;
+        return { count: feedCount, down: false };
       },
       exactStreamOpen: true,
-    }) as unknown as Promise<Result<'watchChanges'>>;
-  },
+      // The server sends a keep-alive every 25 s; two missed ones mean a dead link (Wi-Fi gone, no close).
+      exactIdleTimeout: 60000,
+    }) as unknown as Promise<Result<'watchChanges'>>,
 
   loadApplications: async ([server], store): Promise<Result<'loadApplications'>> => {
     const body = await json(store, server, '/applications');

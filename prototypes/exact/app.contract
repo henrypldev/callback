@@ -81,6 +81,7 @@ shape Minted
 
 shape Changes
   count: number
+  down: bool
 
 shape Time
   epochAtZero: number
@@ -200,6 +201,12 @@ component App
   resource detail = loadApplication(conn.server, selected, changes.count) when conn.connected and selected != "" as shape Detail else empty()
   task ticker mount
     every(60000, tick)
+  state feedDelay = 1000
+  state feedAttempt = 0
+  task reopenFeed when changes.down key=feedAttempt
+    after(feedDelay, reopenNow)
+  task feedSteady when conn.connected and not changes.down
+    after(30000, feedCalm)
   resource access = loadAccess(conn.server, changes.count) when conn.connected as shape Access else empty()
   resource targets = loadMergeTargets(conn.server, selected, changes.count) when conn.connected and selected != "" and access.full as shape Target[] else empty()
   resource viewer = loadViewer(conn.server, changes.count) when conn.connected as shape Viewer else empty()
@@ -268,6 +275,12 @@ component App
     filter = v
   action tick
     now = performanceNow()
+  action reopenNow
+    feedDelay = min(10000, feedDelay * 2)
+    feedAttempt = feedAttempt + 1
+    refresh changes
+  action feedCalm
+    feedDelay = 1000
   action connect
     if draftServer.trim() != "" and draftToken.trim() != ""
       send connected = saveConnection(draftServer.trim(), draftToken.trim())
@@ -394,6 +407,8 @@ component App
               if conn.connected
                 input type="search" value=query input=search placeholder="Search" aria-label="Search applications"
                   testId="search" width="100%"
+            if changes.down
+              text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="reconnecting"
             if not current(conn)
               progress aria-label="Loading" testId="loading"
             else if not conn.connected
@@ -479,6 +494,8 @@ component App
               if current(detail)
                 button press=openEdit aria-label="Edit" testId="edit"
                   image "symbol:pencil"
+            if changes.down
+              text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="detail-reconnecting"
             if failed(detail)
               EmptyState(symbol="symbol:alert", title="Not Found", message="It may have been merged or deleted.")
             else if not current(detail)
