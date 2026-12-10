@@ -16,7 +16,7 @@ import { LockIcon } from './ui/icons'
 const noSubscription = () => () => {}
 
 /**
- * Settings → Agents: the MCP endpoint, setup for each client, and the tokens
+ * The Agents page: the MCP endpoint, setup for each client, and the tokens
  * that unlock it. A new token is shown once and filled into the setup; after
  * that only its last four characters are known.
  */
@@ -62,76 +62,94 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-meta text-secondary">
-        Let AI agents like Claude Code read and update your tracker over MCP. They can list and edit applications,
-        change statuses and add interview rounds, but can’t delete anything. Each agent needs its own token.
-      </p>
+    <div className="space-y-12">
       <AgentSetup endpoint={endpoint} token={created?.token ?? null} />
-      <div className="cb-group cb-group__body space-y-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
-          <TextField
-            className="min-w-56 flex-1"
-            label="Token name"
-            placeholder="Claude Code on my laptop"
-            value={name}
-            onChange={(e) => setName(e.currentTarget.value)}
-            required
-          />
-          <Button
-            type="submit"
-            className="cb-btn cb-btn--primary"
-            disabled={busy || !name.trim()}
-            data-agent-confirm="Create an agent token that can edit your tracker"
-          >
-            {busy ? 'Creating…' : 'Create token'}
-          </Button>
-        </form>
-        {error && (
-          <p className="cb-error" role="alert">
-            {error}
+
+      <section aria-labelledby="tokens-heading" className="space-y-4">
+        <div className="space-y-1">
+          <h2 id="tokens-heading" className="cb-section mb-0">
+            Tokens <span className="cb-section__count">{tokens.length}</span>
+          </h2>
+          <p className="text-body text-secondary">
+            Each agent needs its own token. It can list and edit applications, change statuses and add interview rounds,
+            but can’t delete anything.
           </p>
-        )}
-      </div>
-
-      {created && (
-        <div className="cb-group cb-group__body space-y-3" aria-live="polite">
-          <p className="cb-row__title">Token for “{created.name}”</p>
-          <p className="cb-alert">Copy it now. It won’t be shown again; if you lose it, revoke it and make another.</p>
-          <pre className="cb-code">{created.token}</pre>
-          <p className="text-meta text-secondary">It’s filled into the setup above, ready to copy.</p>
-          <Button className="cb-btn cb-btn--ghost" onClick={() => setCreated(null)}>
-            Done
-          </Button>
         </div>
-      )}
-
-      {tokens.length > 0 && (
         <div className="cb-group">
-          {tokens.map((token) => (
-            <div key={token.id} className="cb-row">
-              <span className="cb-tile cb-tile--md cb-tile--closed">
-                <LockIcon />
-              </span>
-              <div className="cb-row__main">
-                <p className="cb-row__title">{token.name}</p>
-                <p className="cb-row__meta">
-                  …{token.hint} · created {formatDay(token.createdAt)} ·{' '}
-                  {token.lastUsedAt ? `last used ${formatDay(token.lastUsedAt)}` : 'never used'}
-                </p>
-              </div>
-              <Button
-                className="cb-btn cb-btn--secondary"
-                aria-label={`Revoke ${token.name}`}
-                data-agent-confirm={`Revoke the agent token “${token.name}”`}
-                onClick={() => void remove(token.id)}
-              >
-                Revoke
+          <form className="cb-conn flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
+            <TextField
+              className="min-w-56 flex-1"
+              label="Token name"
+              placeholder="Claude Code on my laptop"
+              value={name}
+              onChange={(e) => setName(e.currentTarget.value)}
+              required
+            />
+            <Button
+              type="submit"
+              className="cb-btn cb-btn--primary"
+              disabled={busy || !name.trim()}
+              data-agent-confirm="Create an agent token that can edit your tracker"
+            >
+              {busy ? 'Creating…' : 'Create token'}
+            </Button>
+            {error && (
+              <p className="cb-error basis-full" role="alert">
+                {error}
+              </p>
+            )}
+          </form>
+
+          {created && (
+            <div className="cb-conn space-y-3" aria-live="polite">
+              <p className="text-body font-medium">Token for “{created.name}”</p>
+              <p className="cb-alert">
+                Copy it now. It won’t be shown again; if you lose it, revoke it and make another.
+              </p>
+              <pre className="cb-code">{created.token}</pre>
+              <p className="text-meta text-secondary">It’s filled into the setup above, ready to copy.</p>
+              <Button className="cb-btn cb-btn--ghost" onClick={() => setCreated(null)}>
+                Done
               </Button>
+            </div>
+          )}
+
+          {tokens.map((token) => (
+            <div key={token.id} className="cb-conn">
+              <div className="cb-conn__head">
+                <span className="cb-tile cb-tile--md cb-tile--closed">
+                  <LockIcon />
+                </span>
+                <div className="cb-row__main">
+                  <p className="text-body font-medium">{token.name}</p>
+                  <p className="cb-row__meta">
+                    …{token.hint} · created {formatDay(token.createdAt)} ·{' '}
+                    {token.lastUsedAt ? `used ${formatDay(token.lastUsedAt)}` : 'never used'}
+                  </p>
+                </div>
+                {token.lastUsedAt && (
+                  <span className="cb-conn__status">
+                    <span className="cb-dot cb-dot--live" />
+                    Connected
+                  </span>
+                )}
+                <Button
+                  className="cb-btn cb-btn--ghost"
+                  aria-label={`Revoke ${token.name}`}
+                  data-agent-confirm={`Revoke the agent token “${token.name}”`}
+                  onClick={() => void remove(token.id)}
+                >
+                  Revoke
+                </Button>
+              </div>
             </div>
           ))}
         </div>
-      )}
+      </section>
+
+      <p className="text-body text-secondary border-divider border-t pt-5">
+        A token reaches your applications and nothing else. Agents never send email as you, and only you can delete.
+      </p>
     </div>
   )
 }

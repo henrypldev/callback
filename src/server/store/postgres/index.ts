@@ -338,7 +338,7 @@ export function makePostgresStore(db: Db): StoreShape {
         db.query.applications.findMany({
           where: eq(applications.userId, userId),
           orderBy: [desc(applications.lastActivityAt)],
-          with: { interviews: { columns: { id: true, outcome: true } } },
+          with: { interviews: { columns: { id: true, round: true, kind: true, outcome: true, scheduledAt: true } } },
         }),
       ),
 
