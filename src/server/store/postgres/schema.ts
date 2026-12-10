@@ -66,6 +66,27 @@ export const sessions = pgTable(
 )
 
 /**
+ * Bearer tokens for AI agents connecting over MCP (/mcp). Like sessions,
+ * only the SHA-256 of the token is stored. Deleting the row revokes it.
+ */
+export const agentTokens = pgTable(
+  'agent_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Last four characters of the token, to tell tokens apart in Settings. */
+    hint: text('hint').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    lastUsedAt: ts('last_used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('agent_tokens_hash_uq').on(t.tokenHash), index('agent_tokens_user_idx').on(t.userId)],
+)
+
+/**
  * The IMAP mailbox (one per user) and its sync state. See server/mail/sync.ts
  * for how `uid_validity`, `last_uid` and `lease_until` drive the sync.
  */
@@ -242,6 +263,7 @@ export type StatusEvent = typeof statusEvents.$inferSelect
 export const schema = {
   users,
   sessions,
+  agentTokens,
   mailboxes,
   applications,
   interviews,

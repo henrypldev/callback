@@ -13,6 +13,14 @@ export class ApplicationNotFound extends Schema.TaggedError<ApplicationNotFound>
   }
 }
 
+export class InterviewNotFound extends Schema.TaggedError<InterviewNotFound>()('InterviewNotFound', {
+  id: Schema.String,
+}) {
+  override get message() {
+    return 'Interview round not found'
+  }
+}
+
 /** Anything the database driver threw. `cause` keeps the original error for logs. */
 export class DatabaseError extends Schema.TaggedError<DatabaseError>()('DatabaseError', {
   cause: Schema.Defect(),

@@ -98,6 +98,20 @@ export interface Email {
   createdAt: Date
 }
 
+/**
+ * A bearer token an AI agent (an MCP client) uses to reach the tracker. The
+ * secret itself is shown once when it's created and never stored; `hint` is
+ * its last four characters, so you can tell tokens apart.
+ */
+export interface AgentToken {
+  id: string
+  /** What it's for, e.g. "Claude Code on my laptop". */
+  name: string
+  hint: string
+  lastUsedAt: Date | null
+  createdAt: Date
+}
+
 export interface StatusEvent {
   id: string
   applicationId: string

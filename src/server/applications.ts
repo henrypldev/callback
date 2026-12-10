@@ -4,6 +4,7 @@ import { Effect, Schema } from 'effect'
 import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '~/domain/types'
 
 import { requireUser } from './auth/session'
+import { addInterviewRound, editApplication } from './operations'
 import { runServer } from './runtime'
 import { Store } from './store'
 
@@ -88,10 +89,8 @@ export const updateApplication = createServerFn({ method: 'POST' })
   .handler(({ data: { id, status, ...patch } }) =>
     runServer(
       Effect.gen(function* () {
-        const store = yield* Store
         const user = yield* requireUser
-        yield* store.updateApplication(user.id, id, patch)
-        yield* store.changeStatus(user.id, { applicationId: id, to: status, source: 'manual' })
+        yield* editApplication(user.id, id, patch, status)
         return { id }
       }),
     ),
@@ -128,15 +127,8 @@ export const addInterview = createServerFn({ method: 'POST' })
   .handler(({ data }) =>
     runServer(
       Effect.gen(function* () {
-        const store = yield* Store
         const user = yield* requireUser
-        const app = yield* store.getApplication(user.id, data.applicationId)
-        const interview = yield* store.addInterview(user.id, data)
-        // Adding a round implies you're interviewing. Same rule the email
-        // pipeline uses (domain/status.ts), applied to manual entry.
-        if (app.status === 'applied') {
-          yield* store.changeStatus(user.id, { applicationId: app.id, to: 'interviewing', source: 'manual' })
-        }
+        const interview = yield* addInterviewRound(user.id, data)
         return { round: interview.round }
       }),
     ),
