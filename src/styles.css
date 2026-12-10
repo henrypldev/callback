@@ -472,7 +472,7 @@ html {
     overflow: hidden;
   }
   .cb-group__body {
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
   .cb-row {
     display: flex;
@@ -777,7 +777,7 @@ html {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4);
   }
   .cb-endpoint__main {
     flex: 1 1 14rem;
