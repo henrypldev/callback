@@ -40,7 +40,14 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1796930005978,
+      "when": 1796928177862,
+      "tag": "0005_agent_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796930226861,
       "tag": "0006_company_aliases",
       "breakpoints": true
     }
