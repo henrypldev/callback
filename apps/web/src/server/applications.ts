@@ -1,6 +1,5 @@
-import { likelyDuplicates } from '@job-tracker/domain/duplicates'
-import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/domain/types'
-import { addInterviewRound, editApplication } from '@job-tracker/server/operations'
+import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/contracts/types'
+import { addInterviewRound, editApplication, listMergeTargets as mergeTargetsFor } from '@job-tracker/server/operations'
 import { runServer } from '@job-tracker/server/runtime'
 import { Store } from '@job-tracker/server/store/index'
 import { createServerFn } from '@tanstack/react-start'
@@ -131,18 +130,8 @@ export const listMergeTargets = createServerFn({ method: 'GET' })
   .handler(({ data }) =>
     runServer(
       Effect.gen(function* () {
-        const store = yield* Store
         const user = yield* requireUser
-        const apps = yield* store.listApplications(user.id)
-        const self = apps.find((a) => a.id === data.id)
-        if (!self) {
-          return []
-        }
-        const likely = new Set(likelyDuplicates(self, apps, yield* store.listCompanyAliases(user.id)).map((a) => a.id))
-        return apps
-          .filter((a) => a.id !== self.id)
-          .map((a) => ({ id: a.id, company: a.company, role: a.role, status: a.status, likely: likely.has(a.id) }))
-          .sort((a, b) => Number(b.likely) - Number(a.likely))
+        return yield* mergeTargetsFor(user.id, data.id)
       }),
     ),
   )

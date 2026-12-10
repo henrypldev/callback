@@ -1,4 +1,4 @@
-import type { AgentToken } from '@job-tracker/domain/models'
+import type { AgentToken } from '@job-tracker/contracts/models'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'

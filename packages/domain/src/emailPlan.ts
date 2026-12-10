@@ -1,8 +1,9 @@
+import type { CompanyAlias } from '@job-tracker/contracts/models'
+import type { ApplicationStatus, EmailIntent, InterviewKind } from '@job-tracker/contracts/types'
+
 import { resolveCompany } from './duplicates'
 import { companyKey, guessInterviewKind } from './jobEmail'
 import type { JobDetails } from './jobEmail'
-import type { CompanyAlias } from './models'
-import type { ApplicationStatus, EmailIntent, InterviewKind } from './types'
 
 // What should one incoming email do to the tracker? Decided here, as a pure
 // function, so every rule is unit-testable and the store only executes the

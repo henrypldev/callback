@@ -56,7 +56,7 @@ describe('MCP endpoint', () => {
           yield* store.deleteApplication(userId, app.id)
         }
         const tokenHash = yield* Effect.promise(() => sha256(TOKEN))
-        yield* store.createAgentToken({ userId, name: 'test', hint: '6789', tokenHash })
+        yield* store.createAgentToken({ userId, name: 'test', hint: '6789', access: 'agent', tokenHash })
       }),
     )
   })

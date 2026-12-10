@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY packages/contracts/package.json packages/contracts/
 COPY packages/domain/package.json packages/domain/
 RUN bun install --frozen-lockfile
 COPY . .
@@ -17,10 +18,12 @@ ENV NODE_ENV=production
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY packages/contracts/package.json packages/contracts/
 COPY packages/domain/package.json packages/domain/
 RUN bun install --frozen-lockfile --production && rm -rf ~/.bun/install/cache
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 COPY apps/server ./apps/server
+COPY packages/contracts ./packages/contracts
 COPY packages/domain ./packages/domain
 USER bun
 EXPOSE 3000

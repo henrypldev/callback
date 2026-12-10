@@ -17,6 +17,7 @@
     "apps/server": {
       "name": "@job-tracker/server",
       "dependencies": {
+        "@job-tracker/contracts": "workspace:*",
         "@job-tracker/domain": "workspace:*",
         "@libsql/client": "^0.18.0",
         "@modelcontextprotocol/server": "^2.5.0",
@@ -35,6 +36,7 @@
       "name": "@job-tracker/web",
       "dependencies": {
         "@fontsource-variable/inter": "^5.3.1",
+        "@job-tracker/contracts": "workspace:*",
         "@job-tracker/domain": "workspace:*",
         "@job-tracker/server": "workspace:*",
         "@tanstack/react-router": "^1.171.0",
@@ -57,9 +59,16 @@
         "vite": "^8.4.2",
       },
     },
+    "packages/contracts": {
+      "name": "@job-tracker/contracts",
+      "dependencies": {
+        "effect": "^4.2.1",
+      },
+    },
     "packages/domain": {
       "name": "@job-tracker/domain",
       "dependencies": {
+        "@job-tracker/contracts": "workspace:*",
         "postal-mime": "^4.2.1",
       },
     },
@@ -162,6 +171,8 @@
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.1", "", {}, "sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ=="],
+
+    "@job-tracker/contracts": ["@job-tracker/contracts@workspace:packages/contracts"],
 
     "@job-tracker/domain": ["@job-tracker/domain@workspace:packages/domain"],
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Interview } from '@job-tracker/domain/models'
+import type { Interview } from '@job-tracker/contracts/models'
 import { render, screen } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { expect, test, vi } from 'vitest'

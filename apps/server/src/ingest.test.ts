@@ -1,5 +1,5 @@
+import { EMAIL_INTENTS, isOneOf } from '@job-tracker/contracts/types'
 import { parseMessage } from '@job-tracker/domain/mime'
-import { EMAIL_INTENTS, isOneOf } from '@job-tracker/domain/types'
 import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 

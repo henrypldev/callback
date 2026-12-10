@@ -6,6 +6,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@job-tracker/contracts": "workspace:*",
     "postal-mime": "^4.2.1"
   }
 }

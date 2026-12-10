@@ -1,4 +1,4 @@
-import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/domain/types'
+import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import { upcomingRounds } from '@job-tracker/domain/upcoming'
 import type { UpcomingRound } from '@job-tracker/domain/upcoming'
 import { Link, createFileRoute, useLoaderData, useNavigate, useRouteContext } from '@tanstack/react-router'

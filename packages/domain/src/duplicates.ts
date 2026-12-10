@@ -1,7 +1,8 @@
+import type { Application, CompanyAlias } from '@job-tracker/contracts/models'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
+
 import { UNKNOWN_ROLE } from './emailPlan'
 import { companyKey } from './jobEmail'
-import type { Application, CompanyAlias } from './models'
-import type { ApplicationStatus } from './types'
 
 // "Is this the same company?" Emails name one company many ways: "Acme",
 // "Acme Robotics", "Acmerobotics" (from a recruiter at acmerobotics.com).

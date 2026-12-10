@@ -1,4 +1,4 @@
-import { EMAIL_INTENTS, isOneOf } from '@job-tracker/domain/types'
+import { EMAIL_INTENTS, isOneOf } from '@job-tracker/contracts/types'
 import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 

@@ -5,22 +5,6 @@ import { Schema } from 'effect'
 // go wrong and handle it with `Effect.catchTag("ApplicationNotFound", ...)`
 // instead of try/catch + instanceof guessing.
 
-export class ApplicationNotFound extends Schema.TaggedError<ApplicationNotFound>()('ApplicationNotFound', {
-  id: Schema.String,
-}) {
-  override get message() {
-    return 'Application not found'
-  }
-}
-
-export class InterviewNotFound extends Schema.TaggedError<InterviewNotFound>()('InterviewNotFound', {
-  id: Schema.String,
-}) {
-  override get message() {
-    return 'Interview round not found'
-  }
-}
-
 /** Anything the database driver threw. `cause` keeps the original error for logs. */
 export class DatabaseError extends Schema.TaggedError<DatabaseError>()('DatabaseError', {
   cause: Schema.Defect(),
@@ -34,12 +18,6 @@ export class ClassifierError extends Schema.TaggedError<ClassifierError>()('Clas
   classifier: Schema.String,
   cause: Schema.Defect(),
 }) {}
-
-export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()('NotSignedIn', {}) {
-  override get message() {
-    return 'Please sign in again'
-  }
-}
 
 /** A required setting is missing. `name` says which, so the fix is obvious from the log. */
 export class NotConfigured extends Schema.TaggedError<NotConfigured>()('NotConfigured', {

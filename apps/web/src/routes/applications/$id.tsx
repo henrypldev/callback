@@ -1,6 +1,6 @@
+import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
+import type { EmailIntent } from '@job-tracker/contracts/types'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
-import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/domain/types'
-import type { EmailIntent } from '@job-tracker/domain/types'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import {

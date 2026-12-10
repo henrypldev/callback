@@ -1,4 +1,4 @@
-import type { InterviewKind } from './types'
+import type { InterviewKind } from '@job-tracker/contracts/types'
 
 // Pure helpers that read a job email the way a person skims one: who sent
 // it, which company it's about, which role. Jev answers "what does this email

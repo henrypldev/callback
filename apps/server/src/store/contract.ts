@@ -460,13 +460,17 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
 
     it('finds agent tokens by hash until they are revoked', async () => {
       const token = await run((s) =>
-        s.createAgentToken({ userId: me, name: 'Claude Code', hint: 'abcd', tokenHash: 't1' }),
+        s.createAgentToken({ userId: me, name: 'Claude Code', hint: 'abcd', access: 'full', tokenHash: 't1' }),
       )
-      expect(token).toMatchObject({ name: 'Claude Code', hint: 'abcd', lastUsedAt: null })
+      expect(token).toMatchObject({ name: 'Claude Code', hint: 'abcd', access: 'full', lastUsedAt: null })
       expect(await run((s) => s.useAgentToken('nope', new Date()))).toBeNull()
 
       const now = new Date('2026-12-10T12:00:00Z')
-      expect(await run((s) => s.useAgentToken('t1', now))).toMatchObject({ user: { id: me }, tokenId: token.id })
+      expect(await run((s) => s.useAgentToken('t1', now))).toMatchObject({
+        user: { id: me },
+        tokenId: token.id,
+        access: 'full',
+      })
       const [listed] = await run((s) => s.listAgentTokens(me))
       expect(listed?.lastUsedAt?.toISOString()).toBe(now.toISOString())
 

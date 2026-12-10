@@ -1,5 +1,5 @@
-import type { ApplicationDetail, ApplicationSummary } from '@job-tracker/domain/models'
-import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/domain/types'
+import type { ApplicationDetail, ApplicationSummary } from '@job-tracker/contracts/models'
+import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/contracts/types'
 import { McpServer } from '@modelcontextprotocol/server'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import { Effect, Schema, SchemaTransformation } from 'effect'

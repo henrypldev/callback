@@ -1,0 +1,11 @@
+{
+  "name": "@job-tracker/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "effect": "^4.2.1"
+  }
+}

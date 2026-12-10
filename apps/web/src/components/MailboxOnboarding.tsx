@@ -1,3 +1,4 @@
+import type { MailboxView } from '@job-tracker/contracts/api'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
@@ -8,7 +9,6 @@ import { DateField } from '~/components/ui/fields'
 import { CrossIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
 import { errorMessage, formText } from '~/lib/form'
 import { finishOnboarding, startSync, syncNow } from '~/server/account'
-import type { MailboxView } from '~/server/account'
 
 // Onboarding: the mailbox comes from .env, so all that's left is to pick a
 // start date and watch the first scan. Without IMAP settings, explain where

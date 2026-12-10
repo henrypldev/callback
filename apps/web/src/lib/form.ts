@@ -1,4 +1,4 @@
-import { isOneOf } from '@job-tracker/domain/types'
+import { isOneOf } from '@job-tracker/contracts/types'
 import { Predicate } from 'effect'
 
 /** Reads a text field from FormData. File inputs (and missing fields) read as ''. */

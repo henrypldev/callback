@@ -1,0 +1,1 @@
+ALTER TABLE `agent_tokens` ADD `access` text DEFAULT 'agent' NOT NULL;

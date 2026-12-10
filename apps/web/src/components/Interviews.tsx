@@ -1,11 +1,11 @@
-import type { Interview } from '@job-tracker/domain/models'
+import type { Interview } from '@job-tracker/contracts/models'
 import {
   INTERVIEW_KINDS,
   INTERVIEW_KIND_LABELS,
   INTERVIEW_OUTCOMES,
   INTERVIEW_OUTCOME_LABELS,
-} from '@job-tracker/domain/types'
-import type { InterviewKind, InterviewOutcome } from '@job-tracker/domain/types'
+} from '@job-tracker/contracts/types'
+import type { InterviewKind, InterviewOutcome } from '@job-tracker/contracts/types'
 import { Button } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { useState } from 'react'

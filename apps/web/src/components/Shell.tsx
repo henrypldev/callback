@@ -1,6 +1,6 @@
-import type { ApplicationSummary } from '@job-tracker/domain/models'
-import { STATUS_LABELS } from '@job-tracker/domain/types'
-import type { ApplicationStatus } from '@job-tracker/domain/types'
+import type { ApplicationSummary } from '@job-tracker/contracts/models'
+import { STATUS_LABELS } from '@job-tracker/contracts/types'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Command,

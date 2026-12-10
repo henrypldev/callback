@@ -13,6 +13,7 @@
     "import:postgres": "scripts/import-postgres.sh"
   },
   "dependencies": {
+    "@job-tracker/contracts": "workspace:*",
     "@job-tracker/domain": "workspace:*",
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/server": "^2.5.0",
