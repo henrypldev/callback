@@ -32,10 +32,12 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, m
   }
 
   const apps = yield* store.listApplicationsForMatching(userId)
-  const open = apps.filter((a) => a.status === 'applied' || a.status === 'interviewing' || a.status === 'offer')
+  const aliases = yield* store.listCompanyAliases(userId)
+  // Every application, closed ones too: a late email about a rejected
+  // application belongs on it, not on a new copy of it.
   const classification = yield* classifier.classify(
     { fromAddress: msg.fromAddress, fromName: msg.fromName, subject: msg.subject, text: msg.text },
-    open,
+    apps,
   )
   const threadApplicationId = msg.threadId
     ? yield* store.findThreadApplication(userId, msg.provider, msg.threadId)
@@ -47,6 +49,7 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, m
     details: extractJobDetails(msg),
     threadApplicationId,
     applications: apps,
+    aliases,
     threshold: AUTO_APPLY_CONFIDENCE,
   })
   if (plan.kind === 'ignore') {

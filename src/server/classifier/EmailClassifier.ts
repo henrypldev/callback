@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 
-import type { EmailIntent } from '~/domain/types'
+import type { ApplicationStatus, EmailIntent } from '~/domain/types'
 
 import type { ClassifierError } from '../errors'
 
@@ -14,12 +14,13 @@ export interface EmailForClassification {
   text: string
 }
 
-/** Open applications the email might belong to. */
+/** Applications the email might belong to, any status. */
 export interface CandidateApplication {
   id: string
   company: string
   role: string
   companyDomain: string | null
+  status: ApplicationStatus
 }
 
 export interface Classification {

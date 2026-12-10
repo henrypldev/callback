@@ -14,6 +14,7 @@ import { useState } from 'react'
 
 import { ApplicationForm } from '~/components/ApplicationForm'
 import { Interviews } from '~/components/Interviews'
+import { MergeDialog } from '~/components/MergeDialog'
 import { StatusPicker, StatusTile, formatDay } from '~/components/status'
 import { CheckIcon, ChevronLeftIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
@@ -24,22 +25,31 @@ import {
   deleteApplication,
   deleteInterview,
   getApplication,
+  listMergeTargets,
+  mergeApplication,
   setApplicationStatus,
   updateApplication,
   updateInterview,
 } from '~/server/applications'
 
 export const Route = createFileRoute('/applications/$id')({
-  loader: ({ params }) => getApplication({ data: { id: params.id } }),
+  loader: async ({ params }) => {
+    const [app, mergeTargets] = await Promise.all([
+      getApplication({ data: { id: params.id } }),
+      listMergeTargets({ data: { id: params.id } }),
+    ])
+    return { app, mergeTargets }
+  },
   component: ApplicationDetail,
 })
 
 type App = Awaited<ReturnType<typeof getApplication>>
+type MergeTargets = Awaited<ReturnType<typeof listMergeTargets>>
 
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value], status: value }))
 
 function ApplicationDetail() {
-  const app = Route.useLoaderData()
+  const { app, mergeTargets } = Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
@@ -50,6 +60,7 @@ function ApplicationDetail() {
   const add = useServerFn(addInterview)
   const updateRound = useServerFn(updateInterview)
   const removeRound = useServerFn(deleteInterview)
+  const merge = useServerFn(mergeApplication)
 
   // After any write, re-run this route's loader so the UI reflects the DB.
   const refresh = () => router.invalidate()
@@ -66,6 +77,14 @@ function ApplicationDetail() {
             {error}
           </p>
         )}
+        <DuplicateHint
+          company={app.company}
+          targets={mergeTargets}
+          onMerge={async (targetId) => {
+            await merge({ data: { sourceId: app.id, targetId } })
+            await navigate({ to: '/applications/$id', params: { id: targetId } })
+          }}
+        />
 
         <section className="flex items-start gap-4">
           <StatusTile status={app.status} />
@@ -153,7 +172,16 @@ function ApplicationDetail() {
           <Emails app={app} />
           <Timeline app={app} />
 
-          <div className="border-divider flex justify-end border-t pt-6">
+          <div className="border-divider flex justify-end gap-2 border-t pt-6">
+            <MergeDialog
+              company={app.company}
+              targets={mergeTargets}
+              trigger={{ label: 'Merge into…', className: 'cb-btn cb-btn--ghost' }}
+              onMerge={async (targetId) => {
+                await merge({ data: { sourceId: app.id, targetId } })
+                await navigate({ to: '/applications/$id', params: { id: targetId } })
+              }}
+            />
             <AlertDialog pendingAnnouncement="Deleting application">
               <AlertDialogTrigger className="cb-btn cb-btn--ghost">Delete application</AlertDialogTrigger>
               <AlertDialogBackdrop className="cb-backdrop" />
@@ -190,6 +218,43 @@ function ApplicationDetail() {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+/** Points out an application that looks like the same job, with a one-step merge. */
+function DuplicateHint({
+  company,
+  targets,
+  onMerge,
+}: {
+  company: string
+  targets: MergeTargets
+  onMerge: (targetId: string) => Promise<void>
+}) {
+  const likely = targets.filter((t) => t.likely)
+  const [first] = likely
+  if (!first) {
+    return null
+  }
+  return (
+    <div className="cb-group">
+      <div className="cb-row">
+        <div className="cb-row__main">
+          <p className="text-body font-medium">Looks like a duplicate</p>
+          <p className="cb-row__meta">
+            {likely.length === 1
+              ? `${first.company} · ${first.role} is also in your list, as ${STATUS_LABELS[first.status]}.`
+              : `${likely.length} other applications look like ${company}.`}
+          </p>
+        </div>
+        <MergeDialog
+          company={company}
+          targets={likely}
+          trigger={{ label: 'Merge duplicate', className: 'cb-btn cb-btn--review' }}
+          onMerge={onMerge}
+        />
+      </div>
     </div>
   )
 }
@@ -247,12 +312,15 @@ function Timeline({ app }: { app: App }) {
     <section>
       <h2 className="cb-section">History</h2>
       <ol className="cb-group">
-        {app.statusEvents.map((ev) => (
+        {app.statusEvents.map((ev, i) => (
           <li key={ev.id} className="cb-row py-3">
             <StatusTile status={ev.toStatus} size="md" />
             <div className="cb-row__main">
               <p className="text-body">
-                {ev.fromStatus ? `Moved to ${STATUS_LABELS[ev.toStatus]}` : `Added as ${STATUS_LABELS[ev.toStatus]}`}
+                {/* Newest first, so only the last event is the real "added". Others came in with a merged duplicate. */}
+                {ev.fromStatus || i < app.statusEvents.length - 1
+                  ? `Moved to ${STATUS_LABELS[ev.toStatus]}`
+                  : `Added as ${STATUS_LABELS[ev.toStatus]}`}
               </p>
               <p className="cb-row__meta">
                 {ev.source === 'email' ? 'From your inbox' : 'By you'}

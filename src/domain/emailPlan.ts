@@ -1,5 +1,7 @@
+import { resolveCompany } from './duplicates'
 import { companyKey, guessInterviewKind } from './jobEmail'
 import type { JobDetails } from './jobEmail'
+import type { CompanyAlias } from './models'
 import type { ApplicationStatus, EmailIntent, InterviewKind } from './types'
 
 // What should one incoming email do to the tracker? Decided here, as a pure
@@ -46,8 +48,18 @@ export interface PlanInput {
   threadApplicationId: string | null
   /** Every application the person has, any status, for matching by company. */
   applications: ReadonlyArray<MatchCandidate>
+  /** Company names and domains the person linked by merging applications. */
+  aliases: ReadonlyArray<CompanyAlias>
+  /** Confidence needed to act on the classifier alone. */
   threshold: number
 }
+
+/**
+ * When an email is confidently about a job but names no company we know, a
+ * classifier pick this sure is enough to attach it. A wrong attach is one
+ * merge away from fixed; a wrong create leaves the same job in two states.
+ */
+export const CLASSIFIER_PICK_OVER_CREATE = 0.5
 
 /** Status for an application we discover from an email. */
 export const STATUS_FOR_NEW_APPLICATION: Record<Exclude<EmailIntent, 'other'>, ApplicationStatus> = {
@@ -74,14 +86,18 @@ function matchByCompany(details: JobDetails, apps: ReadonlyArray<MatchCandidate>
 }
 
 export function planEmail(input: PlanInput): EmailPlan {
-  const { classification: c, details, threshold } = input
+  const { classification: c, threshold } = input
+  const details = resolveCompany(input.details, input.aliases)
   const confident = c.confidence >= threshold
   const jobRelated = c.intent !== 'other'
+  const classifierPick = (min: number) => (c.applicationId && c.applicationConfidence >= min ? c.applicationId : null)
 
   const existing =
     input.threadApplicationId ??
-    (c.applicationId && c.applicationConfidence >= threshold ? c.applicationId : null) ??
-    (jobRelated && confident ? matchByCompany(details, input.applications) : null)
+    classifierPick(threshold) ??
+    (jobRelated && confident
+      ? (matchByCompany(details, input.applications) ?? classifierPick(CLASSIFIER_PICK_OVER_CREATE))
+      : null)
 
   const statusIntent = confident && jobRelated ? c.intent : null
   const interviewKind =

@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from 'effect'
 
-import { EMAIL_INTENTS, isOneOf } from '~/domain/types'
+import { EMAIL_INTENTS, STATUS_LABELS, isOneOf } from '~/domain/types'
 import type { EmailIntent } from '~/domain/types'
 
 import { ClassifierError } from '../errors'
@@ -11,7 +11,7 @@ import { EmailClassifier } from './EmailClassifier'
 // it returns probabilities. Questions run in parallel in one call.
 // We ask two:
 //   intent      → `choice` over EMAIL_INTENTS
-//   application → `choice` over the user's open applications (+ "none")
+//   application → `choice` over the user's applications (+ "none")
 //
 // Called over TypeSafe's API with your own key (TYPESAFE_API_KEY).
 // "jev-latest" always answers with the newest model; the response says which.
@@ -96,7 +96,7 @@ export const JevClassifierLayer = (jev: JevRunner) =>
         const appCriteria = Object.fromEntries([
           ...candidates.map((c): [string, string] => [
             c.id,
-            `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}`,
+            `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}, ${STATUS_LABELS[c.status].toLowerCase()}`,
           ]),
           [NONE, 'None of these companies, or not about a job application'] as const,
         ])

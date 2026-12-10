@@ -34,7 +34,7 @@ describe('Jev classifier adapter', () => {
         const c = yield* EmailClassifier
         return yield* c.classify(
           { fromAddress: 'talent@acme.com', fromName: null, subject: 'Update', text: 'Unfortunately…' },
-          [{ id: 'a1', company: 'Acme', role: 'Mobile Engineer', companyDomain: 'acme.com' }],
+          [{ id: 'a1', company: 'Acme', role: 'Mobile Engineer', companyDomain: 'acme.com', status: 'interviewing' }],
         )
       }).pipe(Effect.provide(JevClassifierLayer(fakeAi))),
     )
