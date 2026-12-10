@@ -1,9 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 
 import { ApplicationForm } from '~/components/ApplicationForm'
 import { Page } from '~/components/Shell'
-import { createApplication } from '~/server/applications'
+import { api } from '~/lib/api'
 
 export const Route = createFileRoute('/applications/new')({
   component: NewApplication,
@@ -11,7 +10,6 @@ export const Route = createFileRoute('/applications/new')({
 
 function NewApplication() {
   const navigate = useNavigate()
-  const create = useServerFn(createApplication)
   return (
     <Page crumbs={[{ label: 'Applications', to: '/' }, { label: 'New' }]}>
       <div className="space-y-8">
@@ -23,7 +21,7 @@ function NewApplication() {
           submitLabel="Add application"
           onCancel={() => void navigate({ to: '/' })}
           onSave={async (values) => {
-            const { id } = await create({ data: values })
+            const { id } = await api((c) => c.applications.create({ payload: values }))
             await navigate({ to: '/applications/$id', params: { id } })
           }}
         />
