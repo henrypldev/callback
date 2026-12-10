@@ -2,10 +2,10 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { AgentTokens } from '~/components/AgentTokens'
 import { Page } from '~/components/Shell'
-import { listAgentTokens } from '~/server/agents'
+import { api } from '~/lib/api'
 
 export const Route = createFileRoute('/agents')({
-  loader: () => listAgentTokens(),
+  loader: () => api((c) => c.tokens.list()),
   component: Agents,
 })
 

@@ -8,8 +8,8 @@ import { randomToken, sha256 } from './crypto'
 // request anyway, and a row we can delete is a logout that really logs you
 // out. Hashed at rest, so a database leak can't be replayed as logins.
 //
-// This file is the storage half. Setting the cookie is the caller's job
-// (the HTTP API in ../api/auth.ts, the web app's server functions).
+// This file is the storage half. The HTTP API sets the cookie
+// (../api/auth.ts): HttpOnly, SameSite=Lax, Secure over https.
 
 export const SESSION_COOKIE = 'callback_session'
 export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000

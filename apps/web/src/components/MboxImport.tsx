@@ -1,13 +1,12 @@
 import { IMPORT_BATCH } from '@job-tracker/contracts/types'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { api } from '~/lib/api'
 import { errorMessage, formText } from '~/lib/form'
 import { scanMbox } from '~/lib/mbox'
-import { importMessages } from '~/server/account'
 
 import { DateField } from './ui/fields'
 import { MailIcon } from './ui/icons'
@@ -35,7 +34,6 @@ const monthsAgo = (n: number) => {
  * (see lib/mbox.ts for why); only job-looking messages are sent, in order.
  */
 export function MboxImport() {
-  const send = useServerFn(importMessages)
   const router = useRouter()
   const [state, setState] = useState<ImportState>({ kind: 'idle' })
   const busy = state.kind === 'reading' || state.kind === 'sending'
@@ -60,7 +58,9 @@ export function MboxImport() {
       let matched = 0
       for (let i = 0; i < total; i += IMPORT_BATCH) {
         setState({ kind: 'sending', done: i, total, matched })
-        const counts = await send({ data: { messages: scan.messages.slice(i, i + IMPORT_BATCH) } })
+        const counts = await api((c) =>
+          c.mailbox.import({ payload: { messages: scan.messages.slice(i, i + IMPORT_BATCH) } }),
+        )
         recorded += counts.recorded
         matched += counts.matched
       }

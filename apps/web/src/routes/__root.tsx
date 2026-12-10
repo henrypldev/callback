@@ -13,8 +13,7 @@ import type { ReactNode } from 'react'
 import { APP_NAME } from '~/brand'
 import { AppFrame } from '~/components/Shell'
 import { connectBrowserAgent } from '~/lib/agent'
-import { getViewer } from '~/server/account'
-import { listApplications } from '~/server/applications'
+import { api, isSignedOut } from '~/lib/api'
 
 import css from '~/styles.css?url'
 
@@ -22,15 +21,20 @@ import css from '~/styles.css?url'
 const PUBLIC_PATHS = new Set(['/signin'])
 
 export const Route = createRootRoute({
-  // Runs before every navigation (on the server for the first load). Server
-  // functions check the session again on their own; this only decides which
-  // page to show.
+  // Runs before every navigation (on the server for the first load). The
+  // API checks the session again on every call; this only decides which
+  // page to show. Signed out, the viewer call answers 401 and viewer is null.
   // TanStack Router redirects by throwing redirect() objects, by design.
   // oxlint-disable typescript/only-throw-error
   beforeLoad: async ({ location }) => {
-    const viewer = await getViewer()
+    const viewer = await api((c) => c.account.viewer()).catch((error: unknown) => {
+      if (isSignedOut(error)) {
+        return null
+      }
+      throw error
+    })
     const path = location.pathname
-    if (!viewer.user) {
+    if (!viewer) {
       if (!PUBLIC_PATHS.has(path)) {
         throw redirect({ to: '/signin' })
       }
@@ -44,7 +48,7 @@ export const Route = createRootRoute({
   // oxlint-enable typescript/only-throw-error
   // Every signed-in page shows the pipeline counts and search, so the
   // application list loads here once; Home reads it from this route too.
-  loader: ({ context }) => (context.viewer.user?.onboardedAt ? listApplications() : null),
+  loader: ({ context }) => (context.viewer?.user.onboardedAt ? api((c) => c.applications.list()) : null),
   head: () => ({
     meta: [
       { charSet: 'utf8' },
@@ -72,7 +76,7 @@ function RootDocument({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        {apps ? (
+        {apps && viewer ? (
           <AppFrame apps={apps} mailbox={viewer.mailbox}>
             {children}
           </AppFrame>

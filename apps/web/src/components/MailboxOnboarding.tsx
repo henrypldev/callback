@@ -1,14 +1,13 @@
 import type { MailboxView } from '@job-tracker/contracts/api'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { DateField } from '~/components/ui/fields'
 import { CrossIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
+import { api } from '~/lib/api'
 import { errorMessage, formText } from '~/lib/form'
-import { finishOnboarding, startSync, syncNow } from '~/server/account'
 
 // Onboarding: the mailbox comes from .env, so all that's left is to pick a
 // start date and watch the first scan. Without IMAP settings, explain where
@@ -53,7 +52,6 @@ export function WhatItDoes() {
 export function ConfigureMailbox({ mailbox }: { mailbox: MailboxView | null }) {
   const navigate = useNavigate()
   const router = useRouter()
-  const skip = useServerFn(finishOnboarding)
   return (
     <div className="space-y-6">
       <WhatItDoes />
@@ -76,7 +74,7 @@ export function ConfigureMailbox({ mailbox }: { mailbox: MailboxView | null }) {
       <Button
         className="cb-btn cb-btn--ghost w-full"
         onClick={async () => {
-          await skip()
+          await api((c) => c.account.finishOnboarding())
           await router.invalidate()
           await navigate({ to: '/' })
         }}
@@ -95,7 +93,6 @@ const monthsAgo = (n: number) => {
 
 export function PickStartDate({ address, submitLabel = 'Start scanning' }: { address: string; submitLabel?: string }) {
   const router = useRouter()
-  const start = useServerFn(startSync)
   const [day, setDay] = useState(monthsAgo(3))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -106,7 +103,7 @@ export function PickStartDate({ address, submitLabel = 'Start scanning' }: { add
     setPending(true)
     setError(null)
     try {
-      await start({ data: { startDate: new Date(`${value}T00:00:00`) } })
+      await api((c) => c.mailbox.start({ payload: { startDate: new Date(`${value}T00:00:00`) } }))
       await router.invalidate()
     } catch (error_) {
       setError(errorMessage(error_))
@@ -153,7 +150,6 @@ export function PickStartDate({ address, submitLabel = 'Start scanning' }: { add
  * this stopped, so there's nothing to wait for.
  */
 export function Syncing({ initial }: { initial: MailboxView }) {
-  const step = useServerFn(syncNow)
   const router = useRouter()
   const [mailbox, setMailbox] = useState(initial)
   const [problem, setProblem] = useState<string | null>(null)
@@ -168,7 +164,7 @@ export function Syncing({ initial }: { initial: MailboxView }) {
       let failures = 0
       while (alive) {
         try {
-          const { step: result, mailbox: next } = await step()
+          const { step: result, mailbox: next } = await api((c) => c.mailbox.sync())
           if (!alive) {
             return
           }
@@ -201,7 +197,7 @@ export function Syncing({ initial }: { initial: MailboxView }) {
     return () => {
       alive = false
     }
-  }, [step, router])
+  }, [router])
 
   const pct = Math.round(mailbox.progress * 100)
   return (

@@ -271,7 +271,7 @@ apps/
     scripts/               import-postgres (one-time move off Postgres)
   web/                     @job-tracker/web: the TanStack Start app
     src/server.ts          TanStack server entry; starts the background sync, routes /api and /mcp
-    src/server/            server functions the UI calls (applications, account, agents) and the session cookie
+    src/lib/api.ts         the typed API client every page uses (in-process during server rendering)
     src/routes/            pages (file-based routing)
     src/components/
 packages/
@@ -282,9 +282,8 @@ tools/serve.sh             build, run under launchd (Mac) or Docker, publish wit
 ```
 
 Packages import each other by name (`@job-tracker/server/store/index`);
-inside the web app, `~/` is `apps/web/src/`. Today the web app still calls
-the server's code in-process through TanStack server functions; the next
-step moves it onto the HTTP API, so every client uses the same one.
+inside the web app, `~/` is `apps/web/src/`. The web app reads and writes
+only through the HTTP API, like any other client.
 
 ## Design notes
 
@@ -298,9 +297,9 @@ adding people back later would be an auth change, not a data migration.
 so only this computer can connect; `tailscale serve` extends that to your
 tailnet over WireGuard, with HTTPS on top. Nothing is exposed to the
 internet, so there's no public login page to attack. `APP_PASSWORD` is the
-second layer. Server functions are also behind TanStack Start's CSRF check,
-which refuses requests a browser marks as cross-site, so a web page you
-visit can't drive the app from your browser.
+second layer. The API refuses browser requests marked as cross-site
+(`Sec-Fetch-Site`, or a foreign `Origin`), so a web page you visit can't
+drive the app from your browser, password or not.
 
 **Agents get their own door.** `/mcp` sits beside the web app in the same
 process and reuses the same Store and rules (`apps/server/src/operations.ts`), so an
@@ -355,11 +354,13 @@ in-process lock (an Effect `Semaphore`). Each takes about a millisecond.
 layers (and the open database) are built once in a `ManagedRuntime` and
 shared by every request and the sync loop.
 
-**Server functions instead of an API.** `createServerFn` lets the UI call
-server code like a normal async function. The TanStack compiler swaps the
-body for a `fetch` in the browser bundle, so the database driver never ships
-to the client. Each one validates its input with an Effect Schema on the
-server.
+**One API, every client a client.** The web app, a phone app and scripts
+all use the same HTTP API, described once in `packages/contracts` with
+Effect `HttpApi`. The web app calls it through the typed client that
+contract generates (`apps/web/src/lib/api.ts`): a `fetch` in the browser,
+and a direct call into the handler during server rendering, so the first
+page load makes no network hop. The browser bundle never imports server
+code.
 
 **Effect on the server, plain React on the client.** Server code is written
 as Effect programs that ask for _services_ (`yield* Store`,

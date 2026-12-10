@@ -1,13 +1,14 @@
 import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import { upcomingRounds } from '@job-tracker/domain/upcoming'
 import type { UpcomingRound } from '@job-tracker/domain/upcoming'
-import { Link, createFileRoute, useLoaderData, useNavigate, useRouteContext } from '@tanstack/react-router'
+import { Link, createFileRoute, useLoaderData, useNavigate } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Schema } from 'effect'
 
 import { Page, useNow } from '~/components/Shell'
 import { CalendarTile, StatusPicker, StatusPill, StatusTile, daysAgo } from '~/components/status'
 import { InboxIcon, MailIcon, PlusIcon, SendIcon } from '~/components/ui/icons'
+import { useViewer } from '~/lib/viewer'
 
 export const Route = createFileRoute('/')({
   validateSearch: Schema.toStandardSchemaV1(
@@ -27,7 +28,7 @@ function greeting(minute: number | null) {
 function Home() {
   // The root route loads the list for the sidebar; Home shows the same one.
   const apps = useLoaderData({ from: '__root__' }) ?? []
-  const { viewer } = useRouteContext({ from: '__root__' })
+  const viewer = useViewer()
   const mailbox = viewer.mailbox
   const { status } = Route.useSearch()
   const navigate = useNavigate({ from: '/' })

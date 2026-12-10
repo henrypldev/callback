@@ -16,7 +16,7 @@ export function parseChoice<T extends string>(value: string, values: ReadonlyArr
   return isOneOf(values)(value) ? value : fallback
 }
 
-/** A user-facing message for anything thrown (server functions rethrow Errors with safe messages). */
+/** A user-facing message for anything thrown (lib/api.ts rejects with ApiErrors whose messages are safe to show). */
 export function errorMessage(error: unknown): string {
   return Predicate.hasProperty(error, 'message') && typeof error.message === 'string'
     ? error.message

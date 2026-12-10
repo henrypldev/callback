@@ -1,6 +1,5 @@
-import type { MailboxView } from '@job-tracker/contracts/api'
-import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
+import type { MailboxView, Viewer } from '@job-tracker/contracts/api'
+import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
@@ -8,19 +7,18 @@ import { PickStartDate } from '~/components/MailboxOnboarding'
 import { Page } from '~/components/Shell'
 import { formatDay } from '~/components/status'
 import { MailIcon, PlugIcon, SendIcon } from '~/components/ui/icons'
+import { api } from '~/lib/api'
 import { errorMessage } from '~/lib/form'
-import { rescanMailbox, signOut, syncNow } from '~/server/account'
-import type { Viewer } from '~/server/account'
+import { useViewer } from '~/lib/viewer'
 
 export const Route = createFileRoute('/settings')({
   component: Settings,
 })
 
 function Settings() {
-  const { viewer } = useRouteContext({ from: '__root__' })
+  const viewer = useViewer()
   const router = useRouter()
   const navigate = useNavigate()
-  const logout = useServerFn(signOut)
 
   return (
     <Page crumbs={[{ label: 'Settings' }]}>
@@ -92,7 +90,7 @@ function Settings() {
                 <Button
                   className="cb-btn cb-btn--secondary"
                   onClick={async () => {
-                    await logout()
+                    await api((c) => c.session.signOut())
                     await router.invalidate()
                     await navigate({ to: '/signin' })
                   }}
@@ -110,18 +108,16 @@ function Settings() {
 
 function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
   const router = useRouter()
-  const sync = useServerFn(syncNow)
   const [syncing, setSyncing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [changingDate, setChangingDate] = useState(false)
-  const rescan = useServerFn(rescanMailbox)
   const [confirmingRescan, setConfirmingRescan] = useState(false)
 
   async function runRescan() {
     setSyncing(true)
     setMessage(null)
     try {
-      const { result } = await rescan()
+      const { result } = await api((c) => c.mailbox.rescan())
       setMessage(
         result === 'started'
           ? 'Rescanning from the start date. Applications found in email will reappear as it goes.'
@@ -142,7 +138,7 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
     setSyncing(true)
     setMessage(null)
     try {
-      const { step } = await sync()
+      const { step } = await api((c) => c.mailbox.sync())
       setMessage(
         step.kind === 'ran'
           ? `Checked ${step.fetched} new emails, ${step.matched} matched.${step.caughtUp ? '' : ' More to go; it continues in the background.'}`

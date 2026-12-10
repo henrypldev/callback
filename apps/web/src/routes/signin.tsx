@@ -1,13 +1,12 @@
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Brand } from '~/components/Brand'
 import { TextField } from '~/components/ui/fields'
+import { ApiError, api } from '~/lib/api'
 import { errorMessage, formText } from '~/lib/form'
-import { signIn } from '~/server/account'
 
 // Only shown when APP_PASSWORD is set. One password, one person.
 
@@ -18,7 +17,6 @@ export const Route = createFileRoute('/signin')({
 function SignIn() {
   const router = useRouter()
   const navigate = useNavigate()
-  const send = useServerFn(signIn)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -27,16 +25,16 @@ function SignIn() {
     setPending(true)
     setError(null)
     try {
-      const { ok } = await send({ data: { password: formText(new FormData(e.currentTarget), 'password') } })
-      if (!ok) {
-        setError('That’s not the password set in APP_PASSWORD.')
-        setPending(false)
-        return
-      }
+      const password = formText(new FormData(e.currentTarget), 'password')
+      await api((c) => c.session.signIn({ payload: { password } }))
       await router.invalidate()
       await navigate({ to: '/' })
     } catch (error_) {
-      setError(errorMessage(error_))
+      setError(
+        error_ instanceof ApiError && error_.tag === 'WrongPassword'
+          ? 'That’s not the password set in APP_PASSWORD.'
+          : errorMessage(error_),
+      )
       setPending(false)
     }
   }

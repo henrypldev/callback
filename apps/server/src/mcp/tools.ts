@@ -10,7 +10,7 @@ import type { AppServices } from '../runtime'
 import { Store } from '../store'
 
 // The tools an AI agent sees. Each one is a thin adapter over the same
-// Store and operations the UI's server functions use, so a rule (like
+// Store and operations the HTTP API uses, so a rule (like
 // "adding a round moves Applied to Interviewing") lives in one place.
 //
 // What's deliberately missing: deleting anything, and reading the mailbox.

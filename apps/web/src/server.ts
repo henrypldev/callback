@@ -3,12 +3,10 @@ import { startBackgroundSync } from '@job-tracker/server/background'
 import { MCP_PATH, handleMcp } from '@job-tracker/server/mcp/handler'
 import handler from '@tanstack/react-start/server-entry'
 
-// Server entry. TanStack Start handles HTTP (including its built-in CSRF
-// check on server functions: browsers mark cross-site requests with
-// Sec-Fetch-Site, and those are refused). We add the background mailbox
-// sync, started when the server first loads, the HTTP API under /api/ (see
-// @job-tracker/server/api) and the MCP endpoint for AI agents, which
-// authenticates with its own bearer tokens (see server/mcp/handler.ts).
+// Server entry. TanStack Start renders the pages; the data lives behind the
+// HTTP API under /api/ (@job-tracker/server/api), which the pages call like
+// any other client. We also start the background mailbox sync when the
+// server first loads, and route /mcp to the MCP endpoint for AI agents.
 
 startBackgroundSync()
 

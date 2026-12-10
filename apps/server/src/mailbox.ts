@@ -10,8 +10,8 @@ import { MailProvider } from './mail/types'
 import { Store } from './store'
 
 // The mailbox as the owner drives it: onboarding's start date, "Check now",
-// "Rescan from scratch" and the .mbox import. Shared by the HTTP API and the
-// web app's server functions.
+// "Rescan from scratch" and the .mbox import, behind the HTTP API's mailbox
+// endpoints.
 
 function toView(m: Mailbox): MailboxView | null {
   const config = imapConfig()

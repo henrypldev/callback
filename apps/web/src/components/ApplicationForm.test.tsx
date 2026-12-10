@@ -1,9 +1,8 @@
+import type { ApplicationInput } from '@job-tracker/contracts/api'
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { expect, test, vi } from 'vitest'
-
-import type { ApplicationInput } from '~/server/applications'
 
 import { ApplicationForm } from './ApplicationForm'
 

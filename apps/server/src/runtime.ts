@@ -20,11 +20,9 @@ type Global = typeof globalThis & { [runtimeKey]?: ManagedRuntime.ManagedRuntime
 export const appRuntime = () => ((globalThis as Global)[runtimeKey] ??= ManagedRuntime.make(AppLayer))
 
 /**
- * The bridge from TanStack Start (promises) to Effect.
- *
- * Typed failures are re-thrown as plain Errors with a safe message so
- * TanStack can serialize them to the client; defects (bugs) are logged and
- * hidden behind a generic message.
+ * The bridge from promise-based callers (the MCP SDK's tool handlers) to
+ * Effect. Typed failures are re-thrown as plain Errors with a safe message;
+ * defects (bugs) are logged and hidden behind a generic message.
  */
 export function runServer<A, E extends { message: string }>(program: Effect.Effect<A, E, AppServices>): Promise<A> {
   return toPromise(runExit(program))
