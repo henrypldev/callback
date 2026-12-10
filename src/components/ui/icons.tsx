@@ -111,3 +111,9 @@ export const LockIcon = (p: P) => (
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </Glyph>
 )
+export const CopyIcon = (p: P) => (
+  <Glyph strokeWidth={1.8} {...p}>
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+  </Glyph>
+)
