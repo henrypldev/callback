@@ -14,27 +14,34 @@ Postgres via Drizzle, Tailwind v4, all in Docker Compose. IMAP for mail,
 
 ## Run it
 
-You need Docker (Docker Desktop, OrbStack or Colima) and, to reach it from
-your phone, [Tailscale](https://tailscale.com).
+You need [Bun](https://bun.com), Docker (Docker Desktop, OrbStack or Colima)
+and, to reach it from your phone, [Tailscale](https://tailscale.com).
 
 ```sh
 git clone https://github.com/henrypldev/job-tracker && cd job-tracker
-cp .env.example .env   # then fill it in, see below
-docker compose up -d
+bun run serve
 ```
 
-Open http://localhost:3000. Compose starts Postgres and the app, the app
-applies database migrations, and from then on both restart on their own
-after a crash or a reboot (`restart: unless-stopped`; set Docker to start
-when you log in). Your data lives in the `pgdata` Docker volume.
+The first run creates `.env` from `.env.example`; fill it in (see below) and
+run `bun run serve` again. Each run builds the app, starts Postgres and the
+app in Docker (opening Docker first if it isn't running), waits until
+they're healthy, publishes the app to your tailnet with `tailscale serve`,
+and prints the URL. Run it again after a `git pull` to upgrade; otherwise it
+changes nothing.
 
-| Command                                                               | What it does                          |
-| --------------------------------------------------------------------- | ------------------------------------- |
-| `docker compose up -d`                                                | Start, or apply a changed `.env`      |
-| `git pull && docker compose up -d --build`                            | Upgrade (migrations run on start)     |
-| `docker compose logs -f app`                                          | Watch the server and the mailbox sync |
-| `docker compose down`                                                 | Stop (data stays)                     |
-| `docker compose exec db pg_dump -U postgres job_tracker > backup.sql` | Back up                               |
+After that there's nothing to start by hand. Both containers restart on
+their own after a crash or a reboot (`restart: unless-stopped`; set Docker
+to open at login), the app applies database migrations whenever it starts,
+and Tailscale remembers the `serve` setting. Your data lives in the
+`pgdata` Docker volume. Without the script, `docker compose up -d` plus
+`tailscale serve --bg 3000` does the same.
+
+| Command                                                               | What it does                                               |
+| --------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `bun run serve`                                                       | Start, apply a changed `.env`, or upgrade after `git pull` |
+| `bun run serve:logs`                                                  | Watch the server and the mailbox sync                      |
+| `bun run serve:stop`                                                  | Stop (data stays)                                          |
+| `docker compose exec db pg_dump -U postgres job_tracker > backup.sql` | Back up                                                    |
 
 ### Your mailbox (IMAP)
 
@@ -44,7 +51,7 @@ moves or deletes anything. For Gmail:
 1. Turn on 2-Step Verification for your Google account.
 2. Create an app password at https://myaccount.google.com/apppasswords.
 3. In `.env`, set `IMAP_USER=you@gmail.com` and `IMAP_PASSWORD=` the 16
-   letters Google shows (spaces are fine). Run `docker compose up -d`.
+   letters Google shows (spaces are fine). Run `bun run serve`.
 
 Then open the app, pick when your job search started, and watch it read
 your mail from that date on. After the first pass it checks for new mail
@@ -71,11 +78,8 @@ Settings shows which one is active.
 
 The app only listens on `127.0.0.1:3000`, so nothing on your Wi-Fi or the
 internet can reach it. Tailscale's `serve` publishes it to your tailnet
-only, with a real HTTPS certificate:
-
-```sh
-tailscale serve --bg 3000
-```
+only, with a real HTTPS certificate. `bun run serve` sets this up; by hand
+it's `tailscale serve --bg 3000`.
 
 (On a Mac with the App Store version of Tailscale, the CLI is
 `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.) It prints a URL
@@ -102,8 +106,9 @@ bun run dev
 ```
 
 Open http://localhost:5173. That installs dependencies, starts a separate
-development Postgres (`compose.dev.yaml`, its own volume, never your real
-data), applies migrations and runs Vite with hot reload. The mailbox sync
+development Postgres (`compose.dev.yaml`, on `127.0.0.1:5433` with its own
+volume, so it never touches your real data or another Postgres on 5432),
+applies migrations and runs Vite with hot reload. The mailbox sync
 runs in dev too if `.env` has IMAP settings; set `BACKGROUND_SYNC=off` to
 stop it.
 

@@ -31,8 +31,8 @@ function Settings() {
         ) : (
           <div className="cb-group cb-group__body space-y-3">
             <p className="text-meta text-secondary">
-              No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env and run <code>docker compose up -d</code>.
-              See the README for Gmail app passwords and other providers.
+              No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env and run <code>bun run serve</code>. See the
+              README for Gmail app passwords and other providers.
             </p>
           </div>
         )}
@@ -145,7 +145,7 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
             <div className="cb-conn__sub">
               <span role="alert">
                 The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in .env, then run{' '}
-                <code>docker compose up -d</code>.
+                <code>bun run serve</code>.
               </span>
             </div>
           ) : (
