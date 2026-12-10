@@ -633,7 +633,7 @@ component App
                       text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="mailbox-login-failed"
                   else
                     row
-                      text `${viewer.scanned} emails checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
+                      text `${plural(viewer.scanned, "email", "emails")} checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
                     if viewer.lastSyncedMs > 0
                       row
                         text `Last checked ${formatDate(viewer.lastSyncedMs, offset, "month-day")}, ${formatTime(viewer.lastSyncedMs, offset, "short")}` color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-last"
@@ -731,6 +731,7 @@ component App
                       text t.name
                       text `…${t.hint} · ${t.access == "full" ? "device" : "agent"} · created ${formatDate(t.createdMs, offset, "month-day")} · ${t.usedMs > 0 ? `used ${formatDate(t.usedMs, offset, "month-day")}` : "never used"}${t.current ? " · this device" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
                     if not t.current
+                      // exact-accept lower-row-delete-button
                       button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
                         text "Revoke"
                 if revokeError != ""
@@ -770,7 +771,7 @@ component App
               else if importResult.read > 0
                 section
                   row
-                    text `Done. Checked ${importResult.read} emails, found ${importResult.found} job ${importResult.found == 1 ? "email" : "emails"}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
+                    text `Done. Checked ${plural(importResult.read, "email", "emails")}, found ${plural(importResult.found, "job email", "job emails")}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
         if e.name == "start"
           StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
         if e.name == "connect"
