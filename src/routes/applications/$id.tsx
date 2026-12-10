@@ -145,12 +145,16 @@ function ApplicationDetail() {
                 }}
               />
             </div>
-            {app.notes && (
-              <div className="cb-group mt-4">
+          </section>
+
+          {app.notes && (
+            <section>
+              <h2 className="cb-section">Notes</h2>
+              <div className="cb-group">
                 <p className="cb-group__body text-body text-body-2 whitespace-pre-wrap">{app.notes}</p>
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           <Interviews
             interviews={app.interviews}
