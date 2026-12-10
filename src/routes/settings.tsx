@@ -201,12 +201,12 @@ function ClassifierSettings({ classifier }: { classifier: Viewer['classifier'] }
           <SendIcon />
         </span>
         <div className="cb-row__main">
-          <p className="cb-row__title">{classifier.kind === 'jev' ? 'Jev (Workers AI)' : 'Keyword heuristic'}</p>
+          <p className="cb-row__title">{classifier.kind === 'jev' ? 'Jev (TypeSafe)' : 'Keyword heuristic'}</p>
           <p className="cb-row__meta">
             {classifier.kind === 'jev'
-              ? 'Reads each job email and decides what it means. Billed to your Cloudflare account.'
-              : classifier.fallbackReason === 'no_cloudflare_credentials'
-                ? 'Jev isn’t set up (CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN). The heuristic stores job emails but is too unsure to move applications on its own.'
+              ? 'Reads each job email and decides what it means. Billed to your TypeSafe account.'
+              : classifier.fallbackReason === 'no_api_key'
+                ? 'Jev isn’t set up (TYPESAFE_API_KEY). The heuristic stores job emails but is too unsure to move applications on its own.'
                 : 'Chosen with CLASSIFIER=heuristic. It stores job emails but is too unsure to move applications on its own.'}
           </p>
         </div>

@@ -8,8 +8,7 @@ everything by hand. One person, one server, no accounts.
 Stack: [TanStack Start](https://tanstack.com/start) served by
 [Bun](https://bun.com), [Effect](https://effect.website) on the server,
 Postgres via Drizzle, Tailwind v4, all in Docker Compose. IMAP for mail,
-[Jev](https://developers.cloudflare.com/ai/models/typesafe/jev/) on Cloudflare
-Workers AI for classifying it. [Oxlint](https://oxc.rs/docs/guide/usage/linter)
+[Jev](https://typesafe.ai) by TypeSafe for classifying it. [Oxlint](https://oxc.rs/docs/guide/usage/linter)
 (with [Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
 [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for linting and formatting.
 
@@ -59,13 +58,12 @@ Google Takeout `.mbox` file at **Settings → Past emails**.
 
 ### The classifier (Jev)
 
-Jev decides what each job email means. Set `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in `.env` (token: Cloudflare dashboard → My Profile →
-API Tokens → Create Token → "Workers AI" template). Calls are billed to your
-Cloudflare account, which has a free daily allowance; only emails that pass
-the job-word filter are sent.
+Jev decides what each job email means. Create an API key at
+https://console.typesafe.ai/keys and set `TYPESAFE_API_KEY` in `.env`. Calls
+are billed to your TypeSafe account; only emails that pass the job-word
+filter are sent.
 
-Without them, a free keyword heuristic runs instead. It stores job emails
+Without a key, a free keyword heuristic runs instead. It stores job emails
 but isn't confident enough to create or move applications on its own.
 Settings shows which one is active.
 
@@ -148,7 +146,7 @@ src/
     auth/            single-owner sessions, optional APP_PASSWORD
     errors.ts        typed errors
     store/           Store service + adapters (postgres/), shared contract tests
-    classifier/      EmailClassifier service: heuristic and Jev (Workers AI REST)
+    classifier/      EmailClassifier service: heuristic and Jev (TypeSafe API)
     ingest.ts        email → classify → plan → store (one transaction)
     mail/            MailProvider seam, IMAP client, sync step
   server.ts          TanStack server entry; starts the background sync
@@ -236,8 +234,7 @@ the "ask for feedback after a late-stage rejection" feature will key off
 it takes a `state` and named questions with fixed answer types and returns
 probabilities. We ask two `choice` questions in one call: what the email
 means (confirmation, invite, rejection, offer, other) and which open
-application it's about. It's called over the Workers AI REST API, so it
-works from any server. A failed call fails the sync step, which retries
-later, rather than falling back to the heuristic mid-run: a heuristic guess
+application it's about, over TypeSafe's API (`/v1/systemone`). A failed
+call fails the sync step, which retries later, rather than falling back to the heuristic mid-run: a heuristic guess
 would be stored and never re-classified. Only classifications above
 `AUTO_APPLY_CONFIDENCE` change a status automatically.

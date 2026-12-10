@@ -13,9 +13,8 @@ import { EmailClassifier } from './EmailClassifier'
 //   intent      → `choice` over EMAIL_INTENTS
 //   application → `choice` over the user's open applications (+ "none")
 //
-// Called over Cloudflare's Workers AI REST API (model "typesafe/jev"), so it
-// works from any server: billed to your Cloudflare account, zero data
-// retention. Contract per https://developers.cloudflare.com/ai/models/typesafe/jev/
+// Called over TypeSafe's API with your own key (TYPESAFE_API_KEY).
+// "jev-latest" always answers with the newest model; the response says which.
 
 const INTENT_CRITERIA: Record<EmailIntent, string> = {
   application_confirmation: 'Automated or personal confirmation that an application was received',
@@ -53,44 +52,37 @@ export interface JevRequest {
 /** How Jev gets called. Kept narrow so tests can fake it. */
 export interface JevRunner {
   // oxlint-disable-next-line quality/no-unknown-returns -- the API is untyped; the result is decoded by JevResponse.
-  run(model: 'typesafe/jev', input: JevRequest): Promise<unknown>
+  run(input: JevRequest): Promise<unknown>
 }
 
+export const TYPESAFE_API_URL = 'https://api.typesafe.ai'
+
 /**
- * Jev over the REST API: `POST /accounts/{id}/ai/run` with `{ model, input }`.
- * The token needs the "Workers AI: Read" permission and nothing else.
+ * Jev over TypeSafe's own API: `POST /v1/systemone` with the questions and
+ * `model`, authorized by an API key from console.typesafe.ai.
  */
-export const workersAiRest = (
-  creds: { accountId: string; apiToken: string },
+export const typesafeApi = (
+  config: { apiKey: string; baseUrl?: string | undefined },
   fetchFn: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): JevRunner => ({
-  run: async (model, input) => {
-    const res = await fetchFn(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.accountId)}/ai/run`,
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${creds.apiToken}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model, input }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    )
+  run: async (input) => {
+    const res = await fetchFn(`${(config.baseUrl ?? TYPESAFE_API_URL).replace(/\/$/, '')}/v1/systemone`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'jev-latest', ...input }),
+      signal: AbortSignal.timeout(30_000),
+    })
     const body: unknown = await res.json().catch(() => null)
     if (!res.ok) {
-      throw new Error(`Workers AI answered ${res.status}: ${JSON.stringify(body)?.slice(0, 300)}`)
+      throw new Error(`Jev answered ${res.status}: ${JSON.stringify(body)?.slice(0, 300)}`)
     }
-    return unwrapEnvelope(body)
+    return body
   },
 })
 
-/** Cloudflare's API usually wraps results as `{ success, result }`; Jev's docs show the bare output. Accept both. */
-// oxlint-disable-next-line quality/no-unknown-returns -- decoded by JevResponse right after.
-function unwrapEnvelope(body: unknown): unknown {
-  return body !== null && typeof body === 'object' && 'result' in body && 'success' in body ? body.result : body
-}
-
 const isIntent = isOneOf(EMAIL_INTENTS)
 
-export const JevClassifierLayer = (ai: JevRunner) =>
+export const JevClassifierLayer = (jev: JevRunner) =>
   Layer.succeed(
     EmailClassifier,
     EmailClassifier.of({
@@ -111,7 +103,7 @@ export const JevClassifierLayer = (ai: JevRunner) =>
 
         const raw = yield* Effect.tryPromise({
           try: () =>
-            ai.run('typesafe/jev', {
+            jev.run({
               state,
               questions: {
                 intent: {

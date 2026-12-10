@@ -48,24 +48,21 @@ export function imapConfig(): ImapConfig | null {
 export const imapAddress = (c: ImapConfig) => `${c.host}/${c.user.toLowerCase()}/${c.folder}`
 
 export type ClassifierConfig =
-  | { kind: 'jev'; accountId: string; apiToken: string }
-  | { kind: 'heuristic'; reason: 'chosen' | 'no_cloudflare_credentials' }
+  | { kind: 'jev'; apiKey: string; baseUrl: string | undefined }
+  | { kind: 'heuristic'; reason: 'chosen' | 'no_api_key' }
 
 /**
- * CLASSIFIER = "auto" (default): Jev when Cloudflare credentials are set,
- * the keyword heuristic otherwise. "jev" or "heuristic" force one; "jev"
- * without credentials falls back to the heuristic and says so in Settings.
+ * CLASSIFIER = "auto" (default): Jev when TYPESAFE_API_KEY is set, the
+ * keyword heuristic otherwise. "heuristic" forces the heuristic.
  */
 export function classifierConfig(): ClassifierConfig {
   const choice = read('CLASSIFIER') ?? 'auto'
   if (choice === 'heuristic') {
     return { kind: 'heuristic', reason: 'chosen' }
   }
-  const accountId = read('CLOUDFLARE_ACCOUNT_ID')
-  const apiToken = read('CLOUDFLARE_API_TOKEN')
-  return accountId && apiToken
-    ? { kind: 'jev', accountId, apiToken }
-    : { kind: 'heuristic', reason: 'no_cloudflare_credentials' }
+  const apiKey = read('TYPESAFE_API_KEY')
+  const baseUrl = read('TYPESAFE_API_URL')
+  return apiKey ? { kind: 'jev', apiKey, baseUrl } : { kind: 'heuristic', reason: 'no_api_key' }
 }
 
 /** Minutes between mailbox checks once the backfill is done. */
