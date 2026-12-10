@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun install && bun run db:up && bun run db:migrate && vite dev",
+    "dev": "bun install && bun run db:migrate && vite dev",
     "dev:app": "vite dev",
     "build": "vite build",
     "start": "bun server/main.ts",
@@ -20,12 +20,12 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "ci": "bun run format:check && bun run lint && bun run typecheck && bun run test",
-    "db:up": "docker compose -f compose.dev.yaml up -d --wait",
-    "db:down": "docker compose -f compose.dev.yaml down",
-    "db:reset": "docker compose -f compose.dev.yaml down -v"
+    "db:reset": "rm -f data/dev.db data/dev.db-wal data/dev.db-shm && bun run db:migrate",
+    "import:postgres": "tools/import-postgres.sh"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
+    "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/server": "^2.5.0",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
@@ -34,7 +34,6 @@
     "drizzle-orm": "^0.45.4",
     "effect": "^4.2.1",
     "imapflow": "^2.12.2",
-    "pg": "^8.23.1",
     "postal-mime": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -55,6 +54,7 @@
     "jsdom": "^31.0.1",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
+    "pg": "^8.23.1",
     "tailwindcss": "^4.3.5",
     "tsrs": "^7.1.0-rc.2",
     "vite": "^8.4.2",

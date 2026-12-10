@@ -1,8 +1,12 @@
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+import { createClient } from '@libsql/client'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, or, sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { Effect, Layer, Schema } from 'effect'
-import { Pool } from 'pg'
+import { drizzle } from 'drizzle-orm/libsql'
+import type { LibSQLDatabase } from 'drizzle-orm/libsql'
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { Effect, Layer, Schema, Semaphore } from 'effect'
 
 import { aliasForMerge, mergedFields, mergedStatus } from '~/domain/duplicates'
 import { UNKNOWN_ROLE } from '~/domain/emailPlan'
@@ -26,25 +30,18 @@ import {
   users,
 } from './schema'
 
-type Db = NodePgDatabase<typeof schema>
+type Db = LibSQLDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
-/** Owner of rows created before sign-in existed (see migration 0001). */
-const LEGACY_OWNER_ID = '00000000-0000-0000-0000-000000000000'
-
-/** Bridges a Drizzle promise into Effect: any thrown error becomes a typed DatabaseError. */
-const query = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => new DatabaseError({ cause }) })
-
 /**
- * Same, for transactions that may throw ApplicationNotFound on purpose
- * (throwing is how you abort a Drizzle transaction); that one stays typed.
+ * A transaction that takes SQLite's write lock up front (BEGIN IMMEDIATE),
+ * so it can't fail halfway with "database is locked" when another process
+ * (the import script, a backup) holds the file.
  */
-const txQuery = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => (Schema.is(ApplicationNotFound)(cause) ? cause : new DatabaseError({ cause })),
-  })
+const transaction = <A>(db: Db, fn: (tx: Tx) => Promise<A>) => db.transaction(fn, { behavior: 'immediate' })
+
+/** The later of a stored timestamp and `at`. SQLite's max() is NULL when either side is. */
+const later = (column: SQLiteColumn, at: Date) => sql`max(coalesce(${column}, ${at.getTime()}), ${at.getTime()})`
 
 /** `INSERT … RETURNING` yields one row; make that explicit instead of `rows[0]!`. */
 function single<T>(rows: Array<T>): T {
@@ -67,20 +64,16 @@ const ownInterview = (db: Db, userId: string, id: string) =>
     ),
   )
 
-async function lockApplication(tx: Tx, userId: string, applicationId: string) {
-  // FOR UPDATE locks the row so two concurrent changes (you click
-  // "Rejected" while email sync processes a rejection) can't both read the
-  // old status and log duplicate events.
+async function readApplication(tx: Tx, userId: string, applicationId: string) {
   const [row] = await tx
     .select({ status: applications.status, appliedAt: applications.appliedAt, role: applications.role })
     .from(applications)
     .where(ownApplication(userId, applicationId))
-    .for('update')
   return row ?? null
 }
 
 async function changeStatusIn(tx: Tx, userId: string, change: StatusChange & { emailId?: string | null; at?: Date }) {
-  const current = await lockApplication(tx, userId, change.applicationId)
+  const current = await readApplication(tx, userId, change.applicationId)
   if (!current) {
     throw new ApplicationNotFound({ id: change.applicationId })
   }
@@ -90,7 +83,7 @@ async function changeStatusIn(tx: Tx, userId: string, change: StatusChange & { e
   const at = change.at ?? new Date()
   await tx
     .update(applications)
-    .set({ status: change.to, lastActivityAt: sql`greatest(${applications.lastActivityAt}, ${at})` })
+    .set({ status: change.to, lastActivityAt: later(applications.lastActivityAt, at) })
     .where(eq(applications.id, change.applicationId))
   // Events are dated by the email that caused them, so a backfill rebuilds
   // a real timeline. But never earlier than the latest event: the history
@@ -119,28 +112,48 @@ async function nextRound(tx: Tx, applicationId: string) {
   return (row?.maxRound ?? 0) + 1
 }
 
-/** Store implementation over a Drizzle Postgres handle. Exported for tests. */
-export function makePostgresStore(db: Db): StoreShape {
+/**
+ * Store implementation over a Drizzle SQLite handle. Exported for tests.
+ *
+ * Every method runs under one in-process lock. SQLite allows one writer at a
+ * time and the driver is synchronous, so a statement waiting for the write
+ * lock would block the JavaScript thread, and the transaction holding the
+ * lock could never reach its COMMIT. Queuing here, in Effect, avoids that.
+ * Each operation takes about a millisecond, and there is one user.
+ */
+export function makeSqliteStore(db: Db): StoreShape {
+  const lock = Semaphore.makeUnsafe(1)
+  // Uninterruptible: an interrupted caller must not release the lock while
+  // its promise is still writing.
+  const locked = <A, E>(effect: Effect.Effect<A, E>) => lock.withPermit(Effect.uninterruptible(effect))
+
+  /** Bridges a Drizzle promise into Effect: any thrown error becomes a typed DatabaseError. */
+  const query = <A>(run: () => Promise<A>) =>
+    locked(Effect.tryPromise({ try: run, catch: (cause) => new DatabaseError({ cause }) }))
+
+  /**
+   * Same, for transactions that may throw ApplicationNotFound on purpose
+   * (throwing is how you abort a Drizzle transaction); that one stays typed.
+   */
+  const txQuery = <A>(run: () => Promise<A>) =>
+    locked(
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) => (Schema.is(ApplicationNotFound)(cause) ? cause : new DatabaseError({ cause })),
+      }),
+    )
+
   return {
     // Accounts
 
     upsertUser: (profile) =>
       query(() =>
-        db.transaction(async (tx) => {
-          const [found] = await tx.select().from(users).where(eq(users.email, profile.email))
-          if (found) {
-            return single(await tx.update(users).set({ name: profile.name }).where(eq(users.id, found.id)).returning())
-          }
-          const user = single(await tx.insert(users).values(profile).returning())
-          // Whoever comes first inherits data entered before accounts existed.
-          const [legacy] = await tx.delete(users).where(eq(users.id, LEGACY_OWNER_ID)).returning({ id: users.id })
-          if (legacy) {
-            await tx.update(applications).set({ userId: user.id }).where(eq(applications.userId, LEGACY_OWNER_ID))
-            await tx.update(emails).set({ userId: user.id }).where(eq(emails.userId, LEGACY_OWNER_ID))
-          }
-          return user
-        }),
-      ).pipe(Effect.map(toUser)),
+        db
+          .insert(users)
+          .values(profile)
+          .onConflictDoUpdate({ target: users.email, set: { name: profile.name } })
+          .returning(),
+      ).pipe(Effect.map((rows) => toUser(single(rows)))),
 
     createSession: (session) => query(() => db.insert(sessions).values(session)).pipe(Effect.asVoid),
 
@@ -216,8 +229,8 @@ export function makePostgresStore(db: Db): StoreShape {
 
     connectMailbox: (c) =>
       query(() =>
-        db.transaction(async (tx) => {
-          const [existing] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, c.userId)).for('update')
+        transaction(db, async (tx) => {
+          const [existing] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, c.userId))
           if (existing && existing.address === c.address && existing.provider === c.provider) {
             return single(
               await tx
@@ -281,7 +294,7 @@ export function makePostgresStore(db: Db): StoreShape {
           .set({
             uidValidity: p.uidValidity,
             lastUid: p.lastUid,
-            cursor: p.cursor ? sql`greatest(${mailboxes.cursor}, ${p.cursor})` : sql`${mailboxes.cursor}`,
+            cursor: p.cursor ? later(mailboxes.cursor, p.cursor) : sql`${mailboxes.cursor}`,
             remaining: p.remaining,
             scanned: sql`${mailboxes.scanned} + ${p.scannedDelta}`,
             matched: sql`${mailboxes.matched} + ${p.matchedDelta}`,
@@ -304,8 +317,8 @@ export function makePostgresStore(db: Db): StoreShape {
 
     rescanMailbox: (userId, now) =>
       query(() =>
-        db.transaction(async (tx) => {
-          const [mailbox] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, userId)).for('update')
+        transaction(db, async (tx) => {
+          const [mailbox] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, userId))
           if (!mailbox?.startDate) {
             return 'no_mailbox' as const
           }
@@ -370,7 +383,7 @@ export function makePostgresStore(db: Db): StoreShape {
 
     createApplication: (userId, input) =>
       query(() =>
-        db.transaction(async (tx) => {
+        transaction(db, async (tx) => {
           const app = single(
             await tx
               .insert(applications)
@@ -399,21 +412,19 @@ export function makePostgresStore(db: Db): StoreShape {
     deleteApplication: (userId, id) =>
       query(() => db.delete(applications).where(ownApplication(userId, id))).pipe(Effect.asVoid),
 
-    changeStatus: (userId, change) => txQuery(() => db.transaction((tx) => changeStatusIn(tx, userId, change))),
+    changeStatus: (userId, change) => txQuery(() => transaction(db, (tx) => changeStatusIn(tx, userId, change))),
 
     mergeApplications: (userId, sourceId, targetId) =>
       txQuery(() =>
-        db.transaction(async (tx) => {
+        transaction(db, async (tx) => {
           if (sourceId === targetId) {
             return
           }
-          // Lock both rows, in id order so two opposite merges can't deadlock.
           const rows = await tx
             .select()
             .from(applications)
             .where(and(eq(applications.userId, userId), inArray(applications.id, [sourceId, targetId])))
-            .orderBy(asc(applications.id))
-            .for('update')
+
           const source = rows.find((r) => r.id === sourceId)
           const target = rows.find((r) => r.id === targetId)
           if (!source) {
@@ -427,7 +438,7 @@ export function makePostgresStore(db: Db): StoreShape {
             await tx.update(table).set({ applicationId: targetId }).where(eq(table.applicationId, sourceId))
           }
           // Rounds from both, renumbered in the order they happened.
-          await tx.execute(sql`
+          await tx.run(sql`
             update ${interviews} set round = ordered.n
             from (
               select id, row_number() over (order by coalesce(scheduled_at, created_at), round, created_at) as n
@@ -475,9 +486,8 @@ export function makePostgresStore(db: Db): StoreShape {
 
     addInterview: (userId, input) =>
       txQuery(() =>
-        db.transaction(async (tx) => {
-          // Lock the parent so two "add round" clicks can't both get round N.
-          if (!(await lockApplication(tx, userId, input.applicationId))) {
+        transaction(db, async (tx) => {
+          if (!(await readApplication(tx, userId, input.applicationId))) {
             throw new ApplicationNotFound({ id: input.applicationId })
           }
           const interview = single(
@@ -543,7 +553,7 @@ export function makePostgresStore(db: Db): StoreShape {
 
     applyEmail: (userId, email, plan) =>
       query(() =>
-        db.transaction(async (tx): Promise<ApplyEmailResult> => {
+        transaction(db, async (tx): Promise<ApplyEmailResult> => {
           // The unique index on (user, provider, message id) makes this the
           // idempotency check: a second run inserts nothing and stops here.
           const [row] = await tx
@@ -587,7 +597,7 @@ export function makePostgresStore(db: Db): StoreShape {
             createdApplication = true
             newStatus = app.status
           } else if (plan.target.kind === 'existing') {
-            const current = await lockApplication(tx, userId, plan.target.applicationId)
+            const current = await readApplication(tx, userId, plan.target.applicationId)
             // Deleted since we planned (or not theirs): keep the email, unattached.
             if (current) {
               applicationId = plan.target.applicationId
@@ -609,7 +619,7 @@ export function makePostgresStore(db: Db): StoreShape {
               const role = current.role === UNKNOWN_ROLE && plan.target.role ? plan.target.role : current.role
               await tx
                 .update(applications)
-                .set({ appliedAt, role, lastActivityAt: sql`greatest(${applications.lastActivityAt}, ${at})` })
+                .set({ appliedAt, role, lastActivityAt: later(applications.lastActivityAt, at) })
                 .where(eq(applications.id, applicationId))
             }
           }
@@ -675,27 +685,41 @@ function toMailbox(row: typeof mailboxes.$inferSelect): Mailbox {
 }
 
 /**
- * Layer that provides `Store` backed by any Postgres.
+ * Opens the database file, creating it (and its folder) if needed.
  *
- * The app is one long-running process, so the layer is built once (see
- * ../../runtime.ts) and holds a small connection pool for its lifetime.
- * `acquireRelease` closes the pool when the runtime is disposed (shutdown).
+ * WAL mode lets readers outside the server (a backup, `sqlite3` in a
+ * terminal) work while it writes, and makes commits cheaper. It is stored in
+ * the file, so setting it once is enough. libsql turns foreign keys on by
+ * default; the cascades in schema.ts depend on that, so check it.
  */
-export const PostgresStoreLayer = (connectionString: string) =>
+export async function openDatabase(path: string) {
+  if (path !== ':memory:') {
+    mkdirSync(dirname(path), { recursive: true })
+  }
+  // `timeout`: wait up to 5s for another process's write lock instead of failing at once.
+  const client = createClient({ url: `file:${path}`, timeout: 5000 })
+  await client.execute('PRAGMA journal_mode = WAL')
+  const { rows } = await client.execute('PRAGMA foreign_keys')
+  if (rows[0]?.[0] !== 1) {
+    client.close()
+    throw new Error('SQLite foreign keys are off; cascading deletes would leave orphaned rows.')
+  }
+  return { client, db: drizzle(client, { schema }) }
+}
+
+/**
+ * Layer that provides `Store` backed by a SQLite file. Built once for the
+ * life of the process (see ../../runtime.ts); the file is closed when the
+ * runtime is disposed.
+ */
+export const SqliteStoreLayer = (path: string) =>
   Layer.effect(
     Store,
     Effect.gen(function* () {
-      const pool = yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const p = new Pool({ connectionString, max: 5 })
-          // An idle connection dropping (Postgres restarted) emits 'error';
-          // unhandled, that would crash the process. The pool reconnects on
-          // the next query, so logging is enough.
-          p.on('error', (error) => Effect.runFork(Effect.logWarning('Postgres pool error', error)))
-          return p
-        }),
-        (p) => Effect.promise(() => p.end()).pipe(Effect.ignore),
+      const { db } = yield* Effect.acquireRelease(
+        Effect.tryPromise({ try: () => openDatabase(path), catch: (cause) => new DatabaseError({ cause }) }),
+        ({ client }) => Effect.sync(() => client.close()),
       )
-      return Store.of(makePostgresStore(drizzle(pool, { schema })))
+      return Store.of(makeSqliteStore(db))
     }),
   )

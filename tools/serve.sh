@@ -49,8 +49,16 @@ if ! docker info >/dev/null 2>&1; then
   }
 fi
 
+# Created here rather than by Docker, which would make it owned by root.
+mkdir -p data
+if [ ! -f data/job-tracker.db ] && docker volume inspect job-tracker_pgdata >/dev/null 2>&1; then
+  warn "Your data is still in the old Postgres volume. Run \`bun run import:postgres\` first to bring it across."
+  exit 1
+fi
+
 say "Building and starting the tracker…"
-docker compose up -d --build --wait
+# --remove-orphans: drops the Postgres container older versions ran.
+docker compose up -d --build --wait --remove-orphans
 say "Running on http://127.0.0.1:$port"
 
 # 3. Tailscale
