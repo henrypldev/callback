@@ -113,7 +113,7 @@ export interface StoreShape {
   /**
    * Creates the user's mailbox, or refreshes it: the same address keeps its
    * progress and goes back to active (the config may have been fixed); a
-   * different address replaces it, so the sync starts over.
+   * different address replaces it (keeping the start date), so the sync starts over.
    */
   connectMailbox(connection: MailboxConnection): Op<Mailbox>
   /** Sets the start date and resets the sync position, so the next step rescans from that date. */
@@ -132,6 +132,14 @@ export interface StoreShape {
     mailboxId: string,
     outcome: { syncedAt: Date; error: string | null; status?: Mailbox['status'] },
   ): Op<void>
+
+  /**
+   * Starts over from the start date: deletes every stored email and the
+   * applications email created, then resets the sync position. Applications
+   * you added by hand stay. "busy" when a sync run holds the lease, so a
+   * run in flight can't save progress over the reset.
+   */
+  rescanMailbox(userId: string, now: Date): Op<'started' | 'busy' | 'no_mailbox'>
 
   // Applications
   listApplications(userId: string): Op<Array<ApplicationSummary>>

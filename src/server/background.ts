@@ -17,10 +17,25 @@ import { Store } from './store'
 // mailbox and one server, so a timer is the whole scheduler. The lease in
 // Store.claimMailbox already makes overlapping runs safe if that changes.
 
+const wakeKey = Symbol.for('job-tracker/background-wake')
+const shared = globalThis as typeof globalThis & { [wakeKey]?: () => void }
+
+/** Waits `ms`, or less if `wakeBackgroundSync` is called meanwhile. */
 const sleep = (ms: number) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms)
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms)
+    function done() {
+      clearTimeout(timer)
+      shared[wakeKey] = undefined
+      resolve()
+    }
+    shared[wakeKey] = done
   })
+
+/** Ends the loop's current wait, so a new start date or a rescan starts now rather than in a few minutes. */
+export function wakeBackgroundSync() {
+  shared[wakeKey]?.()
+}
 
 /** On boot: the owner exists, and the mailbox row matches .env (a fixed password clears "login failed"). */
 const prepare = Effect.gen(function* () {

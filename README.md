@@ -54,14 +54,20 @@ moves or deletes anything. For Gmail:
    letters Google shows (spaces are fine). Run `bun run serve`.
 
 Then open the app, pick when your job search started, and watch it read
-your mail from that date on. After the first pass it checks for new mail
-every 5 minutes (`SYNC_INTERVAL_MINUTES`).
+your mail from that date on. It reads the "all mail" folder (Gmail's
+`[Gmail]/All Mail`), so archived mail counts too; what you sent, drafts and
+the Promotions and Forums tabs are skipped. After the first pass it checks
+for new mail every 5 minutes (`SYNC_INTERVAL_MINUTES`).
+
+To read emails again with newer rules, use **Settings → Mailbox → Rescan
+from scratch**. It removes the applications found in email and reads the
+mailbox again from the start date. Applications you added by hand stay.
 
 Other providers: set `IMAP_HOST` too (Outlook `outlook.office365.com`,
 iCloud `imap.mail.me.com` with an app-specific password, Fastmail
-`imap.fastmail.com`). If Gmail filters archive some job mail, set
-`IMAP_FOLDER=[Gmail]/All Mail`. Mail from another account can come in from a
-Google Takeout `.mbox` file at **Settings → Past emails**.
+`imap.fastmail.com`). Servers without an "all mail" folder read `INBOX`; set
+`IMAP_FOLDER` to read another one. Mail from another account can come in
+from a Google Takeout `.mbox` file at **Settings → Past emails**.
 
 ### The classifier (Jev)
 

@@ -7,6 +7,7 @@ import { MAX_TEXT } from '~/lib/mime'
 
 import { secretsMatch } from './auth/crypto'
 import { currentUser, endSession, ensureOwner, passwordRequired, requireUser, startSession } from './auth/session'
+import { wakeBackgroundSync } from './background'
 import { appPassword, classifierConfig, imapConfig } from './config'
 import { ingestParsedMessage } from './ingest'
 import { syncStep } from './mail/sync'
@@ -46,7 +47,7 @@ function toView(m: Mailbox): MailboxView | null {
   return {
     user: config.user,
     host: config.host,
-    folder: config.folder,
+    folder: config.folder ?? 'All Mail',
     status: m.status,
     startDate: m.startDate,
     cursor: m.cursor,
@@ -150,10 +151,32 @@ export const startSync = createServerFn({ method: 'POST' })
         const start = new Date(Math.min(now, Math.max(data.startDate.getTime(), now - 2 * 365 * 24 * 3600 * 1000)))
         yield* store.startMailboxSync(user.id, start)
         yield* store.markOnboarded(user.id, new Date())
+        wakeBackgroundSync()
         return yield* loadMailbox(user.id)
       }),
     ),
   )
+
+/**
+ * "Rescan from scratch": forget what email told us and read the mailbox
+ * again from the start date, so emails already seen are classified and
+ * named again with today's rules. Applications added by hand stay; emails
+ * attached to them are re-read and re-attached.
+ */
+export const rescanMailbox = createServerFn({ method: 'POST' }).handler(() =>
+  runServer(
+    Effect.gen(function* () {
+      const user = yield* requireUser
+      const store = yield* Store
+      yield* loadMailbox(user.id)
+      const result = yield* store.rescanMailbox(user.id, new Date())
+      if (result === 'started') {
+        wakeBackgroundSync()
+      }
+      return { result, mailbox: yield* loadMailbox(user.id) }
+    }),
+  ),
+)
 
 /** Onboarding without a mailbox: "I'll add jobs by hand". */
 export const finishOnboarding = createServerFn({ method: 'POST' }).handler(() =>

@@ -108,6 +108,8 @@ const SUBJECT_PATTERNS: Array<{ re: RegExp; company: number; role?: number }> = 
   },
   // LinkedIn: "Henry, your application was sent to Acme"
   { re: new RegExp(String.raw`application was sent to ${COMPANY}${END}`, 'i'), company: 1 },
+  // "Senior Engineer at Acme - Update", "Mobile Engineer at Acme | Next steps"
+  { re: new RegExp(String.raw`^(.{3,80}?) at ${COMPANY}\s*[|–—-]\s`, 'i'), role: 1, company: 2 },
   // "Acme | Application received", "Acme - Interview invitation"
   {
     re: new RegExp(String.raw`^${COMPANY}\s*[|–—-]\s*(?:your )?(?:application|interview|next steps|update)`, 'i'),
@@ -117,11 +119,90 @@ const SUBJECT_PATTERNS: Array<{ re: RegExp; company: number; role?: number }> = 
   { re: new RegExp(String.raw`interview (?:with|at) ${COMPANY}${END}`, 'i'), company: 1 },
 ]
 
-const ROLE_PATTERNS = [
-  /\b(?:for|to) the (.{3,80}?) (?:position|role|opening|opportunity)\b/i,
-  /\b(?:position|role) of (.{3,80}?)(?=[.,;!]|\s+at\s|$)/i,
-  /\bapplication for (.{3,80}?)(?=\s+at\s|[.,;!|]|$)/i,
+/** Phrases that introduce a role: "applying for the X role", "interest in the X position". */
+// `loose` patterns catch plenty that isn't a role ("applying to Acme"), so
+// what they find must also look like a job title.
+const ROLE_PATTERNS: Array<{ re: RegExp; loose?: boolean }> = [
+  { re: /\b(?:for|to|in|on) the (.{3,80}?) (?:position|role|opening|opportunity|job|vacancy)\b/i },
+  { re: /\b(?:position|role|job|vacancy) of (.{3,80}?)(?=[.,;!]|\s+at\s|\s+with\s|$)/im },
+  { re: /^(?:position|role|job(?: title)?|title)\s*:\s*(.{3,80})$/im },
+  {
+    re: /\b(?:application|applying|applied|candidacy|interest) (?:for|to|as) (?:the |a |an )?(.{3,80}?)(?=\s+(?:at|with|position|role)\b|[.,;!|(]|\s[-–—]\s|$)/im,
+    loose: true,
+  },
 ]
+
+/**
+ * The last word of most job titles. Lower-case "engineer" only counts after
+ * a capitalised word ("Software engineer"), so prose like "our engineers"
+ * isn't read as a role.
+ */
+const TITLE_NOUNS = [
+  'Engineer',
+  'Developer',
+  'Designer',
+  'Manager',
+  'Scientist',
+  'Analyst',
+  'Architect',
+  'Intern',
+  'Specialist',
+  'Consultant',
+  'Director',
+  'Researcher',
+  'Programmer',
+  'Administrator',
+  'Lead',
+  'Officer',
+  'Associate',
+  'Strategist',
+  'Technician',
+  'Writer',
+  'Advocate',
+  'Owner',
+  'Partner',
+  'Executive',
+  'Tester',
+  'SRE',
+  'SWE',
+  'Head',
+]
+const MODIFIER = String.raw`(?:[A-Z][\w+#.'’/&-]*|i[A-Z]\w*|of|and|&|\/|-)`
+const TITLE_RE = new RegExp(
+  String.raw`((?:${MODIFIER}[ \t]+){0,6}(?:${TITLE_NOUNS.map((n) => `[${n[0]}${n[0]?.toLowerCase()}]${n.slice(1)}`).join('|')})s?(?:[ \t]+(?:I{1,3}|IV|V|[1-5]))?(?:[ \t]+of[ \t]+[A-Z][\w&]*(?:[ \t]+[A-Z][\w&]*){0,3})?(?:[ \t]*\([^)\n]{1,40}\))?)(?![\w-])`,
+  'g',
+)
+/** Words a title-cased subject puts before the role: "Your Application For Mobile Engineer". */
+const LEADING_NOISE = new Set(
+  're fwd fw your our the a an new job position role update on for to at with thank thanks you we application applying applied received interview invitation invite hi hello dear next steps regarding about of and confirmation'.split(
+    ' ',
+  ),
+)
+/** Titles of the people writing to you, not the job: "Jane Doe, Technical Recruiter". */
+const NOT_THE_ROLE = /\b(?:recruit\w*|talent|sourc\w*|people|hiring|hr|acquisition|coordinator|team)\b/i
+
+/** Job-title-shaped phrases in a piece of text, in order. */
+export function findTitles(text: string): Array<string> {
+  const out: Array<string> = []
+  for (const m of text.matchAll(TITLE_RE)) {
+    const words = (m[1] ?? '').split(/\s+/)
+    while (words.length > 1 && LEADING_NOISE.has((words[0] ?? '').toLowerCase())) {
+      words.shift()
+    }
+    while (words.length > 1 && /^(?:of|and|&|\/|-)$/.test(words[0] ?? '')) {
+      words.shift()
+    }
+    const title = words.join(' ')
+    // One word alone is a role only when it's specific and capitalised: "Designer", not "engineers" or "Lead".
+    const bare =
+      words.length === 1 &&
+      (/^[a-z]/.test(title) || /^(?:Lead|Head|Owner|Partner|Associate|Executive|Officer)s?$/.test(title))
+    if (!bare && !NOT_THE_ROLE.test(title)) {
+      out.push(title)
+    }
+  }
+  return out
+}
 
 const clean = (s: string | undefined) => {
   const t = s
@@ -129,6 +210,18 @@ const clean = (s: string | undefined) => {
     .replace(/[\s"'’]+$/, '')
     .trim()
   return t ? t : null
+}
+
+function findRole(subject: string, text: string): string | null {
+  const body = text.slice(0, 4000)
+  for (const p of ROLE_PATTERNS) {
+    const role = clean(p.re.exec(`${subject}\n${body}`)?.[1])
+    const vague = !role || /^(?:this|that|your|our|it|us|you|them)\b/i.test(role)
+    if (!vague && (!p.loose || findTitles(role).length > 0)) {
+      return role
+    }
+  }
+  return findTitles(subject)[0] ?? findTitles(body)[0] ?? null
 }
 
 export function extractJobDetails(email: {
@@ -152,16 +245,7 @@ export function extractJobDetails(email: {
     }
   }
 
-  if (!role) {
-    const haystack = `${email.subject}\n${email.text.slice(0, 1500)}`
-    for (const re of ROLE_PATTERNS) {
-      const m = re.exec(haystack)
-      if (m) {
-        role = clean(m[1])
-        break
-      }
-    }
-  }
+  role ??= findRole(email.subject, email.text)
 
   company ??= companyFromSenderName(email.fromName)
   if (!company && companyDomain) {

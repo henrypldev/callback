@@ -8,7 +8,7 @@ import { PickStartDate } from '~/components/MailboxOnboarding'
 import { formatDay } from '~/components/status'
 import { MailIcon, SendIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
-import { signOut, syncNow } from '~/server/account'
+import { rescanMailbox, signOut, syncNow } from '~/server/account'
 import type { MailboxView, Viewer } from '~/server/account'
 import { listAgentTokens } from '~/server/agents'
 
@@ -100,6 +100,29 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
   const [syncing, setSyncing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [changingDate, setChangingDate] = useState(false)
+  const rescan = useServerFn(rescanMailbox)
+  const [confirmingRescan, setConfirmingRescan] = useState(false)
+
+  async function runRescan() {
+    setSyncing(true)
+    setMessage(null)
+    try {
+      const { result } = await rescan()
+      setMessage(
+        result === 'started'
+          ? 'Rescanning from the start date. Applications found in email will reappear as it goes.'
+          : result === 'busy'
+            ? 'A check is running right now. Try again in a minute.'
+            : 'Choose a start date first.',
+      )
+      setConfirmingRescan(false)
+      await router.invalidate()
+    } catch (error) {
+      setMessage(errorMessage(error))
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   async function runSync() {
     setSyncing(true)
@@ -194,7 +217,29 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
                 {mailbox.startDate ? 'Change start date' : 'Choose a start date'}
               </Button>
             )}
+            {mailbox.status === 'active' && mailbox.startDate && !confirmingRescan && (
+              <Button className="cb-btn cb-btn--ghost" onClick={() => setConfirmingRescan(true)}>
+                Rescan from scratch
+              </Button>
+            )}
           </div>
+          {confirmingRescan && (
+            <div className="mt-3 space-y-3 sm:ml-14">
+              <p className="cb-help">
+                Removes the applications that were found in email, and everything email added to them, then reads your
+                mailbox again from {mailbox.startDate ? formatDay(mailbox.startDate) : 'the start date'}. Applications
+                you added by hand stay. Emails from a Takeout import need importing again.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button className="cb-btn cb-btn--primary" disabled={syncing} onClick={() => void runRescan()}>
+                  {syncing ? 'Starting…' : 'Remove and rescan'}
+                </Button>
+                <Button className="cb-btn cb-btn--ghost" onClick={() => setConfirmingRescan(false)}>
+                  Keep everything
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       {changingDate && <PickStartDate address={mailbox.user} submitLabel="Rescan from this date" />}

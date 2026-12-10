@@ -21,8 +21,12 @@ export interface ImapConfig {
   secure: boolean
   user: string
   password: string
-  /** Folder to read. Gmail's INBOX misses mail your filters skip the inbox for; "[Gmail]/All Mail" doesn't. */
-  folder: string
+  /**
+   * Folder to read. Null (the default) means the server's "all mail" folder
+   * (Gmail's "[Gmail]/All Mail", found by its \All flag), so archived mail
+   * counts too, falling back to INBOX where a server has no such folder.
+   */
+  folder: string | null
 }
 
 /** Null when IMAP_USER or IMAP_PASSWORD is missing: the tracker then works by hand and .mbox import only. */
@@ -40,12 +44,12 @@ export function imapConfig(): ImapConfig | null {
     user,
     // Gmail shows app passwords in groups of four ("abcd efgh ijkl mnop"); spaces aren't part of it.
     password: password.replaceAll(' ', ''),
-    folder: read('IMAP_FOLDER') ?? 'INBOX',
+    folder: read('IMAP_FOLDER') ?? null,
   }
 }
 
 /** How the mailbox is identified in the database. Changing any part of it restarts the sync. */
-export const imapAddress = (c: ImapConfig) => `${c.host}/${c.user.toLowerCase()}/${c.folder}`
+export const imapAddress = (c: ImapConfig) => `${c.host}/${c.user.toLowerCase()}/${c.folder ?? '*all*'}`
 
 export type ClassifierConfig =
   | { kind: 'jev'; apiKey: string; baseUrl: string | undefined }
