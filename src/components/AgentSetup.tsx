@@ -34,7 +34,7 @@ export function AgentSetup({ endpoint, token }: { endpoint: string; token: strin
           <CopyButton text={endpoint} label="Copy server URL" />
         </div>
       </div>
-      <div className="cb-group__body space-y-4">
+      <div className="cb-group__body space-y-6">
         <StatusPicker label="Agent" options={CLIENTS} value={client} onValueChange={setClient} />
         {client === 'general' && (
           <Step
