@@ -5,7 +5,11 @@
 
 const read = (name: string) => process.env[name]?.trim() || undefined
 
-export const databaseUrl = () => read('DATABASE_URL')
+/**
+ * The SQLite file. Docker sets /data/job-tracker.db (./data on your
+ * computer); anything else, like `bun run dev`, gets a separate dev file.
+ */
+export const databasePath = () => read('DATABASE_PATH') ?? 'data/dev.db'
 
 /**
  * Optional sign-in password. The tailnet is the real boundary (only your

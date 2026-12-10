@@ -8,7 +8,7 @@ import type { EmailPlan } from '~/domain/emailPlan'
 import { Store } from './Store'
 import type { NewEmail, StoreShape } from './Store'
 
-type Setup = { layer: Layer.Layer<Store>; reset: () => Promise<void>; close: () => Promise<void> }
+type Setup = { layer: Layer.Layer<Store>; reset: () => Promise<void>; close: () => void | Promise<void> }
 type RecordPlan = Extract<EmailPlan, { kind: 'record' }>
 
 const profile = (who: string) => ({ email: `${who}@example.com`, name: who })
@@ -45,13 +45,12 @@ const plan = (overrides: Partial<RecordPlan>): RecordPlan => ({
 })
 
 /**
- * Behaviour every storage adapter must have. A new adapter (SQLite, MySQL,
+ * Behaviour every storage adapter must have. A new adapter (Postgres, MySQL,
  * …) gets correctness for free by calling this from its own test file with
- * a factory that returns a clean, empty store. Pass `enabled: false` to skip
- * (e.g. when no database URL is configured); setup then never runs.
+ * a factory that returns a clean, empty store.
  */
-export function storeContract(name: string, enabled: boolean, setup: () => Promise<Setup>) {
-  describe.skipIf(!enabled)(`Store contract: ${name}`, () => {
+export function storeContract(name: string, setup: () => Promise<Setup>) {
+  describe(`Store contract: ${name}`, () => {
     let ctx: Setup
     let me: string
     beforeAll(async () => {

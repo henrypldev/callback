@@ -22,7 +22,7 @@ import type { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../e
 // `Store` is a *tag*: a typed key that code asks for with `yield* Store`.
 // Code that uses it doesn't know which database is behind it; that is
 // decided by whichever Layer gets provided at the edge (see ./index.ts).
-// Postgres is the reference adapter (./postgres). To support another
+// SQLite is the reference adapter (./sqlite). To support another
 // database, write a Layer that provides `Store` and run the shared contract
 // tests (./contract.ts) against it.
 //

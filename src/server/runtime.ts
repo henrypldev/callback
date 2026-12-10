@@ -10,10 +10,10 @@ export type AppServices = Layer.Success<typeof AppLayer>
 
 /**
  * One runtime for the life of the process. The app is a long-running
- * server, so the layer (and with it the Postgres pool) is built on first use
+ * server, so the layer (and with it the database file) is opened on first use
  * and shared by every request and the background sync. Kept on globalThis
- * so Vite's dev server, which re-imports modules on edits, doesn't open a
- * new pool each time.
+ * so Vite's dev server, which re-imports modules on edits, doesn't open the
+ * database again each time.
  */
 const runtimeKey = Symbol.for('job-tracker/runtime')
 type Global = typeof globalThis & { [runtimeKey]?: ManagedRuntime.ManagedRuntime<AppServices, unknown> }

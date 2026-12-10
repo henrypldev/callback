@@ -1,0 +1,45 @@
+import { Effect } from 'effect'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+
+import { storeContract } from '../contract'
+import { Store } from '../Store'
+import { testDatabase } from './testing'
+
+storeContract('sqlite', testDatabase)
+
+let database: Awaited<ReturnType<typeof testDatabase>>
+beforeAll(async () => {
+  database = await testDatabase()
+})
+afterAll(() => database.close())
+
+// The UI, an agent and the mail sync all write at once. SQLite has one
+// writer, so without the store's lock these would fail with SQLITE_BUSY.
+it('takes concurrent writes one at a time', async () => {
+  const rounds = await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* Store
+      const me = (yield* store.upsertUser({ email: 'me@example.com', name: null })).id
+      const app = yield* store.createApplication(me, {
+        company: 'Acme',
+        role: 'Engineer',
+        status: 'applied',
+        appliedAt: new Date(),
+      })
+      yield* Effect.all(
+        Array.from({ length: 20 }, (_, i) =>
+          i % 2
+            ? store.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' })
+            : store.changeStatus(me, {
+                applicationId: app.id,
+                to: i % 4 ? 'interviewing' : 'rejected',
+                source: 'manual',
+              }),
+        ),
+        { concurrency: 'unbounded' },
+      )
+      return (yield* store.getApplication(me, app.id)).interviews.map((i) => i.round)
+    }).pipe(Effect.provide(database.layer)),
+  )
+  expect(rounds).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+})

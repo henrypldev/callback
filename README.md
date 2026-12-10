@@ -7,15 +7,16 @@ everything by hand. One person, one server, no accounts.
 
 Stack: [TanStack Start](https://tanstack.com/start) served by
 [Bun](https://bun.com), [Effect](https://effect.website) on the server,
-Postgres via Drizzle, Tailwind v4, all in Docker Compose. IMAP for mail,
+SQLite via Drizzle, Tailwind v4. IMAP for mail,
 [Jev](https://typesafe.ai) by TypeSafe for classifying it. [Oxlint](https://oxc.rs/docs/guide/usage/linter)
 (with [Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
 [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for linting and formatting.
 
 ## Run it
 
-You need [Bun](https://bun.com), Docker (Docker Desktop, OrbStack or Colima)
-and, to reach it from your phone, [Tailscale](https://tailscale.com).
+You need [Bun](https://bun.com) and, to reach it from your phone,
+[Tailscale](https://tailscale.com). On a Mac that's all. Elsewhere it runs
+in Docker, so you need that too.
 
 ```sh
 git clone https://github.com/henrypldev/job-tracker && cd job-tracker
@@ -23,25 +24,56 @@ bun run serve
 ```
 
 The first run creates `.env` from `.env.example`; fill it in (see below) and
-run `bun run serve` again. Each run builds the app, starts Postgres and the
-app in Docker (opening Docker first if it isn't running), waits until
-they're healthy, publishes the app to your tailnet with `tailscale serve`,
-and prints the URL. Run it again after a `git pull` to upgrade; otherwise it
+run `bun run serve` again. Each run builds the app, starts it, waits until
+it's healthy, publishes it to your tailnet with `tailscale serve`, and
+prints the URL. Run it again after a `git pull` to upgrade; otherwise it
 changes nothing.
 
-After that there's nothing to start by hand. Both containers restart on
-their own after a crash or a reboot (`restart: unless-stopped`; set Docker
-to open at login), the app applies database migrations whenever it starts,
-and Tailscale remembers the `serve` setting. Your data lives in the
-`pgdata` Docker volume. Without the script, `docker compose up -d` plus
-`tailscale serve --bg 3000` does the same.
+On a Mac the server runs with Bun as a launchd agent
+(`~/Library/LaunchAgents/local.job-tracker.plist`, log in
+`~/Library/Logs/job-tracker.log`). macOS starts it when you log in and
+restarts it if it crashes, so there's nothing to start by hand. The app
+applies database migrations whenever it starts, and Tailscale remembers the
+`serve` setting. There's no Docker and no VM, just one Bun process.
 
-| Command                                                               | What it does                                               |
-| --------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `bun run serve`                                                       | Start, apply a changed `.env`, or upgrade after `git pull` |
-| `bun run serve:logs`                                                  | Watch the server and the mailbox sync                      |
-| `bun run serve:stop`                                                  | Stop (data stays)                                          |
-| `docker compose exec db pg_dump -U postgres job_tracker > backup.sql` | Back up                                                    |
+Elsewhere (a Linux box, a NAS), or on a Mac with `SERVE_WITH=docker bun run
+serve`, it runs in one Docker container instead (`compose.yaml`,
+`restart: unless-stopped`). On Linux, `data/` must be writable by uid 1000,
+the user the container runs as.
+
+Your data is one SQLite file, `data/job-tracker.db` in this folder
+(`data/` is git-ignored).
+
+### Back up
+
+```sh
+sqlite3 data/job-tracker.db ".backup backup-$(date +%F).db"
+```
+
+This is safe while the app runs (`sqlite3` ships with macOS). Don't copy
+the `.db` file with `cp` while the app runs: recent writes live in the
+`-wal` file next to it. To restore, `bun run serve:stop`, replace
+`data/job-tracker.db` with the backup (and delete any `-wal` and `-shm`
+files), then `bun run serve`. With Docker on a Mac, stop the app before
+opening the file from the host at all.
+
+| Command                   | What it does                                               |
+| ------------------------- | ---------------------------------------------------------- |
+| `bun run serve`           | Start, apply a changed `.env`, or upgrade after `git pull` |
+| `bun run serve:logs`      | Watch the server and the mailbox sync                      |
+| `bun run serve:stop`      | Stop, and don't start at login (data stays)                |
+| `bun run import:postgres` | One-time: copy data from the old Postgres version          |
+
+### Coming from the Postgres version
+
+Earlier versions kept data in a Postgres container. After `git pull`, run
+`bun run import:postgres` once (Docker must be running for this step, since
+the old data is in a Docker volume), then `bun run serve`. The import stops the
+tracker, starts the old Postgres from its `job-tracker_pgdata` volume,
+copies every row into a new `data/job-tracker.db`, and stops Postgres
+again. The file appears only once every row is copied, and the import
+refuses to run if it already exists, so running it twice is safe. The old volume is left alone; once you're happy,
+delete it with `docker volume rm job-tracker_pgdata`.
 
 ### Your mailbox (IMAP)
 
@@ -158,35 +190,32 @@ with the header `Authorization: Bearer <token>`.
 
 ## Develop
 
-You need Bun 1.4.5+ and Docker running.
+You need Bun 1.4.5+.
 
 ```sh
 cp .env.example .env
 bun run dev
 ```
 
-Open http://localhost:5173. That installs dependencies, starts a separate
-development Postgres (`compose.dev.yaml`, on `127.0.0.1:5433` with its own
-volume, so it never touches your real data or another Postgres on 5432),
-applies migrations and runs Vite with hot reload. The mailbox sync
+Open http://localhost:5173. That installs dependencies, applies migrations
+to a separate development database (`data/dev.db`, so it never touches your
+real data) and runs Vite with hot reload. The mailbox sync
 runs in dev too if `.env` has IMAP settings; set `BACKGROUND_SYNC=off` to
 stop it.
 
-| Script                | What it does                                              |
-| --------------------- | --------------------------------------------------------- |
-| `bun run dev`         | Everything above                                          |
-| `bun run dev:app`     | Just the dev server, for when Postgres is already running |
-| `bun run build`       | Production build into `dist/`                             |
-| `bun run start`       | Run the production build (`server/main.ts`)               |
-| `bun run db:down`     | Stop the dev Postgres                                     |
-| `bun run db:reset`    | Stop it and delete its data                               |
-| `bun run db:studio`   | Browse the database (Drizzle Studio)                      |
-| `bun run db:generate` | Write a migration after changing `schema.ts`              |
+| Script                | What it does                                 |
+| --------------------- | -------------------------------------------- |
+| `bun run dev`         | Everything above                             |
+| `bun run dev:app`     | Just the dev server                          |
+| `bun run build`       | Production build into `dist/`                |
+| `bun run start`       | Run the production build (`server/main.ts`)  |
+| `bun run db:reset`    | Delete the dev database and start a new one  |
+| `bun run db:studio`   | Browse the database (Drizzle Studio)         |
+| `bun run db:generate` | Write a migration after changing `schema.ts` |
 
 ```sh
-bun run test                                  # unit tests (Vitest)
-TEST_DATABASE_URL=postgres://… bun run test   # + store contract, ingest and sync tests on real Postgres
-bun run ci                                    # format check, lint, typecheck, tests
+bun run test   # Vitest; database tests each get a fresh SQLite file in a temp folder
+bun run ci     # format check, lint, typecheck, tests
 ```
 
 | Task       | Command                                                      | Config             |
@@ -213,14 +242,15 @@ src/
     background.ts    the mailbox sync loop
     auth/            single-owner sessions, optional APP_PASSWORD
     errors.ts        typed errors
-    store/           Store service + adapters (postgres/), shared contract tests
+    store/           Store service, the SQLite adapter (sqlite/), shared contract tests
     classifier/      EmailClassifier service: heuristic and Jev (TypeSafe API)
     ingest.ts        email → classify → plan → store (one transaction)
     mail/            MailProvider seam, IMAP client, sync step
   server.ts          TanStack server entry; starts the background sync, routes /mcp
   routes/            pages (file-based routing)
   components/
-migrations/postgres  SQL generated by drizzle-kit
+migrations/          SQL generated by drizzle-kit
+tools/               serve.sh, import-postgres (one-time move off Postgres)
 ```
 
 ## Design notes
@@ -278,8 +308,18 @@ server process is the whole scheduler (`server/background.ts`). A lease on
 the mailbox row still means only one sync step runs at a time, so "Check
 for new email" and the loop can't process the same mail.
 
+**SQLite, not Postgres.** This is personal software: one person, one
+process. SQLite runs inside that process and keeps everything in one file,
+so there's no database server to run, upgrade or connect to, a backup is
+one command, and the tests need no Docker. WAL mode lets a backup or the
+`sqlite3` shell read while the app writes. The cost is that SQLite has one
+writer at a time and the driver is synchronous: a statement waiting for the
+lock would block the JavaScript thread, so the transaction holding it could
+never commit. The store therefore queues its operations behind one
+in-process lock (an Effect `Semaphore`). Each takes about a millisecond.
+
 **One runtime per process.** The server is long-running, so the Effect
-layers (and the Postgres pool) are built once in a `ManagedRuntime` and
+layers (and the open database) are built once in a `ManagedRuntime` and
 shared by every request and the sync loop.
 
 **Server functions instead of an API.** `createServerFn` lets the UI call
@@ -296,14 +336,13 @@ implementations. Which implementation you get is decided by _layers_
 (`DatabaseError | ApplicationNotFound`), and tests swap in fakes with
 `Effect.provide(fakeLayer)` and no mocking library.
 
-**Bring your own database.** Nothing outside `store/postgres` knows about
-Postgres. To add SQLite, MySQL or anything else: implement the `Store`
-interface as a Layer, add a branch in `store/index.ts`, and run
+**Bring your own database.** Nothing outside `store/sqlite` knows about
+SQLite. To add Postgres, MySQL or anything else: implement the `Store`
+interface as a Layer, choose it in `store/index.ts`, and run
 `storeContract()` from `store/contract.ts` against it.
 
-**Text columns, not Postgres enums.** Statuses are `text` typed by Drizzle
-and validated by Schema. Postgres `ENUM` types can't easily drop or rename
-values, which would make every vocabulary change a painful migration.
+**Text columns, not enums.** Statuses are `text` typed by Drizzle and
+validated by Schema, so adding or renaming a value never needs a migration.
 
 **Status history.** `status_events` is append-only. It powers the timeline,
 makes automatic (email-driven) changes auditable and undoable, and is what

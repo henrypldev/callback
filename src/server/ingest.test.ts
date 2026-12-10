@@ -1,7 +1,4 @@
-import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
 import { Effect, Layer } from 'effect'
-import { Client } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { EMAIL_INTENTS, isOneOf } from '~/domain/types'
@@ -9,15 +6,12 @@ import { parseMessage } from '~/lib/mime'
 
 import { EmailClassifier } from './classifier/EmailClassifier'
 import { ingestParsedMessage } from './ingest'
-import { makePostgresStore } from './store/postgres'
-import { schema } from './store/postgres/schema'
+import { testDatabase } from './store/sqlite/testing'
 import { Store } from './store/Store'
 
-// A raw email end to end: MIME → parse → classify → plan → Postgres. The
+// A raw email end to end: MIME → parse → classify → plan → SQLite. The
 // IMAP sync and the .mbox import both come through here. The classifier reads the intent from a [tag] in the
 // subject (as in mail/sync.test.ts), so each case says what it tests.
-
-const url = process.env.TEST_DATABASE_URL
 
 const SubjectClassifier = Layer.succeed(
   EmailClassifier,
@@ -49,23 +43,23 @@ const raw = (h: { id: string; subject: string; date: string; body: string; from?
     h.body,
   ].join('\r\n')
 
-describe.skipIf(!url)('ingesting raw email (postgres)', () => {
-  const client = new Client({ connectionString: url })
-  const db = drizzle(client, { schema })
-  const layer = Layer.mergeAll(Layer.succeed(Store, Store.of(makePostgresStore(db))), SubjectClassifier)
+describe('ingesting raw email', () => {
+  let database: Awaited<ReturnType<typeof testDatabase>>
   const run = <A, E>(eff: Effect.Effect<A, E, Store | EmailClassifier>) =>
-    Effect.runPromise(eff.pipe(Effect.provide(layer)))
+    Effect.runPromise(eff.pipe(Effect.provide(Layer.mergeAll(database.layer, SubjectClassifier))))
   let userId: string
 
   const deliver = async (mime: string) =>
     run(ingestParsedMessage(userId, await parseMessage(mime), new Date('2026-12-09T12:00:00Z')))
 
-  beforeAll(() => client.connect())
+  beforeAll(async () => {
+    database = await testDatabase()
+  })
   beforeEach(async () => {
-    await db.execute(sql`truncate users, applications, interviews, emails, status_events cascade`)
+    await database.reset()
     userId = (await run(Effect.flatMap(Store, (s) => s.upsertUser({ email: 'me@x.com', name: null })))).id
   })
-  afterAll(() => client.end())
+  afterAll(() => database.close())
 
   const apps = () => run(Effect.flatMap(Store, (s) => s.listApplications(userId)))
 
