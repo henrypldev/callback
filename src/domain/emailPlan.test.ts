@@ -37,10 +37,10 @@ describe('planEmail', () => {
     const apps = [{ id: 'a1', company: 'Acme Inc', companyDomain: null }]
     expect(planEmail(input({ threadApplicationId: 't1', applications: apps })).kind === 'record').toBe(true)
     expect(planEmail(input({ threadApplicationId: 't1', applications: apps }))).toMatchObject({
-      target: { kind: 'existing', applicationId: 't1' },
+      target: { kind: 'existing', applicationId: 't1', role: null },
     })
     expect(planEmail(input({ applications: apps }))).toMatchObject({
-      target: { kind: 'existing', applicationId: 'a1' },
+      target: { kind: 'existing', applicationId: 'a1', role: null },
     })
     const byDomain = [{ id: 'a2', company: 'Something else', companyDomain: 'acme.com' }]
     expect(planEmail(input({ applications: byDomain }))).toMatchObject({ target: { applicationId: 'a2' } })
@@ -57,7 +57,7 @@ describe('planEmail', () => {
 
   it('still files a follow-up in a known thread, without changing status', () => {
     expect(planEmail(input({ intent: 'other', threadApplicationId: 'a1' }))).toMatchObject({
-      target: { kind: 'existing', applicationId: 'a1' },
+      target: { kind: 'existing', applicationId: 'a1', role: null },
       statusIntent: null,
     })
   })

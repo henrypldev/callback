@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import type { Layer } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { UNKNOWN_ROLE } from '~/domain/emailPlan'
 import type { EmailPlan } from '~/domain/emailPlan'
 
 import { Store } from './Store'
@@ -170,7 +171,7 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
 
     it('applies status rules to an existing application inside the transaction', async () => {
       const app = await run((s) => s.createApplication(me, { ...base, status: 'interviewing' }))
-      const existing = { kind: 'existing' as const, applicationId: app.id }
+      const existing = { kind: 'existing' as const, applicationId: app.id, role: null }
       const result = await run((s) =>
         s.applyEmail(me, email('m1'), plan({ target: existing, statusIntent: 'rejection' })),
       )
@@ -193,7 +194,10 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
         s.applyEmail(
           me,
           email('m1', { intent: 'application_confirmation', receivedAt: new Date('2026-11-01T09:00:00Z') }),
-          plan({ target: { kind: 'existing', applicationId: app.id }, statusIntent: 'application_confirmation' }),
+          plan({
+            target: { kind: 'existing', applicationId: app.id, role: null },
+            statusIntent: 'application_confirmation',
+          }),
         ),
       )
       const detail = await run((s) => s.getApplication(me, app.id))
@@ -208,7 +212,7 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
             me,
             email(id, { threadId, intent: 'interview_invite' }),
             plan({
-              target: { kind: 'existing', applicationId: app.id },
+              target: { kind: 'existing', applicationId: app.id, role: null },
               statusIntent: 'interview_invite',
               interviewKind: 'recruiter_screen',
             }),
@@ -292,13 +296,77 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       await connect('imap.example.com/me/INBOX')
       expect(await run((s) => s.getMailbox(me))).toMatchObject({ status: 'active', lastError: null, scanned: 10 })
 
-      // A new start date rescans; a different account starts over.
+      // A new start date rescans; another folder or account starts over from the same date.
       await run((s) => s.startMailboxSync(me, new Date('2026-08-01T00:00:00Z')))
       expect(await run((s) => s.getMailbox(me))).toMatchObject({ lastUid: null, uidValidity: null, scanned: 0 })
-      await connect('imap.example.com/other/INBOX')
+      await run((s) => s.recordSyncProgress(claimed?.id ?? '', { ...progress, lastUid: 9, cursor: null }))
+      await connect('imap.example.com/me/All')
       expect(await run((s) => s.getMailbox(me))).toMatchObject({
-        address: 'imap.example.com/other/INBOX',
-        startDate: null,
+        address: 'imap.example.com/me/All',
+        startDate: new Date('2026-08-01T00:00:00Z'),
+        lastUid: null,
+        scanned: 0,
+      })
+    })
+
+    it('fills in a role the first email didn’t name, and never overwrites one', async () => {
+      const unknown = await run((s) => s.createApplication(me, { ...base, role: UNKNOWN_ROLE }))
+      const known = await run((s) => s.createApplication(me, { ...base, company: 'Other' }))
+      for (const app of [unknown, known]) {
+        await run((s) =>
+          s.applyEmail(
+            me,
+            email(`m-${app.id}`),
+            plan({ target: { kind: 'existing', applicationId: app.id, role: 'Staff Engineer' } }),
+          ),
+        )
+      }
+      expect((await run((s) => s.getApplication(me, unknown.id))).role).toBe('Staff Engineer')
+      expect((await run((s) => s.getApplication(me, known.id))).role).toBe('Mobile Engineer')
+    })
+
+    it('rescans: forgets emails and the applications they created, keeps the ones added by hand', async () => {
+      const now = new Date('2026-12-01T00:00:00Z')
+      expect(await run((s) => s.rescanMailbox(me, now))).toBe('no_mailbox')
+      await run((s) => s.connectMailbox({ userId: me, provider: 'imap', address: 'imap.example.com/me/All' }))
+      await run((s) => s.startMailboxSync(me, new Date('2026-09-01T00:00:00Z')))
+      const manual = await run((s) => s.createApplication(me, base))
+      const target = {
+        kind: 'create' as const,
+        company: 'Beta',
+        role: UNKNOWN_ROLE,
+        companyDomain: null,
+        status: 'applied' as const,
+      }
+      await run((s) => s.applyEmail(me, email('m1'), plan({ target })))
+      await run((s) =>
+        s.applyEmail(me, email('m2'), plan({ target: { kind: 'existing', applicationId: manual.id, role: null } })),
+      )
+      const claimed = await run((s) => s.claimMailbox(me, now, new Date(now.getTime() + 60_000)))
+      await run((s) =>
+        s.recordSyncProgress(claimed?.id ?? '', {
+          uidValidity: '7',
+          lastUid: 50,
+          cursor: now,
+          remaining: 0,
+          scannedDelta: 50,
+          matchedDelta: 2,
+        }),
+      )
+      // Not while a sync run holds the lease.
+      expect(await run((s) => s.rescanMailbox(me, now))).toBe('busy')
+      await run((s) => s.releaseMailbox(claimed?.id ?? '', { syncedAt: now, error: null }))
+
+      expect(await run((s) => s.rescanMailbox(me, now))).toBe('started')
+      const apps = await run((s) => s.listApplications(me))
+      expect(apps.map((a) => a.id)).toEqual([manual.id])
+      expect(await run((s) => s.knownMessageIds(me, 'inbound', ['m1', 'm2']))).toEqual(new Set())
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({
+        startDate: new Date('2026-09-01T00:00:00Z'),
+        lastUid: null,
+        uidValidity: null,
+        scanned: 0,
+        matched: 0,
       })
     })
 
