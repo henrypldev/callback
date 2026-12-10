@@ -1,4 +1,3 @@
-import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import type {
   AgentToken,
   Application,
@@ -9,8 +8,9 @@ import type {
   Interview,
   Mailbox,
   User,
-} from '@job-tracker/domain/models'
-import type { ApplicationStatus, ChangeSource } from '@job-tracker/domain/types'
+} from '@job-tracker/contracts/models'
+import type { ApplicationStatus, ChangeSource } from '@job-tracker/contracts/types'
+import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 

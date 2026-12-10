@@ -1,6 +1,6 @@
+import type { Mailbox } from '@job-tracker/contracts/models'
 import { IMPORT_BATCH } from '@job-tracker/domain/inbound'
 import { MAX_TEXT } from '@job-tracker/domain/mime'
-import type { Mailbox } from '@job-tracker/domain/models'
 import { secretsMatch } from '@job-tracker/server/auth/crypto'
 import { ensureOwner, passwordRequired } from '@job-tracker/server/auth/owner'
 import { wakeBackgroundSync } from '@job-tracker/server/background'

@@ -1,4 +1,4 @@
-import { APPLICATION_STATUSES, STATUS_LABELS } from '@job-tracker/domain/types'
+import { APPLICATION_STATUSES, STATUS_LABELS } from '@job-tracker/contracts/types'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { FormEvent } from 'react'

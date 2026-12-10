@@ -1,4 +1,4 @@
-import type { ApplicationStatus } from '@job-tracker/domain/types'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { Effect } from 'effect'
 
 import { Store } from './store'

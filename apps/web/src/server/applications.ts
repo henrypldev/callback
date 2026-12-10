@@ -1,5 +1,5 @@
+import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/contracts/types'
 import { likelyDuplicates } from '@job-tracker/domain/duplicates'
-import { APPLICATION_STATUSES, INTERVIEW_KINDS, INTERVIEW_OUTCOMES } from '@job-tracker/domain/types'
 import { addInterviewRound, editApplication } from '@job-tracker/server/operations'
 import { runServer } from '@job-tracker/server/runtime'
 import { Store } from '@job-tracker/server/store/index'

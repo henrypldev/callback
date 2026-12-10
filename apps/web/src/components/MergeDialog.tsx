@@ -1,5 +1,5 @@
-import { STATUS_LABELS } from '@job-tracker/domain/types'
-import type { ApplicationStatus } from '@job-tracker/domain/types'
+import { STATUS_LABELS } from '@job-tracker/contracts/types'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { Button } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { useState } from 'react'

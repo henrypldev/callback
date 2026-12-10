@@ -1,4 +1,4 @@
-import type { EmailProvider } from '@job-tracker/domain/types'
+import type { EmailProvider } from '@job-tracker/contracts/types'
 import { Context } from 'effect'
 import type { Effect, Scope } from 'effect'
 

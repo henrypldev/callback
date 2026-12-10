@@ -1,5 +1,5 @@
-import { STATUS_LABELS } from '@job-tracker/domain/types'
-import type { ApplicationStatus } from '@job-tracker/domain/types'
+import { STATUS_LABELS } from '@job-tracker/contracts/types'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import type { ReactNode, SVGProps } from 'react'
 

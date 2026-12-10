@@ -1,5 +1,5 @@
-import { EMAIL_INTENTS, STATUS_LABELS, isOneOf } from '@job-tracker/domain/types'
-import type { EmailIntent } from '@job-tracker/domain/types'
+import { EMAIL_INTENTS, STATUS_LABELS, isOneOf } from '@job-tracker/contracts/types'
+import type { EmailIntent } from '@job-tracker/contracts/types'
 import { Effect, Layer, Schema } from 'effect'
 
 import { ClassifierError } from '../errors'

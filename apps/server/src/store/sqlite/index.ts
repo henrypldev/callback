@@ -1,11 +1,11 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import type { AgentToken, Mailbox, User } from '@job-tracker/contracts/models'
+import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { aliasForMerge, mergedFields, mergedStatus } from '@job-tracker/domain/duplicates'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
-import type { AgentToken, Mailbox, User } from '@job-tracker/domain/models'
 import { nextStatusForEmail } from '@job-tracker/domain/status'
-import type { ApplicationStatus } from '@job-tracker/domain/types'
 import { createClient } from '@libsql/client'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, or, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'

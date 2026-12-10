@@ -1,4 +1,4 @@
-import type { ApplicationStatus, EmailIntent } from '@job-tracker/domain/types'
+import type { ApplicationStatus, EmailIntent } from '@job-tracker/contracts/types'
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 

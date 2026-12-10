@@ -1,4 +1,4 @@
-import type { ApplicationStatus, EmailIntent } from './types'
+import type { ApplicationStatus, EmailIntent } from '@job-tracker/contracts/types'
 
 /**
  * Pure state machine: given an application's current status and what an

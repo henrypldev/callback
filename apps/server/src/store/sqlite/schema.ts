@@ -7,7 +7,7 @@ import {
   INTERVIEW_OUTCOMES,
   MAILBOX_STATUSES,
   MAIL_PROVIDERS,
-} from '@job-tracker/domain/types'
+} from '@job-tracker/contracts/types'
 import { relations } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 

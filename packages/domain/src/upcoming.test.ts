@@ -1,6 +1,6 @@
+import type { ApplicationSummary } from '@job-tracker/contracts/models'
 import { describe, expect, it } from 'vitest'
 
-import type { ApplicationSummary } from './models'
 import { upcomingRounds } from './upcoming'
 
 const now = new Date('2026-12-10T12:00:00Z')
