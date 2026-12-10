@@ -88,6 +88,7 @@ export default function Home() {
                 leading={<CalendarTile when={i.scheduledAt} />}
                 title={`${company} · ${INTERVIEW_KIND_LABELS[i.kind]}`}
                 meta={`${formatTime(i.scheduledAt)} · round ${i.round}`}
+                onPress={() => router.push({ pathname: '/applications/[id]', params: { id: applicationId } })}
               />
             ))}
           </Group>
