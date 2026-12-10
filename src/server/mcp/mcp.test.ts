@@ -5,12 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { sha256 } from '../auth/crypto'
 import { appRuntime } from '../runtime'
 import { Store } from '../store'
+import { testDatabase } from '../store/sqlite/testing'
 
-// The MCP endpoint end to end on real Postgres: bearer auth in front, then a
-// real MCP client calling the tools through handleMcp. Needs
-// TEST_DATABASE_URL (migrated), like the store contract tests.
+// The MCP endpoint end to end on a real database: bearer auth in front,
+// then a real MCP client calling the tools through handleMcp.
 
-const url = process.env.TEST_DATABASE_URL
 const ENDPOINT = 'http://tracker.test/mcp'
 const TOKEN = 'cbk_test-token-0123456789'
 
@@ -34,12 +33,15 @@ const data = async (client: Client, name: string, args: ToolArgs) => {
   return JSON.parse(body)
 }
 
-describe.skipIf(!url)('MCP endpoint', () => {
+describe('MCP endpoint', () => {
   let handleMcp: (request: Request) => Promise<Response>
   let userId: string
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url
+    // The app's own runtime, pointed at a fresh database.
+    const database = await testDatabase()
+    database.close()
+    process.env.DATABASE_PATH = database.path
     ;({ handleMcp } = await import('./handler'))
   })
   beforeEach(async () => {

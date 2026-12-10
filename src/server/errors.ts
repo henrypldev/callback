@@ -30,12 +30,6 @@ export class DatabaseError extends Schema.TaggedError<DatabaseError>()('Database
   }
 }
 
-export class DatabaseNotConfigured extends Schema.TaggedError<DatabaseNotConfigured>()('DatabaseNotConfigured', {}) {
-  override get message() {
-    return 'No database configured. Set DATABASE_URL.'
-  }
-}
-
 export class ClassifierError extends Schema.TaggedError<ClassifierError>()('ClassifierError', {
   classifier: Schema.String,
   cause: Schema.Defect(),
