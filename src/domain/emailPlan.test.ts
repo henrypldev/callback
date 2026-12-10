@@ -16,6 +16,7 @@ const input = (
   details: { company: 'Acme', role: null, companyDomain: 'acme.com' },
   threadApplicationId: null,
   applications: [],
+  aliases: [],
   threshold: 0.85,
   ...overrides,
 })
@@ -65,5 +66,39 @@ describe('planEmail', () => {
   it('adds an interview round for a confident invite', () => {
     const plan = planEmail(input({ intent: 'interview_invite', email: { subject: 'Technical interview', text: '' } }))
     expect(plan).toMatchObject({ interviewKind: 'technical', target: { status: 'interviewing' } })
+  })
+
+  it('uses a company link remembered from a merge', () => {
+    const apps = [{ id: 'a1', company: 'Acme', companyDomain: null }]
+    const aliases = [{ kind: 'name' as const, key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
+    const details = { company: 'Acme Robotics', role: null, companyDomain: 'acmerobotics.com' }
+    expect(planEmail(input({ details, applications: apps, aliases }))).toMatchObject({
+      target: { kind: 'existing', applicationId: 'a1' },
+    })
+    const byDomain = [{ kind: 'domain' as const, key: 'acmerobotics.com', label: 'acmerobotics.com', company: 'Acme' }]
+    const noName = { company: 'Jane Doe', role: null, companyDomain: 'acmerobotics.com' }
+    expect(planEmail(input({ details: noName, applications: apps, aliases: byDomain }))).toMatchObject({
+      target: { kind: 'existing', applicationId: 'a1' },
+    })
+  })
+
+  it('creates a new application under the linked company name', () => {
+    const aliases = [{ kind: 'name' as const, key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
+    const details = { company: 'Acme Robotics', role: null, companyDomain: null }
+    expect(planEmail(input({ details, aliases }))).toMatchObject({ target: { kind: 'create', company: 'Acme' } })
+  })
+
+  it('trusts a less sure classifier pick over creating a duplicate', () => {
+    const apps = [{ id: 'a1', company: 'Acme', companyDomain: null }]
+    const details = { company: 'Talent Team', role: null, companyDomain: null }
+    const classification = { intent: 'rejection' as const, confidence: 0.95, applicationId: 'a1', applicationConfidence: 0.6 }
+    expect(planEmail(input({ details, applications: apps, classification }))).toMatchObject({
+      target: { kind: 'existing', applicationId: 'a1' },
+      statusIntent: 'rejection',
+    })
+    const unsure = { ...classification, applicationConfidence: 0.3 }
+    expect(planEmail(input({ details, applications: apps, classification: unsure }))).toMatchObject({
+      target: { kind: 'create' },
+    })
   })
 })
