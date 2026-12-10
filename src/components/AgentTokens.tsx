@@ -79,7 +79,12 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
             onChange={(e) => setName(e.currentTarget.value)}
             required
           />
-          <Button type="submit" className="cb-btn cb-btn--primary" disabled={busy || !name.trim()}>
+          <Button
+            type="submit"
+            className="cb-btn cb-btn--primary"
+            disabled={busy || !name.trim()}
+            data-agent-confirm="Create an agent token that can edit your tracker"
+          >
             {busy ? 'Creating…' : 'Create token'}
           </Button>
         </form>

@@ -120,7 +120,9 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       await expect(
         run((s) => s.changeStatus(other, { applicationId: app.id, to: 'rejected', source: 'manual' })),
       ).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
-      await run((s) => s.updateInterview(other, round.id, { outcome: 'cancelled' }))
+      await expect(run((s) => s.updateInterview(other, round.id, { outcome: 'cancelled' }))).rejects.toMatchObject({
+        _tag: 'InterviewNotFound',
+      })
       await run((s) => s.deleteInterview(other, round.id))
       await run((s) => s.deleteApplication(other, app.id))
 

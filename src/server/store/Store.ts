@@ -14,7 +14,7 @@ import type {
 } from '~/domain/models'
 import type { ApplicationStatus, ChangeSource } from '~/domain/types'
 
-import type { ApplicationNotFound, DatabaseError } from '../errors'
+import type { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../errors'
 
 // The storage seam, as an Effect service.
 //
@@ -150,7 +150,8 @@ export interface StoreShape {
 
   /** Appends a round (round = max existing + 1). */
   addInterview(userId: string, input: NewInterview): Op<Interview, ApplicationNotFound>
-  updateInterview(userId: string, id: string, patch: InterviewPatch): Op<void>
+  /** Fails with InterviewNotFound if no round of the user's has this id. */
+  updateInterview(userId: string, id: string, patch: InterviewPatch): Op<void, InterviewNotFound>
   deleteInterview(userId: string, id: string): Op<void>
 
   // Emails

@@ -8,7 +8,7 @@ import type { AgentToken, Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
 
-import { ApplicationNotFound, DatabaseError } from '../../errors'
+import { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
 import {
@@ -388,8 +388,9 @@ export function makePostgresStore(db: Db): StoreShape {
         db
           .update(interviews)
           .set(patch)
-          .where(ownInterview(db, userId, id)),
-      ).pipe(Effect.asVoid),
+          .where(ownInterview(db, userId, id))
+          .returning({ id: interviews.id }),
+      ).pipe(Effect.flatMap((rows) => (rows.length ? Effect.void : Effect.fail(new InterviewNotFound({ id }))))),
 
     deleteInterview: (userId, id) =>
       query(() => db.delete(interviews).where(ownInterview(db, userId, id))).pipe(Effect.asVoid),

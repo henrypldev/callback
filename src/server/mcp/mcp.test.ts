@@ -146,6 +146,7 @@ describe.skipIf(!url)('MCP endpoint', () => {
     expect(round.round).toBe(1)
     await data(client, 'update_interview', { id: round.id, outcome: 'completed' })
     await data(client, 'update_application', { id, notes: 'Liked the team', location: 'Remote' })
+    expect((await call(client, 'update_application', { id })).isError).toBe(true)
     expect(await data(client, 'set_status', { id, status: 'rejected' })).toMatchObject({
       changed: true,
       from: 'interviewing',
@@ -157,7 +158,7 @@ describe.skipIf(!url)('MCP endpoint', () => {
       status: 'rejected',
       notes: 'Liked the team',
       location: 'Remote',
-      appliedAt: '2026-12-01T00:00:00.000Z',
+      appliedAt: '2026-12-01T12:00:00.000Z',
       interviews: [
         { round: 1, kind: 'recruiter_screen', outcome: 'completed', scheduledAt: '2026-12-12T15:00:00.000Z' },
       ],
@@ -177,8 +178,18 @@ describe.skipIf(!url)('MCP endpoint', () => {
     const bad = await call(client, 'set_status', { id: 'not-a-uuid', status: 'hired' })
     expect(bad.isError).toBe(true)
     expect(bad.body).toMatch(/UUID/)
-    const missing = await call(client, 'get_application', { id: '00000000-0000-4000-8000-000000000000' })
-    expect(missing).toEqual({ isError: true, body: 'Application not found' })
+    const unknown = '00000000-0000-4000-8000-000000000000'
+    expect(await call(client, 'get_application', { id: unknown })).toEqual({
+      isError: true,
+      body: 'Application not found',
+    })
+    expect(await call(client, 'update_interview', { id: unknown, outcome: 'completed' })).toEqual({
+      isError: true,
+      body: 'Interview round not found',
+    })
+    expect((await call(client, 'update_interview', { id: unknown })).body).toMatch(/Nothing to change/)
+    expect((await call(client, 'create_application', { company: 'A', role: 'B', appliedAt: '12' })).isError).toBe(true)
+    expect((await call(client, 'create_application', { company: 'A', role: 'B', salary: 1 })).isError).toBe(true)
     await client.close()
   })
 })

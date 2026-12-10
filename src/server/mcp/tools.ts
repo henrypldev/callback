@@ -27,7 +27,11 @@ import { Store } from '../store'
 
 /** An Effect Schema as the MCP SDK wants it: something that validates and describes itself as JSON Schema. */
 const input = <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
-  Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema))
+  Schema.toStandardJSONSchemaV1(
+    // Unknown keys are an error, not silently dropped: a model that sends
+    // `status` to the wrong tool should hear about it, not get a false "ok".
+    Schema.toStandardSchemaV1(schema, { parseOptions: { onExcessProperty: 'error' } }),
+  )
 
 const describe = (description: string) => ({ description })
 
@@ -35,11 +39,26 @@ const Id = (what: string) => Schema.String.check(Schema.isUUID()).annotate(descr
 const Status = Schema.Literals(APPLICATION_STATUSES)
 const InterviewKind = Schema.Literals(INTERVIEW_KINDS)
 const InterviewOutcome = Schema.Literals(INTERVIEW_OUTCOMES)
-/** A date on the wire is an ISO 8601 string ("2026-12-10" or "2026-12-10T15:00:00Z"); handlers get a Date. */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/
+/**
+ * A date on the wire is an ISO 8601 string ("2026-12-10" or
+ * "2026-12-10T15:00:00Z"); handlers get a Date. A bare day is stored at noon
+ * UTC, like the UI's date picker, so it shows as that day in any time zone
+ * from UTC-12 to UTC+11 (midnight UTC would show as the day before in the US).
+ */
 const IsoDate = (description: string) =>
-  Schema.String.annotate(describe(`${description} ISO 8601, e.g. 2026-12-10 or 2026-12-10T15:00:00Z.`)).pipe(
-    Schema.decodeTo(Schema.Date, SchemaTransformation.dateFromString),
-  )
+  Schema.String.check(Schema.isPattern(ISO_DATE))
+    .annotate(describe(`${description} ISO 8601, e.g. 2026-12-10 or 2026-12-10T15:00:00Z.`))
+    .pipe(
+      Schema.decodeTo(
+        Schema.Date,
+        SchemaTransformation.transform({
+          decode: (s: string) => new Date(DATE_ONLY.test(s) ? `${s}T12:00:00Z` : s),
+          encode: (d: Date) => d.toISOString(),
+        }),
+      ),
+    )
 const Text = (description: string) => Schema.NullOr(Schema.String).annotate(describe(`${description} null clears it.`))
 
 const ApplicationFields = {
@@ -57,6 +76,12 @@ const InterviewFields = {
   outcome: Schema.optionalKey(InterviewOutcome.annotate(describe('Where the round stands'))),
   scheduledAt: Schema.optionalKey(Schema.NullOr(IsoDate('When it is or was. null if unknown.'))),
   notes: Schema.optionalKey(Text('Notes about the round.')),
+}
+
+/** A patch tool called with nothing to change gets told so, instead of a no-op "ok" (or a database error). */
+const nothingToChange: CallToolResult = {
+  content: [{ type: 'text', text: 'Nothing to change: pass at least one field besides id.' }],
+  isError: true,
 }
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
@@ -219,12 +244,30 @@ export function trackerServer(userId: string) {
     'update_application',
     {
       title: 'Edit application',
-      description:
-        'Changes an application’s details. Only the fields you pass change. To change status use set_status.',
-      inputSchema: input(Schema.Struct({ id: Id('application'), ...ApplicationFields })),
+      description: 'Changes an application’s details, and optionally its status. Only the fields you pass change.',
+      inputSchema: input(
+        Schema.Struct({
+          id: Id('application'),
+          ...ApplicationFields,
+          status: Schema.optionalKey(Status.annotate(describe('New status, logged in its history'))),
+        }),
+      ),
       annotations: { ...WRITE, idempotentHint: true },
     },
-    ({ id, ...patch }) => call(editApplication(userId, id, patch).pipe(Effect.as({ id }))),
+    ({ id, status, ...patch }) =>
+      Object.keys(patch).length === 0 && !status
+        ? Promise.resolve(nothingToChange)
+        : call(
+            Effect.gen(function* () {
+              const store = yield* Store
+              if (Object.keys(patch).length > 0) {
+                yield* editApplication(userId, id, patch, status)
+              } else if (status) {
+                yield* store.changeStatus(userId, { applicationId: id, to: status, source: 'manual' })
+              }
+              return { id }
+            }),
+          ),
   )
 
   server.registerTool(
@@ -284,7 +327,9 @@ export function trackerServer(userId: string) {
       annotations: { ...WRITE, idempotentHint: true },
     },
     ({ id, ...patch }) =>
-      call(Effect.flatMap(Store, (store) => store.updateInterview(userId, id, patch)).pipe(Effect.as({ id }))),
+      Object.keys(patch).length === 0
+        ? Promise.resolve(nothingToChange)
+        : call(Effect.flatMap(Store, (store) => store.updateInterview(userId, id, patch)).pipe(Effect.as({ id }))),
   )
 
   return server

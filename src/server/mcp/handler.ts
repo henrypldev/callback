@@ -42,9 +42,11 @@ const unauthorized = (message: string) =>
   )
 
 /**
- * A browser page on another site can't send our bearer token, but refuse
- * cross-origin browser requests anyway (the MCP spec asks servers to check
- * Origin, against DNS rebinding). Agents aren't browsers and send no Origin.
+ * Refuses browser requests from another site's page. Agents aren't browsers
+ * and send no Origin. This is defence in depth, not the guard: the bearer
+ * token is. (It doesn't stop DNS rebinding, where the attacker's page and
+ * Host header share one hostname; the token, which that page can't have,
+ * does.)
  */
 function crossOrigin(request: Request) {
   const origin = request.headers.get('origin')
