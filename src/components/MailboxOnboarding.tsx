@@ -60,15 +60,14 @@ export function ConfigureMailbox({ mailbox }: { mailbox: MailboxView | null }) {
       {mailbox?.status === 'login_failed' ? (
         <p role="alert" className="cb-alert">
           {mailbox.host} refused the login for {mailbox.user}. Check IMAP_USER and IMAP_PASSWORD in your .env, then run{' '}
-          <code>docker compose up -d</code> again.
+          <code>bun run serve</code> again.
         </p>
       ) : (
         <div className="cb-group cb-group__body space-y-3">
           <p className="cb-row__title">Connect your mailbox in .env</p>
           <p className="text-meta text-secondary">
             The server reads your mail over IMAP, read-only. For Gmail: turn on 2-Step Verification, create an app
-            password at myaccount.google.com/apppasswords, then set these in .env and run{' '}
-            <code>docker compose up -d</code>:
+            password at myaccount.google.com/apppasswords, then set these in .env and run <code>bun run serve</code>:
           </p>
           <pre className="cb-code">{'IMAP_USER=you@gmail.com\nIMAP_PASSWORD=abcd efgh ijkl mnop'}</pre>
           <p className="cb-help">Outlook, iCloud and Fastmail work too: also set IMAP_HOST. See the README.</p>
