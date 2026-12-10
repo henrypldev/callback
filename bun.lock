@@ -4,42 +4,63 @@
   "workspaces": {
     "": {
       "name": "job-tracker",
+      "devDependencies": {
+        "@cloudflare/oxlint-config": "^0.2.0",
+        "@types/bun": "^1.4.5",
+        "@types/node": "^26.6.11",
+        "oxfmt": "^0.82.0",
+        "oxlint": "^1.97.0",
+        "tsrs": "^7.1.0-rc.2",
+        "vitest": "^5.1.2",
+      },
+    },
+    "apps/server": {
+      "name": "@job-tracker/server",
       "dependencies": {
-        "@fontsource-variable/inter": "^5.3.1",
+        "@job-tracker/domain": "workspace:*",
         "@libsql/client": "^0.18.0",
         "@modelcontextprotocol/server": "^2.5.0",
+        "drizzle-orm": "^0.45.4",
+        "effect": "^4.2.1",
+        "imapflow": "^2.12.2",
+      },
+      "devDependencies": {
+        "@modelcontextprotocol/client": "^2.5.0",
+        "@types/pg": "^8.23.1",
+        "drizzle-kit": "^0.31.11",
+        "pg": "^8.23.1",
+      },
+    },
+    "apps/web": {
+      "name": "@job-tracker/web",
+      "dependencies": {
+        "@fontsource-variable/inter": "^5.3.1",
+        "@job-tracker/domain": "workspace:*",
+        "@job-tracker/server": "workspace:*",
         "@tanstack/react-router": "^1.171.0",
         "@tanstack/react-start": "^1.170.1",
         "@ui-sdk/core": "^0.1.0-beta.24",
         "@ui-sdk/react": "^0.1.0-beta.24",
-        "drizzle-orm": "^0.45.4",
         "effect": "^4.2.1",
-        "imapflow": "^2.12.2",
-        "postal-mime": "^4.2.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
       },
       "devDependencies": {
-        "@cloudflare/oxlint-config": "^0.2.0",
-        "@modelcontextprotocol/client": "^2.5.0",
         "@tailwindcss/vite": "^4.3.5",
         "@testing-library/dom": "^10.4.2",
         "@testing-library/react": "^16.3.3",
-        "@types/bun": "^1.4.5",
-        "@types/node": "^26.6.11",
-        "@types/pg": "^8.23.1",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.1",
-        "drizzle-kit": "^0.31.11",
         "jsdom": "^31.0.1",
-        "oxfmt": "^0.82.0",
-        "oxlint": "^1.97.0",
-        "pg": "^8.23.1",
         "tailwindcss": "^4.3.5",
-        "tsrs": "^7.1.0-rc.2",
         "vite": "^8.4.2",
-        "vitest": "^5.1.2",
+      },
+    },
+    "packages/domain": {
+      "name": "@job-tracker/domain",
+      "dependencies": {
+        "postal-mime": "^4.2.1",
       },
     },
   },
@@ -141,6 +162,12 @@
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.1", "", {}, "sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ=="],
+
+    "@job-tracker/domain": ["@job-tracker/domain@workspace:packages/domain"],
+
+    "@job-tracker/server": ["@job-tracker/server@workspace:apps/server"],
+
+    "@job-tracker/web": ["@job-tracker/web@workspace:apps/web"],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
@@ -482,7 +509,7 @@
 
     "dequal": ["dequal@2.0.3", "", {}, "sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA=="],
 
-    "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
+    "detect-libc": ["detect-libc@2.0.2", "", {}, "sha512-UX6sGumvvqSaXgdKGUsgZWqcUyIXZ/vZTrlRT/iobiKhGL0zL4d3osHj3uqllWJK+i+sixDS/3COVEOFbupFyw=="],
 
     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
 
@@ -824,7 +851,7 @@
 
     "@tanstack/start-plugin-core/@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
-    "libsql/detect-libc": ["detect-libc@2.0.2", "", {}, "sha512-UX6sGumvvqSaXgdKGUsgZWqcUyIXZ/vZTrlRT/iobiKhGL0zL4d3osHj3uqllWJK+i+sixDS/3COVEOFbupFyw=="],
+    "lightningcss/detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
     "source-map-support/source-map": ["source-map@0.6.1", "", {}, "sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g=="],
 

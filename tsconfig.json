@@ -1,18 +1,7 @@
 {
-  "include": ["src", "server", "*.ts"],
+  "extends": "./tsconfig.base.json",
+  "include": ["*.ts"],
   "compilerOptions": {
-    "target": "ES2023",
-    "lib": ["DOM", "DOM.Iterable", "ES2023"],
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "jsx": "react-jsx",
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true,
-    "isolatedModules": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
-    "types": ["vite/client", "bun"],
-    "paths": { "~/*": ["./src/*"] }
+    "types": ["bun"]
   }
 }

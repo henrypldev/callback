@@ -1,0 +1,4 @@
+[install]
+# One node_modules at the root, so root scripts (vite, vitest, drizzle-kit)
+# and every workspace resolve the same packages.
+linker = "hoisted"

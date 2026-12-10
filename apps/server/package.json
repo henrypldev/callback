@@ -1,0 +1,29 @@
+{
+  "name": "@job-tracker/server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/migrate.ts",
+    "db:studio": "drizzle-kit studio",
+    "import:postgres": "scripts/import-postgres.sh"
+  },
+  "dependencies": {
+    "@job-tracker/domain": "workspace:*",
+    "@libsql/client": "^0.18.0",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "drizzle-orm": "^0.45.4",
+    "effect": "^4.2.1",
+    "imapflow": "^2.12.2"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "pg": "^8.23.1"
+  }
+}
