@@ -11,20 +11,6 @@ export const grants = ['net.fetch https:', 'net.fetch http:', 'secret.keep serve
 const ok = { ok: true, error: '' };
 const refused = (error: string) => ({ ok: false, error });
 
-const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const dayTime = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const formatDay = (iso: string) => day.format(new Date(iso));
-
-const KIND: Record<string, string> = {
-  recruiter_screen: 'Recruiter screen',
-  hiring_manager: 'Hiring manager',
-  technical: 'Technical',
-  take_home: 'Take-home',
-  onsite: 'Onsite',
-  final: 'Final',
-  other: 'Other',
-};
-
 const base = (server: string) => `${server.replace(/\/+$/, '')}/api/v1`;
 
 function request(store: Store, server: string, path: string, init: RequestInit = {}) {
@@ -39,6 +25,33 @@ async function json(store: Store, server: string, path: string): Promise<unknown
   const res = await request(store, server, path);
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
   return res.json();
+}
+
+// A write: the reply says why the server refused, in words for the person.
+async function write(store: Store, server: string, path: string, method: string, body?: unknown): Promise<{ ok: boolean; error: string; res?: Response }> {
+  try {
+    const res = await request(store, server, path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (res.ok) return { ...ok, res };
+    return refused(
+      res.status === 400 ? 'The server didn’t accept that. Check the fields.'
+      : res.status === 401 ? 'The server no longer knows this device’s token.'
+      : res.status === 403 ? 'This needs a device token with full access.'
+      : res.status === 404 ? 'That is gone from the tracker.'
+      : `The server answered ${res.status}.`);
+  } catch (e) {
+    if ((e as { code?: string }).code === 'bake') throw e;
+    return refused('Can’t reach the server.');
+  }
+}
+
+const orNull = (v: string) => (v.trim() === '' ? null : v.trim());
+// "2026-12-01" as the noon-UTC instant the web app stores, so the day never shifts.
+const noon = (day: string) => `${day}T12:00:00.000Z`;
+// A local "2026-12-15T15:00" and the zone's offset (minutes east of UTC) as an ISO instant, or null.
+function instant(local: string, offset: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
+  if (!m) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - offset * 60000).toISOString();
 }
 
 type Obj = Record<string, unknown>;
@@ -111,34 +124,122 @@ const sources: Sources = {
   loadApplication: async ([server, id], store): Promise<Result<'loadApplication'>> => {
     const a = await json(store, server, `/applications/${encodeURIComponent(id)}`);
     if (!isObj(a)) throw new Error('The server returned an invalid application.');
-    const interviews = Array.isArray(a.interviews) ? a.interviews.filter(isObj) : [];
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
     return {
       id: str(a.id),
       company: str(a.company),
       role: str(a.role),
       status: str(a.status),
-      applied: formatDay(str(a.appliedAt)),
+      source: str(a.source),
+      location: str(a.location),
+      jobUrl: str(a.jobUrl),
+      companyDomain: str(a.companyDomain),
       notes: str(a.notes),
-      rounds: interviews.map((r) => ({
+      appliedDay: str(a.appliedAt).slice(0, 10),
+      interviews: list(a.interviews).map((r) => ({
         id: str(r.id),
-        title: `Round ${String(r.round)} · ${KIND[str(r.kind)] ?? str(r.kind)}`,
-        when: str(r.scheduledAt) ? dayTime.format(new Date(str(r.scheduledAt))) : '',
+        round: Number(r.round) || 0,
+        kind: str(r.kind),
         outcome: str(r.outcome),
+        ms: ms(r.scheduledAt),
+        notes: str(r.notes),
+      })),
+      emails: list(a.emails).map((e) => ({
+        id: str(e.id),
+        subject: str(e.subject),
+        sender: str(e.fromName) || str(e.fromAddress),
+        intent: str(e.intent),
+        ms: ms(e.receivedAt),
+      })),
+      events: list(a.statusEvents).map((e) => ({
+        id: str(e.id),
+        after: str(e.toStatus),
+        before: str(e.fromStatus),
+        source: str(e.source),
+        ms: ms(e.createdAt),
       })),
     };
   },
 
+  loadMergeTargets: async ([server, id], store): Promise<Result<'loadMergeTargets'>> => {
+    const body = await json(store, server, `/applications/${encodeURIComponent(id)}/merge-targets`);
+    if (!Array.isArray(body)) throw new Error('The server returned an invalid list.');
+    return body.filter(isObj).map((t) => ({
+      id: str(t.id),
+      company: str(t.company),
+      role: str(t.role),
+      status: str(t.status),
+      likely: t.likely === true,
+    }));
+  },
+
+  // A token that can list tokens has full access: the others get a 403 there.
+  loadAccess: async ([server], store): Promise<Result<'loadAccess'>> => {
+    const res = await request(store, server, '/tokens');
+    if (res.status === 403) return { full: false };
+    if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+    return { full: true };
+  },
+
   saveStatus: async ([server, id, status], store) => {
-    try {
-      const res = await request(store, server, `/applications/${encodeURIComponent(id)}/status`, {
-        method: 'PUT',
-        body: JSON.stringify({ status }),
-      });
-      return res.ok ? ok : refused(`The server answered ${res.status}.`);
-    } catch (e) {
-      if ((e as { code?: string }).code === 'bake') throw e;
-      return refused('Can’t reach the server.');
-    }
+    const { ok: done, error } = await write(store, server, `/applications/${encodeURIComponent(id)}/status`, 'PUT', { status });
+    return { ok: done, error };
+  },
+
+  saveApplication: async ([server, id, company, role, status, location, jobUrl, domain, notes, day], store) => {
+    const body = {
+      company: company.trim(),
+      role: role.trim(),
+      status,
+      location: orNull(location),
+      jobUrl: orNull(jobUrl),
+      companyDomain: orNull(domain)?.toLowerCase() ?? null,
+      notes: orNull(notes),
+      appliedAt: noon(day),
+    };
+    const { ok: done, error } = await write(store, server, `/applications/${encodeURIComponent(id)}`, 'PUT', body);
+    return { ok: done, error };
+  },
+
+  createApplication: async ([server, company, role, status, location, jobUrl, domain, notes, day], store) => {
+    const body = {
+      company: company.trim(),
+      role: role.trim(),
+      status,
+      location: orNull(location),
+      jobUrl: orNull(jobUrl),
+      companyDomain: orNull(domain)?.toLowerCase() ?? null,
+      notes: orNull(notes),
+      appliedAt: noon(day),
+    };
+    const made = await write(store, server, '/applications', 'POST', body);
+    if (!made.ok || !made.res) return { ok: false, error: made.error, id: '' };
+    const created = await made.res.json();
+    return { ok: true, error: '', id: isObj(created) ? str(created.id) : '' };
+  },
+
+  removeApplication: async ([server, id], store) => {
+    const { ok: done, error } = await write(store, server, `/applications/${encodeURIComponent(id)}`, 'DELETE');
+    return { ok: done, error };
+  },
+
+  mergeApplication: async ([server, id, target], store) => {
+    const { ok: done, error } = await write(store, server, `/applications/${encodeURIComponent(id)}/merge`, 'POST', { targetId: target });
+    return { ok: done, error };
+  },
+
+  saveRound: async ([server, appId, id, kind, outcome, when, notes, offset], store) => {
+    const body = { kind, outcome, scheduledAt: instant(when, offset), notes: orNull(notes) };
+    const { ok: done, error } =
+      id === ''
+        ? await write(store, server, `/applications/${encodeURIComponent(appId)}/interviews`, 'POST', body)
+        : await write(store, server, `/interviews/${encodeURIComponent(id)}`, 'PUT', body);
+    return { ok: done, error };
+  },
+
+  removeRound: async ([server, id], store) => {
+    const { ok: done, error } = await write(store, server, `/interviews/${encodeURIComponent(id)}`, 'DELETE');
+    return { ok: done, error };
   },
 };
 

@@ -8,7 +8,12 @@ use Badge, EmptyState from "exact:content"
 
 routes nav
   list "/"
+    add "/add"
     detail "/application/:id"
+      edit "/application/:id/edit"
+      merge "/application/:id/merge"
+      newRound "/application/:id/rounds/new"
+      round "/application/:id/rounds/:rid"
   connect "/connect"
 
 shape Connection
@@ -18,6 +23,11 @@ shape Connection
 shape Reply
   ok: bool
   error: string
+
+shape Created
+  ok: bool
+  error: string
+  id: string
 
 shape Changes
   count: number
@@ -52,23 +62,67 @@ shape Soon
 
 shape Round
   id: string
-  title: string
-  when: string
+  round: number
+  kind: string
   outcome: string
+  ms: number
+  notes: string
+
+shape Mail
+  id: string
+  subject: string
+  sender: string
+  intent: string
+  ms: number
+
+shape Event
+  id: string
+  after: string
+  before: string
+  source: string
+  ms: number
 
 shape Detail
   id: string
   company: string
   role: string
   status: string
-  applied: string
+  source: string
+  location: string
+  jobUrl: string
+  companyDomain: string
   notes: string
-  rounds: Round[]
+  appliedDay: string
+  interviews: Round[]
+  emails: Mail[]
+  events: Event[]
+
+shape Target
+  id: string
+  company: string
+  role: string
+  status: string
+  likely: bool
+
+shape Access
+  full: bool
+
+shape Fields
+  company: string
+  role: string
+  status: string
+  location: string
+  jobUrl: string
+  companyDomain: string
+  notes: string
+  appliedDay: string
 
 fn statusLabel(s: string): string = s == "applied" ? "Applied" : s == "interviewing" ? "Interviewing" : s == "offer" ? "Offer" : s == "rejected" ? "Rejected" : "Withdrawn"
 fn kindLabel(k: string): string = k == "recruiter_screen" ? "Recruiter screen" : k == "hiring_manager" ? "Hiring manager" : k == "technical" ? "Technical" : k == "take_home" ? "Take-home" : k == "onsite" ? "Onsite" : k == "final" ? "Final" : "Other"
 // One accent blue for interviewing, calm hues elsewhere, and no red: a rejection is a quiet gray.
 fn statusTint(s: string): string = s == "applied" ? "-exact-system-purple" : s == "interviewing" ? "-exact-system-blue" : s == "offer" ? "-exact-system-green" : "-exact-system-gray"
+fn intentLabel(i: string): string = i == "application_confirmation" ? "Confirmation" : i == "interview_invite" ? "Interview invite" : i == "rejection" ? "Rejection" : i == "offer" ? "Offer" : ""
+fn outcomeLabel(o: string): string = o == "scheduled" ? "Scheduled" : o == "completed" ? "Completed" : "Cancelled"
 fn plural(n: number, one: string, many: string): string = n == 1 ? `1 ${one}` : `${n} ${many}`
 fn greeting(hour: number): string = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
 fn roundsOf(r: Row): number = r.rounds.filter(i => i.outcome != "cancelled").length
@@ -79,6 +133,7 @@ component App
   state query = ""
   state filter = "all"
   state now = 0
+  state pendingTarget = ""
   resource time = exactTime() as shape Time
   resource conn = loadConnection() as shape Connection else empty()
   resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
@@ -86,10 +141,30 @@ component App
   resource detail = loadApplication(conn.server, selected, changes.count) when conn.connected and selected != "" as shape Detail else empty()
   task ticker mount
     every(60000, tick)
+  resource access = loadAccess(conn.server, changes.count) when conn.connected as shape Access else empty()
+  resource targets = loadMergeTargets(conn.server, selected, changes.count) when conn.connected and selected != "" and access.full as shape Target[] else empty()
+  mutation added as shape Created refreshes apps then afterAdded
+  mutation appSaved as shape Reply queue refreshes apps, detail, targets then afterAppSaved
+  mutation removed as shape Reply refreshes apps then afterRemoved
+  mutation merged as shape Reply refreshes apps, detail, targets then afterMerged
+  mutation roundSaved as shape Reply queue refreshes apps, detail then afterRoundSaved
+  mutation roundRemoved as shape Reply queue refreshes apps, detail then afterRoundRemoved
   mutation connected as shape Reply refreshes conn then afterConnect
   mutation disconnected as shape Reply refreshes conn
   mutation statusSaved as shape Reply queue refreshes apps, detail
   derive selected = match stack(nav).filter(e => e.name == "detail").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive offset = time.utcOffset
+  derive likely = targets.filter(t => t.likely)
+  derive nextRounds = current(detail) ? detail.interviews.filter(r => r.outcome == "scheduled" and r.ms >= clock) : []
+  derive dupText = likely.length == 1 ? match first(likely) { case some(t) => `${t.company} · ${t.role} is also in your list.`, case none => "" } : `${likely.length} other applications look like ${detail.company}.`
+  derive statusError = match statusSaved { case some(r) => r.error, case none => "" }
+  derive addError = match added { case some(r) => r.error, case none => "" }
+  derive addedId = match added { case some(r) => r.id, case none => "" }
+  derive saveError = match appSaved { case some(r) => r.error, case none => "" }
+  derive mergeError = match merged { case some(r) => r.error, case none => "" }
+  derive roundError = match roundSaved { case some(r) => r.error, case none => "" }
+  derive roundRemoveError = match roundRemoved { case some(r) => r.error, case none => "" }
+  derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive connectError = match connected { case some(r) => r.error, case none => "" }
   derive clock = time.epochAtZero + now
   derive hour = match parseNumber(formatTime(clock, time.utcOffset, "iso").slice(0, 2)) { case some(h) => h, case none => 12 }
@@ -130,6 +205,49 @@ component App
     send statusSaved = saveStatus(conn.server, id, status)
   action reload
     refresh apps
+  action openAdd
+    nav = push(nav, "/add")
+  action saveNew(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, day: string)
+    send added = createApplication(conn.server, company, role, status, location, jobUrl, domain, notes, day)
+  action afterAdded
+    if addError == "" and addedId != "" and top(nav).name == "add"
+      nav = push(back(nav), path("detail", addedId))
+  action openEdit
+    nav = push(nav, path("edit", detail.id))
+  action openMerge
+    nav = push(nav, path("merge", detail.id))
+  action openNewRound
+    nav = push(nav, path("newRound", detail.id))
+  action openRound(rid: string)
+    nav = push(nav, path("round", detail.id, rid))
+  action saveEdit(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, day: string)
+    send appSaved = saveApplication(conn.server, detail.id, company, role, status, location, jobUrl, domain, notes, day)
+  action afterAppSaved
+    if saveError == "" and top(nav).name == "edit"
+      nav = back(nav)
+  action askRemove
+    showModal("remove")
+  action remove
+    send removed = removeApplication(conn.server, detail.id)
+  action afterRemoved
+    if removeError == "" and top(nav).name == "detail"
+      nav = back(nav)
+  action merge(target: string)
+    send merged = mergeApplication(conn.server, detail.id, target)
+    pendingTarget = target
+  action afterMerged
+    if mergeError == "" and top(nav).name == "merge"
+      nav = replace(back(nav), path("detail", pendingTarget))
+  action saveRound(rid: string, kind: string, outcome: string, at: string, notes: string)
+    send roundSaved = saveRound(conn.server, detail.id, rid, kind, outcome, at, notes, offset)
+  action afterRoundSaved
+    if roundError == "" and (top(nav).name == "round" or top(nav).name == "newRound")
+      nav = back(nav)
+  action removeRound(rid: string)
+    send roundRemoved = removeRound(conn.server, rid)
+  action afterRoundRemoved
+    if roundRemoveError == "" and top(nav).name == "round"
+      nav = back(nav)
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
@@ -139,6 +257,9 @@ component App
             display="flex" flex-direction="column"
             header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
               text "Callback" role="heading" aria-level=1 flex=1
+              if conn.connected
+                button press=openAdd aria-label="Add Application" testId="add-application"
+                  image "symbol:add"
               button press=openConnect aria-label="Server" testId="open-connect"
                 image "symbol:settings"
               if conn.connected
@@ -180,6 +301,8 @@ component App
                       column flex=1 min-width=0 gap=4 align-items="center" padding-top=16 padding-bottom=16 testId="nothing"
                         text "Nothing here yet" font="-exact-headline"
                         text "One application at a time. You’ll always know where each one stands." color="-exact-secondary-label" text-align="center"
+                        button press=openAdd buttonStyle="filled" testId="empty-add"
+                          text "Add Your First Application"
                 else
                   section
                     header
@@ -204,21 +327,67 @@ component App
         if e.name == "detail"
           column navigationKey=`${e.id}` navigationScroll="detail" position="absolute" inset=0
             display="flex" flex-direction="column"
-            header display="flex" align-items="center" padding="8px 16px"
-              text (current(detail) ? detail.company : "") role="heading" aria-level=2 testId="detail-title"
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              text (current(detail) ? detail.company : "") role="heading" aria-level=2 flex=1 testId="detail-title"
+              if current(detail)
+                button press=openEdit aria-label="Edit" testId="edit"
+                  image "symbol:pencil"
             if failed(detail)
               EmptyState(symbol="symbol:alert", title="Not Found", message="It may have been merged or deleted.")
             else if not current(detail)
               progress aria-label="Loading" testId="detail-loading"
             else
               list id="detail" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                if statusError != "" or removeError != ""
+                  section
+                    row
+                      text (statusError != "" ? statusError : removeError) font="-exact-footnote" color="-exact-system-orange" testId="detail-error"
+                if access.full and likely.length > 0
+                  section
+                    header
+                      text "Looks like a duplicate"
+                    row
+                      text dupText flex=1 min-width=0 testId="duplicate"
+                    button press=openMerge testId="merge-duplicate"
+                      text "Merge duplicate" flex=1
                 section
                   row
-                    text "Role" flex=1
-                    text detail.role testId="detail-role"
+                    text "Role"
+                    text detail.role flex=1 text-align="end" testId="detail-role"
                   row
-                    text "Applied" flex=1
-                    text detail.applied
+                    text "Company"
+                    text detail.company flex=1 text-align="end" testId="detail-company"
+                  row
+                    text "Applied"
+                    text formatDate(detail.appliedDay, 0, "medium") flex=1 text-align="end" testId="detail-applied"
+                  row
+                    text "Added"
+                    text (detail.source == "email" ? "Found in your inbox" : "By you") flex=1 text-align="end" testId="detail-source"
+                  if detail.location != ""
+                    row
+                      text "Location"
+                      text detail.location flex=1 text-align="end" testId="detail-location"
+                  if detail.jobUrl != ""
+                    row
+                      text "Job post"
+                      text detail.jobUrl flex=1 min-width=0 text-align="end" line-clamp=1 testId="detail-url"
+                  if detail.companyDomain != ""
+                    row
+                      text "Emails from"
+                      text detail.companyDomain flex=1 text-align="end" testId="detail-domain"
+                section
+                  header
+                    text "Notes"
+                  row padding-top=10 padding-bottom=10
+                    text (detail.notes == "" ? "None yet. Use Edit to add some." : detail.notes) flex=1 min-width=0 color=(detail.notes == "" ? "-exact-secondary-label" : "-exact-label") testId="detail-notes"
+                for r in nextRounds.slice(0, 1) key=r.id
+                  section
+                    header
+                      text "Next"
+                    row
+                      column flex=1 min-width=0 gap=2
+                        text `${kindLabel(r.kind)} round` testId="next-title"
+                        text `${formatDate(r.ms, offset, "weekday-short")}, ${formatDate(r.ms, offset, "month-day")} · ${formatTime(r.ms, offset, "short")}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="next-when"
                 section
                   header
                     text "Status"
@@ -229,23 +398,65 @@ component App
                         image "symbol:checkmark" testId="status-current"
                 section
                   header
-                    text "Interviews"
-                  if detail.rounds.length == 0
+                    text `Interviews · ${detail.interviews.length}`
+                  if detail.interviews.length == 0
                     row
-                      text "No rounds yet." color="-exact-secondary-label"
-                  for r in detail.rounds key=r.id
-                    row
+                      text "No rounds yet. Add one when it gets scheduled." color="-exact-secondary-label" testId="no-rounds"
+                  for r in detail.interviews key=r.id
+                    button press=openRound(r.id) testId=`round-${r.round}`
                       column flex=1 min-width=0 gap=2
-                        text r.title
-                        if r.when != ""
-                          text r.when color="-exact-secondary-label"
-                      Badge(label=r.outcome, tint=none)
-                if detail.notes != ""
-                  section
-                    header
-                      text "Notes"
-                    row padding-top=10 padding-bottom=10
-                      text detail.notes flex=1 min-width=0
+                        text `Round ${r.round} · ${kindLabel(r.kind)}`
+                        text `${r.ms == 0 ? "Not scheduled" : `${formatDate(r.ms, offset, "weekday-short")}, ${formatDate(r.ms, offset, "month-day")} · ${formatTime(r.ms, offset, "short")}`}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label" line-clamp=1
+                      Badge(label=outcomeLabel(r.outcome), tint=none)
+                  button press=openNewRound testId="add-round"
+                    image "symbol:add"
+                    text "Add round" flex=1
+                section
+                  header
+                    text `Emails · ${detail.emails.length}`
+                  if detail.emails.length == 0
+                    row
+                      text `No emails matched yet.${detail.companyDomain == "" ? "" : ` Emails from ${detail.companyDomain} show up here once your mailbox is connected.`}` color="-exact-secondary-label" testId="no-emails"
+                  for m in detail.emails key=m.id
+                    row testId=`email-${m.id}`
+                      column flex=1 min-width=0 gap=2
+                        text m.subject line-clamp=2
+                        text `${m.sender}${intentLabel(m.intent) == "" ? "" : ` · ${intentLabel(m.intent)}`}` font="-exact-subheadline" color="-exact-secondary-label" line-clamp=1
+                      text formatDate(m.ms, offset, "month-day") font="-exact-footnote" color="-exact-secondary-label"
+                section
+                  header
+                    text `History · ${detail.events.length}`
+                  if detail.events.length == 0
+                    row
+                      text "No status changes yet." color="-exact-secondary-label"
+                  for ev, i in detail.events key=ev.id
+                    row testId=`event-${i}`
+                      column flex=1 min-width=0 gap=2
+                        text (ev.before != "" or i < detail.events.length - 1 ? `Moved to ${statusLabel(ev.after)}` : `Added as ${statusLabel(ev.after)}`)
+                        text `${ev.source == "email" ? "From your inbox" : "By you"}${ev.before == "" ? "" : ` · was ${statusLabel(ev.before)}`}` font="-exact-subheadline" color="-exact-secondary-label"
+                      text formatDate(ev.ms, offset, "month-day") font="-exact-footnote" color="-exact-secondary-label"
+                section
+                  if access.full
+                    button press=openMerge disabled=(targets.length == 0) testId="merge"
+                      text "Merge into…"
+                    button press=askRemove destructive=true testId="delete"
+                      text "Delete Application"
+                  footer
+                    text (access.full ? (targets.length == 0 ? "There is nothing to merge into yet." : "") : "Deleting and merging need a Device token.") testId="actions-note"
+        if e.name == "edit"
+          if current(detail)
+            ApplicationForm(route=e.id, title="Edit Application", initial=Fields(company=detail.company, role=detail.role, status=detail.status, location=detail.location, jobUrl=detail.jobUrl, companyDomain=detail.companyDomain, notes=detail.notes, appliedDay=detail.appliedDay), save=saveEdit, cancel=back, error=saveError, busy=pending(appSaved), prefix="edit")
+        if e.name == "add"
+          ApplicationForm(route=e.id, title="New Application", initial=Fields(company="", role="", status="applied", location="", jobUrl="", companyDomain="", notes="", appliedDay=formatDate(clock, offset, "iso")), save=saveNew, cancel=back, error=addError, busy=pending(added), prefix="add")
+        if e.name == "merge"
+          if current(detail)
+            MergeSheet(route=e.id, company=detail.company, targets=targets, merge=merge, cancel=back, error=mergeError, busy=pending(merged))
+        if e.name == "newRound"
+          RoundForm(route=e.id, title=`Round ${current(detail) ? detail.interviews.length + 1 : 1}`, initial=Round(id="", round=0, kind=(current(detail) and detail.interviews.length > 0 ? "technical" : "recruiter_screen"), outcome="scheduled", ms=0, notes=""), offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=false)
+        if e.name == "round"
+          if current(detail)
+            for r in detail.interviews.filter(x => x.id == e.params.rid) key=r.id
+              RoundForm(route=e.id, title=`Round ${r.round}`, initial=r, offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=access.full)
         if e.name == "connect"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
             header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -272,3 +483,206 @@ component App
                 section
                   button press=disconnect destructive=true testId="disconnect"
                     text "Disconnect"
+      dialog id="remove" role="alertdialog" aria-label=`Delete ${current(detail) ? detail.company : "application"}?`
+        text "This removes the application, its interview rounds and its history. It can’t be undone."
+        button press=remove destructive=true commandfor="remove" command="close" testId="remove-confirm"
+          text "Delete Forever"
+        button commandfor="remove" command="close" testId="remove-cancel"
+          text "Keep It"
+
+// The fields of an application: the sheet for a new one and for an edit.
+component ApplicationForm
+  props
+    route: number
+    title: string
+    prefix: string
+    initial: Fields
+    save: action
+    cancel: action
+    error: string
+    busy: bool
+  state company = initial.company
+  state role = initial.role
+  state status = initial.status
+  state location = initial.location
+  state jobUrl = initial.jobUrl
+  state domain = initial.companyDomain
+  state notes = initial.notes
+  state day = initial.appliedDay
+  derive hint = busy ? "" : company.trim() == "" ? "Enter the company to save." : role.trim() == "" ? "Enter the role to save." : day == "" ? "Choose the day you applied." : ""
+  action editCompany(v: string)
+    company = v
+  action editRole(v: string)
+    role = v
+  action setStatus(v: string)
+    status = v
+  action editLocation(v: string)
+    location = v
+  action editUrl(v: string)
+    jobUrl = v
+  action editDomain(v: string)
+    domain = v
+  action editNotes(v: string)
+    notes = v
+  action setDay(v: string)
+    day = v
+  action submit
+    if hint == "" and not busy
+      save(company, role, status, location, jobUrl, domain, notes, day)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`${prefix}-form` position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId=`${prefix}-cancel`
+          image "symbol:close"
+        text title role="heading"
+        button press=submit buttonStyle="bordered-prominent" aria-label="Save" testId=`${prefix}-save`
+          disabled=(hint != "" or busy)
+          image "symbol:checkmark"
+      list id=`${prefix}-form` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=company input=editCompany placeholder="Company" aria-label="Company" autocapitalize="words" submit=submit testId=`${prefix}-company` flex=1 min-width=0
+          row
+            input value=role input=editRole placeholder="Role" aria-label="Role" autocapitalize="words" submit=submit testId=`${prefix}-role` flex=1 min-width=0
+          footer
+            text hint testId=`${prefix}-hint`
+        section
+          row
+            text "Status"
+            select value=status change=setStatus aria-label="Status" testId=`${prefix}-status`
+              for s in ["applied", "interviewing", "offer", "rejected", "withdrawn"] key=s
+                option statusLabel(s) value=s
+          row
+            text "Applied on"
+            input type="date" value=day change=setDay aria-label="Applied on" testId=`${prefix}-day`
+        section
+          row
+            input value=location input=editLocation placeholder="Location" aria-label="Location" testId=`${prefix}-location` flex=1 min-width=0
+          row
+            input value=jobUrl input=editUrl placeholder="Job posting URL" aria-label="Job posting URL" inputmode="url" autocapitalize="none" autocorrect="off" testId=`${prefix}-url` flex=1 min-width=0
+          row
+            input value=domain input=editDomain placeholder="Email domain, such as acme.com" aria-label="Email domain" autocapitalize="none" autocorrect="off" testId=`${prefix}-domain` flex=1 min-width=0
+          footer
+            text "The email domain helps match their emails later."
+        section
+          header
+            text "Notes"
+          row padding-top=8 padding-bottom=8
+            textarea value=notes input=editNotes placeholder="Optional" aria-label="Notes" rows=4 testId=`${prefix}-notes` flex=1 min-width=0
+        if error != "" and not busy
+          section
+            row
+              text error font="-exact-footnote" color="-exact-system-orange" testId=`${prefix}-error`
+
+// One interview round: kind, outcome, when and notes. An existing round can be removed.
+component RoundForm
+  props
+    route: number
+    title: string
+    initial: Round
+    offset: number
+    save: action
+    remove: action
+    cancel: action
+    error: string
+    busy: bool
+    canDelete: bool
+  state kind = initial.kind
+  state outcome = initial.outcome
+  state at = initial.ms == 0 ? "" : `${formatDate(initial.ms, offset, "iso")}T${formatTime(initial.ms, offset, "iso")}`
+  state notes = initial.notes
+  action setKind(v: string)
+    kind = v
+  action setOutcome(v: string)
+    outcome = v
+  action setAt(v: string)
+    at = v
+  action editNotes(v: string)
+    notes = v
+  action submit
+    if not busy
+      save(initial.id, kind, outcome, at, notes)
+  action askRemove
+    showModal(`remove-round-${route}`)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll="round-form" position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId="round-cancel"
+          image "symbol:close"
+        text title role="heading" testId="round-title"
+        button press=submit buttonStyle="bordered-prominent" aria-label="Save" testId="round-save" disabled=busy
+          image "symbol:checkmark"
+      list id="round-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            text "Kind"
+            select value=kind change=setKind aria-label="Kind" testId="round-kind"
+              for k in ["recruiter_screen", "hiring_manager", "technical", "take_home", "onsite", "final", "other"] key=k
+                option kindLabel(k) value=k
+          row
+            text "Outcome"
+            select value=outcome change=setOutcome aria-label="Outcome" testId="round-outcome"
+              for o in ["scheduled", "completed", "cancelled"] key=o
+                option outcomeLabel(o) value=o
+          row
+            text "When"
+            input type="datetime-local" value=at change=setAt aria-label="When" testId="round-when"
+        section
+          header
+            text "Notes"
+          row
+            input value=notes input=editNotes placeholder="Who, prep, links…" aria-label="Round notes" submit=submit testId="round-notes" flex=1 min-width=0
+        if error != "" and not busy
+          section
+            row
+              text error font="-exact-footnote" color="-exact-system-orange" testId="round-error"
+        if canDelete and initial.id != ""
+          section
+            button press=askRemove destructive=true testId="round-delete"
+              text "Remove Round"
+      dialog id=`remove-round-${route}` role="alertdialog" aria-label="Remove this round?"
+        text "It is removed from the application’s history."
+        button press=remove(initial.id) destructive=true commandfor=`remove-round-${route}` command="close" testId="round-delete-confirm"
+          text "Remove"
+        button commandfor=`remove-round-${route}` command="close" testId="round-delete-cancel"
+          text "Keep It"
+
+// Folds this application into another one the person picks.
+component MergeSheet
+  props
+    route: number
+    company: string
+    targets: Target[]
+    merge: action
+    cancel: action
+    error: string
+    busy: bool
+  state pick = match first(targets) { case some(t) => t.id, case none => "" }
+  action choose(id: string)
+    pick = id
+  action submit
+    if pick != "" and not busy
+      merge(pick)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll="merge-form" position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId="merge-cancel"
+          image "symbol:close"
+        text "Merge Into" role="heading"
+        button press=submit buttonStyle="bordered-prominent" aria-label="Merge" testId="merge-save" disabled=(pick == "" or busy)
+          image "symbol:checkmark"
+      list id="merge-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          for t in targets key=t.id
+            button press=choose(t.id) testId=`target-${t.id}`
+              column flex=1 min-width=0 gap=2
+                text `${t.company} · ${t.role}`
+                text `${statusLabel(t.status)}${t.likely ? " · likely the same job" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
+              if pick == t.id
+                image "symbol:checkmark"
+          footer
+            text `${company}’s emails, interview rounds and history move to the one you pick. An outcome on either one is kept.`
+        if error != "" and not busy
+          section
+            row
+              text error font="-exact-footnote" color="-exact-system-orange" testId="merge-error"
