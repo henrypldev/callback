@@ -1,19 +1,17 @@
-import { Link, createFileRoute, useLoaderData, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
-import { AgentTokens } from '~/components/AgentTokens'
 import { PickStartDate } from '~/components/MailboxOnboarding'
+import { Page } from '~/components/Shell'
 import { formatDay } from '~/components/status'
-import { MailIcon, SendIcon } from '~/components/ui/icons'
+import { MailIcon, PlugIcon, SendIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
 import { rescanMailbox, signOut, syncNow } from '~/server/account'
 import type { MailboxView, Viewer } from '~/server/account'
-import { listAgentTokens } from '~/server/agents'
 
 export const Route = createFileRoute('/settings')({
-  loader: () => listAgentTokens(),
   component: Settings,
 })
 
@@ -22,75 +20,90 @@ function Settings() {
   const router = useRouter()
   const navigate = useNavigate()
   const logout = useServerFn(signOut)
-  const agentTokens = useLoaderData({ from: '/settings' })
 
   return (
-    <div className="space-y-10">
-      <h1 className="text-page-title">Settings</h1>
+    <Page crumbs={[{ label: 'Settings' }]}>
+      <div className="space-y-10">
+        <header className="space-y-2">
+          <p className="cb-eyebrow">Settings</p>
+          <h1 className="text-page-title">Mailbox and classifier</h1>
+          <p className="text-lead text-secondary">Where job emails come from, and what reads them.</p>
+        </header>
 
-      <section>
-        <h2 className="cb-section">Mailbox</h2>
-        {viewer.mailbox ? (
-          <MailboxSettings mailbox={viewer.mailbox} />
-        ) : (
-          <div className="cb-group cb-group__body space-y-3">
-            <p className="text-meta text-secondary">
-              No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env and run <code>bun run serve</code>. See the
-              README for Gmail app passwords and other providers.
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section>
-        <h2 className="cb-section">Email classifier</h2>
-        <ClassifierSettings classifier={viewer.classifier} />
-      </section>
-
-      <section>
-        <h2 className="cb-section">Past emails</h2>
-        <div className="cb-group">
-          <div className="cb-row">
-            <div className="cb-row__main">
-              <p className="cb-row__title">Import a Google Takeout file</p>
-              <p className="cb-row__meta">For mail the sync can’t see, like another account.</p>
-            </div>
-            <Button render={<Link to="/import" />} className="cb-btn cb-btn--secondary">
-              Import
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2 className="cb-section">Agents (MCP)</h2>
-        <AgentTokens tokens={agentTokens} />
-      </section>
-
-      {viewer.passwordRequired && (
         <section>
-          <h2 className="cb-section">This device</h2>
+          <h2 className="cb-section">Mailbox</h2>
+          {viewer.mailbox ? (
+            <MailboxSettings mailbox={viewer.mailbox} />
+          ) : (
+            <div className="cb-group cb-group__body space-y-3">
+              <p className="text-meta text-secondary">
+                No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env and run <code>bun run serve</code>. See
+                the README for Gmail app passwords and other providers.
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="cb-section">Email classifier</h2>
+          <ClassifierSettings classifier={viewer.classifier} />
+        </section>
+
+        <section>
+          <h2 className="cb-section">Past emails</h2>
           <div className="cb-group">
             <div className="cb-row">
               <div className="cb-row__main">
-                <p className="cb-row__title">Signed in</p>
-                <p className="cb-row__meta">With the password from APP_PASSWORD</p>
+                <p className="text-body font-medium">Import a Google Takeout file</p>
+                <p className="cb-row__meta">For mail the sync can’t see, like another account.</p>
               </div>
-              <Button
-                className="cb-btn cb-btn--secondary"
-                onClick={async () => {
-                  await logout()
-                  await router.invalidate()
-                  await navigate({ to: '/signin' })
-                }}
-              >
-                Sign out
+              <Button render={<Link to="/import" />} className="cb-btn cb-btn--secondary">
+                Import
               </Button>
             </div>
           </div>
         </section>
-      )}
-    </div>
+
+        <section>
+          <h2 className="cb-section">Agents</h2>
+          <div className="cb-group">
+            <Link to="/agents" className="cb-row">
+              <span className="cb-tile cb-tile--md cb-tile--agent">
+                <PlugIcon />
+              </span>
+              <div className="cb-row__main">
+                <p className="text-body font-medium">Connect Claude, Codex or Cursor</p>
+                <p className="cb-row__meta">They keep your applications up to date over MCP.</p>
+              </div>
+            </Link>
+          </div>
+        </section>
+
+        {viewer.passwordRequired && (
+          <section>
+            <h2 className="cb-section">This device</h2>
+            <div className="cb-group">
+              <div className="cb-row">
+                <div className="cb-row__main">
+                  <p className="text-body font-medium">Signed in</p>
+                  <p className="cb-row__meta">With the password from APP_PASSWORD</p>
+                </div>
+                <Button
+                  className="cb-btn cb-btn--secondary"
+                  onClick={async () => {
+                    await logout()
+                    await router.invalidate()
+                    await navigate({ to: '/signin' })
+                  }}
+                >
+                  Sign out
+                </Button>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </Page>
   )
 }
 
@@ -155,7 +168,7 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
               <MailIcon />
             </span>
             <div className="cb-row__main">
-              <p className="cb-row__title">{mailbox.user}</p>
+              <p className="text-body font-medium">{mailbox.user}</p>
               <p className="cb-row__meta">
                 {mailbox.host} · {mailbox.folder}
                 {mailbox.startDate ? ` · since ${formatDay(mailbox.startDate)}` : ''}
@@ -255,7 +268,7 @@ function ClassifierSettings({ classifier }: { classifier: Viewer['classifier'] }
           <SendIcon />
         </span>
         <div className="cb-row__main">
-          <p className="cb-row__title">{classifier.kind === 'jev' ? 'Jev (TypeSafe)' : 'Keyword heuristic'}</p>
+          <p className="text-body font-medium">{classifier.kind === 'jev' ? 'Jev (TypeSafe)' : 'Keyword heuristic'}</p>
           <p className="cb-row__meta">
             {classifier.kind === 'jev'
               ? 'Reads each job email and decides what it means. Billed to your TypeSafe account.'

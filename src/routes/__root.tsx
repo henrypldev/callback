@@ -1,13 +1,20 @@
-import { HeadContent, Link, Outlet, Scripts, createRootRoute, redirect, useRouteContext } from '@tanstack/react-router'
+import {
+  HeadContent,
+  Outlet,
+  Scripts,
+  createRootRoute,
+  redirect,
+  useLoaderData,
+  useRouteContext,
+} from '@tanstack/react-router'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_NAME } from '~/brand'
-import { Brand } from '~/components/Brand'
-import { GearIcon, HomeIcon, ListIcon, MailIcon, PlusIcon } from '~/components/ui/icons'
+import { AppFrame } from '~/components/Shell'
 import { connectBrowserAgent } from '~/lib/agent'
 import { getViewer } from '~/server/account'
-import type { Viewer } from '~/server/account'
+import { listApplications } from '~/server/applications'
 
 import css from '~/styles.css?url'
 
@@ -35,6 +42,9 @@ export const Route = createRootRoute({
     return { viewer }
   },
   // oxlint-enable typescript/only-throw-error
+  // Every signed-in page shows the pipeline counts and search, so the
+  // application list loads here once; Home reads it from this route too.
+  loader: ({ context }) => (context.viewer.user?.onboardedAt ? listApplications() : null),
   head: () => ({
     meta: [
       { charSet: 'utf8' },
@@ -55,79 +65,24 @@ export const Route = createRootRoute({
 function RootDocument({ children }: { children: ReactNode }) {
   useEffect(connectBrowserAgent, [])
   const { viewer } = useRouteContext({ from: '__root__' })
-  const signedIn = !!viewer.user?.onboardedAt
+  const apps = useLoaderData({ from: '__root__' })
   return (
     <html lang="en">
       <head>
         <HeadContent />
       </head>
       <body>
-        {signedIn ? (
-          <div className="app">
-            <Sidebar mailbox={viewer.mailbox} />
-            <main className="app-sheet">
-              <div className="app-content">{children}</div>
-            </main>
-            <TabBar />
-          </div>
+        {apps ? (
+          <AppFrame apps={apps} mailbox={viewer.mailbox}>
+            {children}
+          </AppFrame>
         ) : (
-          <main className="app-solo">{children}</main>
+          <main className="app-solo">
+            <div className="app-solo__sheet">{children}</div>
+          </main>
         )}
         <Scripts />
       </body>
     </html>
-  )
-}
-
-function Sidebar({ mailbox }: { mailbox: Viewer['mailbox'] }) {
-  return (
-    <aside className="app-sidebar">
-      <Brand />
-      <nav className="cb-nav" aria-label="Main">
-        <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className="cb-nav__item">
-          <span className="cb-tile cb-tile--sm cb-tile--applied">
-            <ListIcon />
-          </span>
-          Applications
-        </Link>
-        <Link to="/applications/new" className="cb-nav__item">
-          <span className="cb-tile cb-tile--sm cb-tile--interview">
-            <PlusIcon />
-          </span>
-          Add application
-        </Link>
-        <div className="cb-nav__label">Connected</div>
-        <Link to="/settings" className="cb-nav__item">
-          <span className="cb-tile cb-tile--sm cb-tile--closed">
-            <MailIcon />
-          </span>
-          Mailbox
-          {mailbox?.status === 'login_failed' ? (
-            <span className="cb-nav__end text-warning">Login failed</span>
-          ) : mailbox?.startDate ? (
-            <span className="cb-dot cb-dot--live cb-nav__end" aria-label="Syncing" />
-          ) : null}
-        </Link>
-      </nav>
-    </aside>
-  )
-}
-
-function TabBar() {
-  return (
-    <nav className="cb-tabbar app-tabbar" aria-label="Tabs">
-      <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className="cb-tabbar__tab">
-        <HomeIcon />
-        Home
-      </Link>
-      <Link to="/applications/new" className="cb-tabbar__tab">
-        <PlusIcon />
-        Add
-      </Link>
-      <Link to="/settings" className="cb-tabbar__tab">
-        <GearIcon />
-        Settings
-      </Link>
-    </nav>
   )
 }
