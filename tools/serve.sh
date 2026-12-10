@@ -119,7 +119,7 @@ if [ "$mode" = launchd ]; then
 <dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
-  <array><string>$bun</string><string>server/main.ts</string></array>
+  <array><string>$bun</string><string>apps/server/src/main.ts</string></array>
   <key>WorkingDirectory</key><string>$root</string>
   <key>EnvironmentVariables</key>
   <dict>

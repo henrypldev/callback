@@ -6,5 +6,5 @@ import { defineConfig } from 'oxlint'
 export default defineConfig({
   extends: [cloudflare],
   env: cloudflare.env,
-  ignorePatterns: [...cloudflare.ignorePatterns, 'src/routeTree.gen.ts', 'migrations/**', 'dist/**'],
+  ignorePatterns: [...cloudflare.ignorePatterns, '**/routeTree.gen.ts', '**/migrations/**', '**/dist/**'],
 })
