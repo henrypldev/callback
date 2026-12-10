@@ -1,0 +1,20 @@
+{
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Callback",
+  "short_name": "Callback",
+  "id": "com.example.callback-0ab777",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "com.example.callback-0ab777",
+    "name": "Callback"
+  },
+  "host": {
+    "web": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0"
+    }
+  }
+}
