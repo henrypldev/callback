@@ -1,4 +1,4 @@
-import { IMPORT_BATCH } from '@job-tracker/domain/inbound'
+import { IMPORT_BATCH } from '@job-tracker/contracts/types'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'

@@ -1,3 +1,4 @@
+import { MAX_TEXT } from '@job-tracker/contracts/types'
 import PostalMime from 'postal-mime'
 
 import type { ParsedMessage } from './inbound'
@@ -5,9 +6,6 @@ import type { ParsedMessage } from './inbound'
 // Raw RFC 822 bytes → ParsedMessage. postal-mime is a dependency-free MIME
 // parser that runs in Workers and in browsers, so the Email Worker and the
 // .mbox import (which parses in your browser) share this one function.
-
-/** Keep this much body text. Plenty for classification; we never store bodies. */
-export const MAX_TEXT = 8000
 
 const unbracket = (id: string) => id.trim().replaceAll(/^<|>$/g, '')
 

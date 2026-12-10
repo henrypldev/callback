@@ -9,6 +9,7 @@ import {
   INTERVIEW_OUTCOMES,
   MAILBOX_STATUSES,
   MAIL_PROVIDERS,
+  TOKEN_ACCESS,
 } from './types'
 
 // The data shapes every part of the app agrees on: what the store returns,
@@ -122,11 +123,14 @@ export type Email = typeof Email.Type
  * tracker. The secret itself is shown once when it's created and never
  * stored; `hint` is its last four characters, so you can tell tokens apart.
  */
+export const TokenAccess = Schema.Literals(TOKEN_ACCESS)
+
 export const AgentToken = Schema.Struct({
   id: Schema.String,
   /** What it's for, e.g. "Claude Code on my laptop". */
   name: Schema.String,
   hint: Schema.String,
+  access: TokenAccess,
   lastUsedAt: NullableDate,
   createdAt: Schema.Date,
 })

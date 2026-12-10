@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { ApplicationNotFound, InterviewNotFound } from '@job-tracker/contracts/errors'
 import type { AgentToken, Mailbox, User } from '@job-tracker/contracts/models'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { aliasForMerge, mergedFields, mergedStatus } from '@job-tracker/domain/duplicates'
@@ -13,7 +14,7 @@ import type { LibSQLDatabase } from 'drizzle-orm/libsql'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { Effect, Layer, Schema, Semaphore } from 'effect'
 
-import { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../../errors'
+import { DatabaseError } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
 import {
@@ -198,12 +199,12 @@ export function makeSqliteStore(db: Db): StoreShape {
           .update(agentTokens)
           .set({ lastUsedAt: now })
           .where(eq(agentTokens.tokenHash, tokenHash))
-          .returning({ id: agentTokens.id, userId: agentTokens.userId })
+          .returning({ id: agentTokens.id, userId: agentTokens.userId, access: agentTokens.access })
         if (!row) {
           return null
         }
         const [user] = await db.select().from(users).where(eq(users.id, row.userId))
-        return user ? { user: toUser(user), tokenId: row.id } : null
+        return user ? { user: toUser(user), tokenId: row.id, access: row.access } : null
       }),
 
     deleteAgentToken: (userId, id) =>
@@ -656,7 +657,14 @@ export function makeSqliteStore(db: Db): StoreShape {
 }
 
 function toAgentToken(row: typeof agentTokens.$inferSelect): AgentToken {
-  return { id: row.id, name: row.name, hint: row.hint, lastUsedAt: row.lastUsedAt, createdAt: row.createdAt }
+  return {
+    id: row.id,
+    name: row.name,
+    hint: row.hint,
+    access: row.access,
+    lastUsedAt: row.lastUsedAt,
+    createdAt: row.createdAt,
+  }
 }
 
 function toUser(row: typeof users.$inferSelect): User {

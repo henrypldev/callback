@@ -1,3 +1,4 @@
+import type { MailboxView } from '@job-tracker/contracts/api'
 import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
@@ -9,7 +10,7 @@ import { formatDay } from '~/components/status'
 import { MailIcon, PlugIcon, SendIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
 import { rescanMailbox, signOut, syncNow } from '~/server/account'
-import type { MailboxView, Viewer } from '~/server/account'
+import type { Viewer } from '~/server/account'
 
 export const Route = createFileRoute('/settings')({
   component: Settings,

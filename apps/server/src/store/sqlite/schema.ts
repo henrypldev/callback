@@ -7,6 +7,7 @@ import {
   INTERVIEW_OUTCOMES,
   MAILBOX_STATUSES,
   MAIL_PROVIDERS,
+  TOKEN_ACCESS,
 } from '@job-tracker/contracts/types'
 import { relations } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
@@ -79,6 +80,8 @@ export const agentTokens = sqliteTable(
     /** Last four characters of the token, to tell tokens apart in Settings. */
     hint: text('hint').notNull(),
     tokenHash: text('token_hash').notNull(),
+    /** What the token may do. Tokens made before access levels existed were all for agents. */
+    access: text('access', { enum: TOKEN_ACCESS }).notNull().default('agent'),
     lastUsedAt: ts('last_used_at'),
     createdAt: createdAt(),
   },

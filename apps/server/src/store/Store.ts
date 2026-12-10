@@ -1,3 +1,4 @@
+import type { ApplicationNotFound, InterviewNotFound } from '@job-tracker/contracts/errors'
 import type {
   AgentToken,
   Application,
@@ -14,7 +15,7 @@ import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 
-import type { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../errors'
+import type { DatabaseError } from '../errors'
 
 // The storage seam, as an Effect service.
 //
@@ -98,10 +99,12 @@ export interface StoreShape {
   extendSession(tokenHash: string, expiresAt: Date): Op<void>
   deleteSession(tokenHash: string): Op<void>
   // Agent (MCP) tokens. Stored as SHA-256 hashes, like sessions.
-  createAgentToken(token: { userId: string; name: string; hint: string; tokenHash: string }): Op<AgentToken>
+  createAgentToken(
+    token: Pick<AgentToken, 'name' | 'hint' | 'access'> & { userId: string; tokenHash: string },
+  ): Op<AgentToken>
   listAgentTokens(userId: string): Op<Array<AgentToken>>
   /** The token's owner if the token exists, stamping when it was last used. Null for an unknown (or revoked) token. */
-  useAgentToken(tokenHash: string, now: Date): Op<{ user: User; tokenId: string } | null>
+  useAgentToken(tokenHash: string, now: Date): Op<{ user: User; tokenId: string; access: AgentToken['access'] } | null>
   /** Revokes the token. Someone else's id is a no-op. */
   deleteAgentToken(userId: string, id: string): Op<void>
 
