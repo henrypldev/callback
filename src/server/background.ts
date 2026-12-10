@@ -1,6 +1,6 @@
 import { Effect, Exit } from 'effect'
 
-import { ensureOwner } from './auth/session'
+import { ensureOwner } from './auth/owner'
 import { syncIntervalMinutes } from './config'
 import { syncStep } from './mail/sync'
 import { MailProvider } from './mail/types'

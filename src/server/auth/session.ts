@@ -1,10 +1,10 @@
 import { deleteCookie, getCookie, getRequestHeader, getRequestUrl, setCookie } from '@tanstack/react-start/server'
 import { Effect } from 'effect'
 
-import { appPassword } from '../config'
 import { NotSignedIn } from '../errors'
 import { Store } from '../store/Store'
 import { randomToken, sha256 } from './crypto'
+import { ensureOwner, passwordRequired } from './owner'
 
 // Single user. There's one account, the owner, created on first use.
 //
@@ -26,14 +26,6 @@ import { randomToken, sha256 } from './crypto'
 // - Hashed at rest: the database only has sha256(token), so a DB leak can't
 //   be replayed as logins. No JWTs: we look the session up on every request
 //   anyway, and a row we can delete is a logout that really logs you out.
-
-/** The owner's row. Email is only a stable key; nothing is sent to it. */
-const OWNER = { email: 'owner@localhost', name: null }
-
-export const ensureOwner = Effect.flatMap(Store, (store) => store.upsertUser(OWNER))
-
-/** True when APP_PASSWORD is set, so the app asks for it. */
-export const passwordRequired = () => appPassword() !== null
 
 const COOKIE = 'callback_session'
 const TTL_MS = 30 * 24 * 3600 * 1000
