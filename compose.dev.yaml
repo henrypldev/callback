@@ -12,8 +12,10 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: job_tracker
     ports:
-      # Exposed (on this machine only) so host tools (bun run dev, tests, db:studio) can reach it.
-      - '127.0.0.1:${DB_PORT:-5432}:5432'
+      # On this machine only, so host tools (bun run dev, tests, db:studio) can
+      # reach it. Port 5433, not the usual 5432, so it never collides with (or is
+      # mistaken for) another Postgres you already run.
+      - '127.0.0.1:${DEV_DB_PORT:-5433}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

@@ -102,8 +102,9 @@ bun run dev
 ```
 
 Open http://localhost:5173. That installs dependencies, starts a separate
-development Postgres (`compose.dev.yaml`, its own volume, never your real
-data), applies migrations and runs Vite with hot reload. The mailbox sync
+development Postgres (`compose.dev.yaml`, on `127.0.0.1:5433` with its own
+volume, so it never touches your real data or another Postgres on 5432),
+applies migrations and runs Vite with hot reload. The mailbox sync
 runs in dev too if `.env` has IMAP settings; set `BACKGROUND_SYNC=off` to
 stop it.
 
