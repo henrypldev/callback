@@ -202,7 +202,7 @@ module.exports = {
       const { execFileSync } = require('node:child_process');
       const hooli = id('Hooli/Engineering Manager');
       await api('/mailbox/import', { method: 'POST', body: { messages: [{ messageId: '<driver-1@example>', inReplyTo: null, references: [], fromAddress: 'jobs@hooli.com', fromName: 'Hooli Recruiting', subject: 'Interview invitation: Engineering Manager', date: '2026-12-05T10:00:00.000Z', text: 'We would like to schedule an interview.' }] } });
-      execFileSync('bun', ['-e', `import {Database} from "bun:sqlite"; new Database(process.env.DB).run("update emails set application_id=?, intent='interview_invite' where subject like 'Interview invitation: Engineering Manager'", ["${hooli}"])`], { env: { ...process.env, DB: process.env.DB || '/tmp/exact-parity.db' } });
+      execFileSync('bun', ['-e', `import {Database} from "bun:sqlite"; (()=>{const d=new Database(process.env.DB); d.exec("pragma busy_timeout=5000"); return d})().run("update emails set application_id=?, intent='interview_invite' where subject like 'Interview invitation: Engineering Manager'", ["${hooli}"])`], { env: { ...process.env, DB: process.env.DB || '/tmp/exact-parity.db' } });
       const mail = (await api(`/applications/${hooli}`)).body.emails;
       assert(mail.length > 0, 'the server lists the email');
       await ui.tap(`app-${hooli}`);
@@ -408,6 +408,54 @@ module.exports = {
       assert(!(await ui.has('search')), 'no list without a connection');
       await connect(ui);
       await ui.waitFor('search');
+    });
+  },
+
+  async import(ctx) {
+    const { ui, api, step, assert, eq } = ctx;
+    const path = require('node:path');
+    const { execFileSync } = require('node:child_process');
+    const stored = () =>
+      JSON.parse(
+        execFileSync('bun', ['-e', `import {Database} from "bun:sqlite"; console.log(JSON.stringify(new Database(process.env.DB, {readonly: true}).query("select provider_message_id as id, from_address as f, subject from emails where provider_message_id like 'fx-%' order by provider_message_id").all()))`], {
+          env: { ...process.env, DB: process.env.DB || '/tmp/exact-parity.db' },
+        }).toString(),
+      );
+    await step('Import needs a file before it can run', async () => {
+      await ui.tap('open-settings');
+      await ui.tap('open-import');
+      await ui.waitFor('mbox');
+      assert(await ui.page.locator(ui.t('import-run')).evaluate((e) => e.hasAttribute('disabled') || e.getAttribute('aria-disabled') === 'true'), 'run disabled');
+      await ui.waitText('import-file', 'Choose the file from your Takeout download first.');
+    });
+    await step('a picked .mbox is read on the device and only job emails reach the server', async () => {
+      await ui.page.locator(ui.t('mbox')).setInputFiles(path.join(__dirname, 'fixtures', 'takeout.mbox'));
+      await ui.waitText('import-file', 'takeout.mbox');
+      await ui.shot('import');
+      await ui.tap('import-run');
+      await ui.waitText('import-done', 'Done. Checked 7 emails, found 3 job emails, 0 matched to applications.', 20000);
+      const rows = stored();
+      eq(rows.map((r) => r.id), ['fx-1@example', 'fx-2@example', 'fx-6@example'], 'emails the server stored');
+      eq(rows.map((r) => r.f), ['no-reply@greenhouse.io', 'recruiter@globex.com', 'careers@wayne.example'], 'senders');
+      await ui.shot('import-done');
+    });
+    await step('importing the same file again stores nothing twice', async () => {
+      await ui.tap('import-run');
+      await ui.waitText('import-done', /^Done\. Checked 7 emails/, 20000);
+      eq(stored().length, 3, 'stored emails');
+    });
+    await step('an agent token cannot import', async () => {
+      await ui.back();
+      const agent = (await api('/tokens', { method: 'POST', body: { name: 'import agent', access: 'agent' } })).body.token;
+      await ui.tap('open-connect');
+      await ui.type('token', agent);
+      await ui.tap('connect-save');
+      await ui.waitGone('connect-save');
+      assert(await ui.page.locator(ui.t('open-import')).evaluate((e) => e.hasAttribute('disabled')), 'import button disabled');
+      await ui.tap('open-connect');
+      await ui.type('token', ctx.TOKEN);
+      await ui.tap('connect-save');
+      await ui.waitGone('connect-save');
     });
   },
 };

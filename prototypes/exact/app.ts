@@ -1,4 +1,5 @@
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts';
+import { scanMbox } from './mbox.ts';
 
 // The data module: every source app.contract asks for, answered from the
 // tracker's HTTP API. The server's address is the person's (their tailnet
@@ -6,10 +7,13 @@ import type { Answer, Result, Sources, Store } from './app.contract.d.ts';
 // secret: the Keychain on iOS, Keystore-wrapped on Android, localStorage on
 // the web build.
 
-export const grants = ['net.fetch https:', 'net.fetch http:', 'secret.keep server', 'secret.keep token'].join('\n');
+export const grants = ['net.fetch https:', 'net.fetch http:', 'secret.keep server', 'secret.keep token', 'fs.read app:/tmp/picked'].join('\n');
 
 const ok = { ok: true, error: '' };
 const refused = (error: string) => ({ ok: false, error });
+
+// Messages per import request, as the server's contract asks.
+const IMPORT_BATCH = 15;
 
 const base = (server: string) => `${server.replace(/\/+$/, '')}/api/v1`;
 
@@ -242,6 +246,30 @@ const sources: Sources = {
       : body.result === 'busy' ? 'A check is running right now. Try again in a minute.'
       : 'Choose a start date first.';
     return { ok: true, error: '', message };
+  },
+
+  // A Takeout .mbox the person picked: read here, and only the job-looking mail is sent, in batches.
+  importMbox: async ([server, path, sinceDay, offset], store, storage) => {
+    const since = instant(`${sinceDay}T00:00`, offset);
+    if (since === null) return { ok: false, error: 'Choose the day your job search started.', read: 0, found: 0, recorded: 0, matched: 0 };
+    let scan: Awaited<ReturnType<typeof scanMbox>>;
+    try {
+      const { size } = await storage.fs.stat(path);
+      scan = await scanMbox(size, (position, length) => storage.fs.readRange(path, position, length).then((b) => new Uint8Array(b)), Date.parse(since));
+    } catch (e) {
+      if ((e as { code?: string }).code === 'bake') throw e;
+      return { ok: false, error: 'Couldn’t read that file.', read: 0, found: 0, recorded: 0, matched: 0 };
+    }
+    let recorded = 0;
+    let matched = 0;
+    for (let i = 0; i < scan.messages.length; i += IMPORT_BATCH) {
+      const sent = await write(store, server, '/mailbox/import', 'POST', { messages: scan.messages.slice(i, i + IMPORT_BATCH) });
+      if (!sent.ok || !sent.res) return { ok: false, error: sent.error, read: scan.read, found: scan.messages.length, recorded, matched };
+      const counts = (await sent.res.json()) as { recorded?: number; matched?: number };
+      recorded += Number(counts.recorded) || 0;
+      matched += Number(counts.matched) || 0;
+    }
+    return { ok: true, error: '', read: scan.read, found: scan.messages.length, recorded, matched };
   },
 
   loadTokens: async ([server], store): Promise<Result<'loadTokens'>> => {

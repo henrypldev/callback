@@ -1,0 +1,81 @@
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-1@example>
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+From: Acme Recruiting <no-reply@greenhouse.io>
+To: me@example.com
+Subject: Thanks for applying to Acme
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Hi,
+Thank you for applying to the Staff Engineer role at Acme.
+>From here on we will be in touch.
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-2@example>
+Date: Thu, 03 Dec 2026 09:30:00 +0000
+From: Dana <recruiter@globex.com>
+To: me@example.com
+Subject: Interview invitation: Senior Designer at Globex
+References: <fx-1@example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Hi, we would like to schedule an interview with you for the Senior Designer role at Globex. Please let us know your availability.
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-3@example>
+Date: Fri, 04 Dec 2026 08:00:00 +0000
+From: Deals <news@shop.example>
+To: me@example.com
+Subject: Weekly deals
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Big savings on socks this week.
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-4@example>
+Date: Fri, 04 Dec 2026 08:30:00 +0000
+From: Boss <jobs@hooli.com>
+To: me@example.com
+Subject: You received an offer
+X-Gmail-Labels: Spam,Inbox
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Congratulations, an offer for the hiring manager role.
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-5@example>
+Date: Wed, 01 Jan 2025 10:00:00 +0000
+From: Old <jobs@initech.com>
+To: me@example.com
+Subject: Your application to Initech
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+We received your application.
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-6@example>
+Date: Fri, 04 Dec 2026 11:00:00 +0000
+From: Wayne <careers@wayne.example>
+To: me@example.com
+Subject: Update on your candidacy
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<html><body><p>Hello,</p><p>Unfortunately we will not be moving forward with your <b>application</b>.</p></body></html>
+
+From 1234567890@xxx Mon Dec  1 10:00:00 +0000 2026
+Message-ID: <fx-7@example>
+Date: Sat, 05 Dec 2026 12:00:00 +0000
+From: Friend <pal@example.com>
+To: me@example.com
+Subject: Lunch?
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Want to get food?
+

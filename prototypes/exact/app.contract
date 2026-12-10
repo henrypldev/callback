@@ -17,6 +17,7 @@ routes nav
     settings "/settings"
       tokens "/settings/agents"
       start "/settings/start"
+      import "/settings/import"
   connect "/connect"
 
 shape Connection
@@ -54,6 +55,14 @@ shape Said
   ok: bool
   error: string
   message: string
+
+shape Imported
+  ok: bool
+  error: string
+  read: number
+  found: number
+  recorded: number
+  matched: number
 
 shape Token
   id: string
@@ -181,6 +190,9 @@ component App
   state shownToken = ""
   state shownTokenName = ""
   state aimed = ""
+  state mboxName = ""
+  state mboxPath = ""
+  state mboxSince = ""
   resource time = exactTime() as shape Time
   resource conn = loadConnection() as shape Connection else empty()
   resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
@@ -195,6 +207,7 @@ component App
   mutation onboarded as shape Reply refreshes viewer
   mutation mailboxStarted as shape Said refreshes viewer then afterStarted
   mutation mailboxRan as shape Said refreshes viewer
+  mutation imported as shape Imported
   mutation minted as shape Minted refreshes tokens then afterMinted
   mutation revoked as shape Reply refreshes tokens
   mutation added as shape Created refreshes apps then afterAdded
@@ -215,6 +228,7 @@ component App
   derive ranError = match mailboxRan { case some(r) => r.error, case none => "" }
   derive ranMessage = pending(mailboxRan) ? "" : match mailboxRan { case some(r) => r.message, case none => "" }
   derive mintError = match minted { case some(r) => r.error, case none => "" }
+  derive importResult = match imported { case some(r) => r, case none => Imported(ok=false, error="", read=0, found=0, recorded=0, matched=0) }
   derive revokeError = match revoked { case some(r) => r.error, case none => "" }
   derive syncing = current(viewer) and viewer.hasMailbox and viewer.startDay != "" and not viewer.caughtUp and viewer.status == "active"
   derive dupText = likely.length == 1 ? match first(likely) { case some(t) => `${t.company} · ${t.role} is also in your list.`, case none => "" } : `${likely.length} other applications look like ${detail.company}.`
@@ -288,6 +302,19 @@ component App
   action afterStarted
     if startError == "" and top(nav).name == "start"
       nav = back(nav)
+  action openImport
+    mboxName = ""
+    mboxPath = ""
+    mboxSince = formatDate(clock - 91 * 86400000, offset, "iso")
+    nav = push(nav, "/settings/import")
+  action pickedMbox(files: Picked[])
+    mboxName = match files.at(0) { case some(f) => f.name, case none => mboxName }
+    mboxPath = match files.at(0) { case some(f) => f.path, case none => mboxPath }
+  action setSince(v: string)
+    mboxSince = v
+  action runImport
+    if mboxPath != "" and mboxSince != "" and not pending(imported)
+      send imported = importMbox(conn.server, mboxPath, mboxSince, offset)
   action syncNow
     send mailboxRan = syncMailbox(conn.server)
   action askRescan
@@ -635,6 +662,14 @@ component App
                       text (viewer.classifier == "jev" ? "Reads each job email and decides what it means." : viewer.fallback == "no_api_key" ? "Jev isn’t set up on the server (TYPESAFE_API_KEY). The heuristic stores job emails but is too unsure to move applications on its own." : "Chosen with CLASSIFIER=heuristic. It stores job emails but is too unsure to move applications on its own.") font="-exact-subheadline" color="-exact-secondary-label"
               section
                 header
+                  text "Past emails"
+                button press=openImport disabled=(not full) testId="open-import"
+                  column flex=1 min-width=0 gap=2
+                    text "Import a Google Takeout file"
+                    text (full ? "For mail the sync can’t see, like another account." : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
+                  image "symbol:forward-chevron"
+              section
+                header
                   text "Agents"
                 link href=path("tokens") disabled=(not full) testId="open-tokens"
                   column flex=1 min-width=0 gap=2
@@ -701,6 +736,41 @@ component App
                 if revokeError != ""
                   row
                     text revokeError font="-exact-footnote" color="-exact-system-orange" testId="revoke-error"
+        if e.name == "import"
+          column navigationKey=`${e.id}` navigationScroll="import" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Import" role="heading" aria-level=2 testId="import-title"
+            list id="import" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                header
+                  text "From Google Takeout"
+                row
+                  text "In Google Takeout, keep only Mail selected (to make it smaller, pick just your Inbox). Export, download the archive, unzip it, and choose the file that ends in .mbox. We’ll look at emails from the start date on. Only job emails are sent to your server." flex=1 min-width=0 font="-exact-subheadline" color="-exact-secondary-label"
+              section
+                row
+                  input type="file" id="mbox" change=pickedMbox aria-label="Choose the .mbox file" testId="mbox" flex=1 min-width=0
+                row
+                  text "Job search started"
+                  input type="date" value=mboxSince change=setSince aria-label="Job search started" testId="import-since"
+                footer
+                  text (mboxName == "" ? "Choose the file from your Takeout download first." : mboxName) testId="import-file"
+              section
+                button press=runImport disabled=(mboxPath == "" or mboxSince == "" or pending(imported)) testId="import-run"
+                  text (pending(imported) ? "Importing…" : "Import Past Emails") flex=1
+              if pending(imported)
+                section
+                  row
+                    progress aria-label="Importing" testId="import-progress"
+                    text "Reading the file and adding job emails…" color="-exact-secondary-label"
+              else if importResult.error != ""
+                section
+                  row
+                    text importResult.error font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="import-error"
+              else if importResult.read > 0
+                section
+                  row
+                    text `Done. Checked ${importResult.read} emails, found ${importResult.found} job ${importResult.found == 1 ? "email" : "emails"}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
         if e.name == "start"
           StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
         if e.name == "connect"
