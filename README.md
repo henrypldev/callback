@@ -7,15 +7,16 @@ everything by hand. One person, one server, no accounts.
 
 Stack: [TanStack Start](https://tanstack.com/start) served by
 [Bun](https://bun.com), [Effect](https://effect.website) on the server,
-SQLite via Drizzle, Tailwind v4, one Docker container. IMAP for mail,
+SQLite via Drizzle, Tailwind v4. IMAP for mail,
 [Jev](https://typesafe.ai) by TypeSafe for classifying it. [Oxlint](https://oxc.rs/docs/guide/usage/linter)
 (with [Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
 [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for linting and formatting.
 
 ## Run it
 
-You need [Bun](https://bun.com), Docker (Docker Desktop, OrbStack or Colima)
-and, to reach it from your phone, [Tailscale](https://tailscale.com).
+You need [Bun](https://bun.com) and, to reach it from your phone,
+[Tailscale](https://tailscale.com). On a Mac that's all. Elsewhere it runs
+in Docker, so you need that too.
 
 ```sh
 git clone https://github.com/henrypldev/job-tracker && cd job-tracker
@@ -23,34 +24,39 @@ bun run serve
 ```
 
 The first run creates `.env` from `.env.example`; fill it in (see below) and
-run `bun run serve` again. Each run builds the app, starts it in Docker
-(opening Docker first if it isn't running), waits until it's healthy, publishes the app to your tailnet with `tailscale serve`,
-and prints the URL. Run it again after a `git pull` to upgrade; otherwise it
+run `bun run serve` again. Each run builds the app, starts it, waits until
+it's healthy, publishes it to your tailnet with `tailscale serve`, and
+prints the URL. Run it again after a `git pull` to upgrade; otherwise it
 changes nothing.
 
-After that there's nothing to start by hand. The container restarts on its
-own after a crash or a reboot (`restart: unless-stopped`; set Docker to
-open at login), the app applies database migrations whenever it starts,
-and Tailscale remembers the `serve` setting. Without the script,
-`mkdir -p data && docker compose up -d` plus `tailscale serve --bg 3000`
-does the same.
+On a Mac the server runs with Bun as a launchd agent
+(`~/Library/LaunchAgents/local.job-tracker.plist`, log in
+`~/Library/Logs/job-tracker.log`). macOS starts it when you log in and
+restarts it if it crashes, so there's nothing to start by hand. The app
+applies database migrations whenever it starts, and Tailscale remembers the
+`serve` setting. There's no Docker and no VM, just one Bun process.
+
+Elsewhere (a Linux box, a NAS), or on a Mac with `SERVE_WITH=docker bun run
+serve`, it runs in one Docker container instead (`compose.yaml`,
+`restart: unless-stopped`). On Linux, `data/` must be writable by uid 1000,
+the user the container runs as.
 
 Your data is one SQLite file, `data/job-tracker.db` in this folder
 (`data/` is git-ignored). To back it up, stop the app and copy the `data`
-folder; to restore, stop the app and put it back. On Linux, `data/` must
-be writable by uid 1000, the user the container runs as.
+folder; to restore, stop the app and put it back.
 
 | Command                   | What it does                                               |
 | ------------------------- | ---------------------------------------------------------- |
 | `bun run serve`           | Start, apply a changed `.env`, or upgrade after `git pull` |
 | `bun run serve:logs`      | Watch the server and the mailbox sync                      |
-| `bun run serve:stop`      | Stop (data stays)                                          |
+| `bun run serve:stop`      | Stop, and don't start at login (data stays)                |
 | `bun run import:postgres` | One-time: copy data from the old Postgres version          |
 
 ### Coming from the Postgres version
 
 Earlier versions kept data in a Postgres container. After `git pull`, run
-`bun run import:postgres` once, then `bun run serve`. The import stops the
+`bun run import:postgres` once (Docker must be running for this step, since
+the old data is in a Docker volume), then `bun run serve`. The import stops the
 tracker, starts the old Postgres from its `job-tracker_pgdata` volume,
 copies every row into `data/job-tracker.db` in one transaction, and stops
 Postgres again. It refuses to write into a file that already has data, so

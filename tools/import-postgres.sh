@@ -25,6 +25,7 @@ fi
 for id in $(docker ps -q --filter label=com.docker.compose.project=job-tracker); do
   docker stop "$id" >/dev/null
 done
+[ "$(uname)" = Darwin ] && launchctl bootout "gui/$(id -u)/local.job-tracker" 2>/dev/null || true
 
 password=$(grep -E '^POSTGRES_PASSWORD=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- || true)
 password=${password:-postgres}
