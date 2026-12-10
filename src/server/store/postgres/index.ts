@@ -4,7 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Pool } from 'pg'
 
-import { aliasesForMerge, mergedFields } from '~/domain/duplicates'
+import { aliasForMerge, mergedFields, mergedStatus } from '~/domain/duplicates'
 import { UNKNOWN_ROLE } from '~/domain/emailPlan'
 import type { Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
@@ -402,30 +402,27 @@ export function makePostgresStore(db: Db): StoreShape {
               from ${interviews} where application_id = ${targetId}
             ) as ordered
             where ${interviews.id} = ordered.id`)
-          // Each event is dated by what caused it, so the latest one across both is the current status.
-          const [latest] = await tx
-            .select({ status: statusEvents.toStatus })
-            .from(statusEvents)
-            .where(eq(statusEvents.applicationId, targetId))
-            .orderBy(desc(statusEvents.createdAt))
-            .limit(1)
-          await tx
-            .update(applications)
-            .set({ ...mergedFields(target, source), status: latest?.status ?? target.status })
-            .where(eq(applications.id, targetId))
+          await tx.update(applications).set(mergedFields(target, source)).where(eq(applications.id, targetId))
           await tx.delete(applications).where(eq(applications.id, sourceId))
+          // Logged as an event of its own, so the history says why the status changed.
+          await changeStatusIn(tx, userId, {
+            applicationId: targetId,
+            to: mergedStatus(target.status, source.status),
+            source: 'manual',
+          })
 
           // Links that pointed at the source's company now point at the target's.
           await tx
             .update(companyAliases)
             .set({ company: target.company })
             .where(and(eq(companyAliases.userId, userId), eq(companyAliases.company, source.company)))
-          for (const alias of aliasesForMerge(source, target)) {
+          const alias = aliasForMerge(source, target)
+          if (alias) {
             await tx
               .insert(companyAliases)
               .values({ ...alias, userId })
               .onConflictDoUpdate({
-                target: [companyAliases.userId, companyAliases.kind, companyAliases.key],
+                target: [companyAliases.userId, companyAliases.key],
                 set: { company: alias.company },
               })
           }
@@ -436,7 +433,6 @@ export function makePostgresStore(db: Db): StoreShape {
       query(() =>
         db
           .select({
-            kind: companyAliases.kind,
             key: companyAliases.key,
             label: companyAliases.label,
             company: companyAliases.company,

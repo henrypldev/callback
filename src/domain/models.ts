@@ -1,7 +1,6 @@
 import type {
   ApplicationStatus,
   ChangeSource,
-  CompanyAliasKind,
   EmailIntent,
   EmailProvider,
   InterviewKind,
@@ -110,12 +109,10 @@ export interface StatusEvent {
 }
 
 /**
- * Another name or email domain for a company, learned when the person merged
- * two applications. Emails that name `key` resolve to `company`.
+ * Another name for a company, learned when the person merged two
+ * applications. Emails whose company has this `companyKey` resolve to `company`.
  */
 export interface CompanyAlias {
-  kind: CompanyAliasKind
-  /** `companyKey(name)` for a name, the lower-cased domain for a domain. */
   key: string
   /** As it first appeared, for display. */
   label: string

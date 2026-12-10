@@ -131,13 +131,13 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       expect(detail.interviews).toMatchObject([{ id: round.id, outcome: 'scheduled' }])
     })
 
-    it('merges a duplicate: history moves over, latest status wins, the name is remembered', async () => {
+    it('merges a duplicate: history moves over, the status follows the email rules, the name is remembered', async () => {
       const kept = await run((s) => s.createApplication(me, { ...base, status: 'interviewing', notes: 'Kept' }))
       await run((s) => s.addInterview(me, { applicationId: kept.id, kind: 'technical', outcome: 'completed' }))
       const created = await run((s) =>
         s.applyEmail(
           me,
-          email('m1', { receivedAt: new Date('2099-01-01T00:00:00Z') }),
+          email('m1'),
           plan({
             target: {
               kind: 'create',
@@ -169,20 +169,22 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
         _tag: 'ApplicationNotFound',
       })
       const merged = await run((s) => s.getApplication(me, kept.id))
-      expect(merged).toMatchObject({ status: 'rejected', companyDomain: 'acmerobotics.com', notes: 'Kept' })
+      // The rejection email is older than the hand-made row, and still decides the status.
+      expect(merged).toMatchObject({ status: 'rejected', companyDomain: null, notes: 'Kept' })
       expect(merged.emails).toHaveLength(1)
-      expect(merged.statusEvents.map((e) => e.toStatus)).toEqual(['rejected', 'interviewing'])
+      expect(merged.statusEvents.map((e) => [e.toStatus, e.source])).toEqual([
+        ['rejected', 'manual'],
+        ['interviewing', 'manual'],
+        ['rejected', 'email'],
+      ])
       // The screen was scheduled before the round added today, so it's round 1.
       expect(merged.interviews.map((i) => [i.round, i.kind])).toEqual([
         [1, 'recruiter_screen'],
         [2, 'technical'],
       ])
-      expect(await run((s) => s.listCompanyAliases(me))).toEqual(
-        expect.arrayContaining([
-          { kind: 'name', key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' },
-          { kind: 'domain', key: 'acmerobotics.com', label: 'acmerobotics.com', company: 'Acme' },
-        ]),
-      )
+      expect(await run((s) => s.listCompanyAliases(me))).toEqual([
+        { key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' },
+      ])
     })
 
     it('follows earlier links when the merged-into application is merged again', async () => {
@@ -193,9 +195,7 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       await run((s) => s.mergeApplications(me, b.id, c.id))
       const aliases = await run((s) => s.listCompanyAliases(me))
       // "Acme Inc" and "Acme Corporation" share a key, so only Robotics needs a link.
-      expect(aliases).toEqual([
-        { kind: 'name', key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme Corporation' },
-      ])
+      expect(aliases).toEqual([{ key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme Corporation' }])
     })
 
     it('won’t merge someone else’s application', async () => {

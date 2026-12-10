@@ -69,8 +69,8 @@ export function MergeDialog({
       <DialogContent className="cb-dialog">
         <DialogTitle className="cb-dialog__title">Merge {company} into…</DialogTitle>
         <p className="cb-dialog__body">
-          Its emails, interview rounds and history move to the application you pick, which keeps the most recent status.
-          Emails that mention {company} will go there from now on.
+          Its emails, interview rounds and history move to the application you pick. An outcome on either one (offer,
+          rejection, withdrawal) is kept. Emails that mention {company} will go there from now on.
         </p>
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 grid gap-4">
           <SelectField

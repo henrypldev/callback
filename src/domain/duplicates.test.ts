@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { aliasesForMerge, likelyDuplicates, resolveCompany } from './duplicates'
+import { aliasForMerge, likelyDuplicates, mergedStatus, resolveCompany } from './duplicates'
 
 const app = (id: string, company: string, companyDomain: string | null = null) => ({ id, company, companyDomain })
 
@@ -26,20 +26,30 @@ describe('likelyDuplicates', () => {
   })
 
   it('uses links from earlier merges', () => {
-    const aliases = [{ kind: 'name' as const, key: 'initech', label: 'Initech', company: 'Acme' }]
+    const aliases = [{ key: 'initech', label: 'Initech', company: 'Acme' }]
     expect(likelyDuplicates(app('a', 'Acme'), [app('b', 'Initech')], aliases).map((o) => o.id)).toEqual(['b'])
   })
 })
 
 describe('company links', () => {
   it('remembers the merged-away name and domain, and resolves them back', () => {
-    const aliases = aliasesForMerge(app('s', 'Acme Robotics', 'acmerobotics.com'), app('t', 'Acme', 'acme.com'))
-    expect(resolveCompany({ company: 'Acme Robotics', companyDomain: null }, aliases).company).toBe('Acme')
-    expect(resolveCompany({ company: 'Jane Doe', companyDomain: 'acmerobotics.com' }, aliases).company).toBe('Acme')
+    const alias = aliasForMerge(app('s', 'Acme Robotics'), app('t', 'Acme'))
+    const aliases = alias ? [alias] : []
+    expect(resolveCompany({ company: 'ACME Robotics, Inc.', companyDomain: null }, aliases).company).toBe('Acme')
     expect(resolveCompany({ company: 'Globex', companyDomain: null }, aliases).company).toBe('Globex')
   })
 
-  it('records nothing for two spellings of the same name and domain', () => {
-    expect(aliasesForMerge(app('s', 'Acme Inc', 'acme.com'), app('t', 'Acme', 'acme.com'))).toEqual([])
+  it('records nothing for two spellings of the same name', () => {
+    expect(aliasForMerge(app('s', 'Acme Inc'), app('t', 'Acme'))).toBeNull()
+  })
+})
+
+describe('mergedStatus', () => {
+  it('follows the email rules instead of whichever row changed last', () => {
+    expect(mergedStatus('interviewing', 'rejected')).toBe('rejected')
+    expect(mergedStatus('offer', 'rejected')).toBe('offer')
+    expect(mergedStatus('interviewing', 'applied')).toBe('interviewing')
+    expect(mergedStatus('withdrawn', 'interviewing')).toBe('withdrawn')
+    expect(mergedStatus('applied', 'offer')).toBe('offer')
   })
 })

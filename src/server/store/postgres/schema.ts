@@ -4,7 +4,6 @@ import { bigint, index, integer, pgTable, real, text, timestamp, uniqueIndex, uu
 import {
   APPLICATION_STATUSES,
   CHANGE_SOURCES,
-  COMPANY_ALIAS_KINDS,
   EMAIL_INTENTS,
   EMAIL_PROVIDERS,
   INTERVIEW_KINDS,
@@ -195,7 +194,7 @@ export const emails = pgTable(
 )
 
 /**
- * Other names and email domains for a company, learned from merges. Keyed by
+ * Other names for a company, learned from merges. Keyed by
  * company name, not application id, so links outlive the applications (a
  * rescan rebuilds those). See domain/companies.ts.
  */
@@ -206,15 +205,14 @@ export const companyAliases = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: COMPANY_ALIAS_KINDS }).notNull(),
-    /** companyKey(name) for a name; the lower-cased domain for a domain. */
+    /** companyKey() of the other name. */
     key: text('key').notNull(),
     label: text('label').notNull(),
     /** The company name this alias resolves to. */
     company: text('company').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('company_aliases_user_key_uq').on(t.userId, t.kind, t.key)],
+  (t) => [uniqueIndex('company_aliases_user_key_uq').on(t.userId, t.key)],
 )
 
 /**

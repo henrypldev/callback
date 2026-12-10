@@ -70,20 +70,29 @@ describe('planEmail', () => {
 
   it('uses a company link remembered from a merge', () => {
     const apps = [{ id: 'a1', company: 'Acme', companyDomain: null }]
-    const aliases = [{ kind: 'name' as const, key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
+    const aliases = [{ key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
     const details = { company: 'Acme Robotics', role: null, companyDomain: 'acmerobotics.com' }
     expect(planEmail(input({ details, applications: apps, aliases }))).toMatchObject({
       target: { kind: 'existing', applicationId: 'a1' },
     })
-    const byDomain = [{ kind: 'domain' as const, key: 'acmerobotics.com', label: 'acmerobotics.com', company: 'Acme' }]
-    const noName = { company: 'Jane Doe', role: null, companyDomain: 'acmerobotics.com' }
-    expect(planEmail(input({ details: noName, applications: apps, aliases: byDomain }))).toMatchObject({
+    // A recruiter writing from the domain, with no company in the subject, is named after it.
+    const fromDomain = { company: 'Acmerobotics', role: null, companyDomain: 'acmerobotics.com' }
+    expect(planEmail(input({ details: fromDomain, applications: apps, aliases }))).toMatchObject({
       target: { kind: 'existing', applicationId: 'a1' },
     })
   })
 
+  it('doesn’t let a merged agency claim every company it writes about', () => {
+    const apps = [{ id: 'acme', company: 'Acme', companyDomain: null }]
+    const aliases = [{ key: 'hays', label: 'Hays', company: 'Acme' }]
+    const details = { company: 'Globex', role: 'Senior Engineer', companyDomain: 'hays.com' }
+    expect(planEmail(input({ details, applications: apps, aliases }))).toMatchObject({
+      target: { kind: 'create', company: 'Globex' },
+    })
+  })
+
   it('creates a new application under the linked company name', () => {
-    const aliases = [{ kind: 'name' as const, key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
+    const aliases = [{ key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme' }]
     const details = { company: 'Acme Robotics', role: null, companyDomain: null }
     expect(planEmail(input({ details, aliases }))).toMatchObject({ target: { kind: 'create', company: 'Acme' } })
   })
