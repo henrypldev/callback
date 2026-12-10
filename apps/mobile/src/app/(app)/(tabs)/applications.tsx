@@ -7,7 +7,7 @@ import { View } from 'react-native'
 import { ApplicationRow } from '~/features/ApplicationRow'
 import { useApi } from '~/lib/connection'
 import { useResource } from '~/lib/resource'
-import { Choices, Field, Notice } from '~/ui/controls'
+import { Button, Choices, Field, Notice } from '~/ui/controls'
 import { Group, Loading, Screen, Section } from '~/ui/layout'
 import { STATUS_LOOK } from '~/ui/status'
 import { Text } from '~/ui/text'
@@ -45,7 +45,16 @@ export default function Applications() {
 
   return (
     <Screen top testID="applications-screen" refreshing={apps.refreshing} onRefresh={() => void apps.reload()} gap={16}>
-      <Text variant="pageTitle">Applications</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text variant="pageTitle">Applications</Text>
+        <Button
+          testID="add-application-button"
+          label="Add"
+          variant="primary"
+          compact
+          onPress={() => router.push('/applications/new')}
+        />
+      </View>
       <Field
         testID="search-input"
         label="Search"

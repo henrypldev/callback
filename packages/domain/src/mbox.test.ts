@@ -1,7 +1,7 @@
-import { parseMessage } from '@job-tracker/domain/mime'
 import { describe, expect, it } from 'vitest'
 
-import { peekHeaders, scanMbox, splitMbox } from './mbox'
+import { blobSource, peekHeaders, scanMbox, splitMbox } from './mbox'
+import { parseMessage } from './mime'
 
 const raw = (over: { from?: string; subject?: string; date?: string; labels?: string; body?: string; id?: string }) =>
   [
@@ -20,17 +20,12 @@ const raw = (over: { from?: string; subject?: string; date?: string; labels?: st
 const mbox = (...messages: Array<string>) =>
   messages.map((m, i) => `From 17${i}@xxx Mon Sep 01 10:00:00 +0000 2026\r\n${m}`).join('')
 
-/** A stream that hands out the text in tiny chunks, so From_ lines get split across reads. */
-const chunked = (text: string, size = 7) => {
+/** Hands out the text in tiny chunks, so From_ lines get split across reads. */
+async function* chunked(text: string, size = 7) {
   const bytes = new TextEncoder().encode(text)
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (let i = 0; i < bytes.length; i += size) {
-        controller.enqueue(bytes.slice(i, i + size))
-      }
-      controller.close()
-    },
-  })
+  for (let i = 0; i < bytes.length; i += size) {
+    yield bytes.slice(i, i + size)
+  }
 }
 
 describe('splitMbox', () => {
@@ -79,7 +74,7 @@ describe('scanMbox', () => {
       ),
     ])
     const progress: Array<number> = []
-    const scan = await scanMbox(file, new Date('2026-08-01'), (p) => progress.push(p.bytes))
+    const scan = await scanMbox(blobSource(file), new Date('2026-08-01'), (p) => progress.push(p.bytes))
     expect(scan.read).toBe(5)
     expect(scan.messages.map((m) => m.messageId)).toEqual(['early', 'late'])
     expect(progress.at(-1)).toBe(file.size)
