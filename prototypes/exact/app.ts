@@ -44,6 +44,8 @@ async function json(store: Store, server: string, path: string): Promise<unknown
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object';
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+// An ISO date as epoch milliseconds; 0 when the field is null.
+const ms = (v: unknown) => (typeof v === 'string' ? Date.parse(v) || 0 : 0);
 
 const sources: Sources = {
   loadConnection: async (_args, store): Promise<Result<'loadConnection'>> => {
@@ -93,7 +95,16 @@ const sources: Sources = {
       company: str(a.company),
       role: str(a.role),
       status: str(a.status),
-      applied: formatDay(str(a.appliedAt)),
+      source: str(a.source),
+      appliedDay: str(a.appliedAt).slice(0, 10),
+      lastMs: ms(a.lastActivityAt),
+      rounds: (Array.isArray(a.interviews) ? a.interviews.filter(isObj) : []).map((r) => ({
+        id: str(r.id),
+        round: Number(r.round) || 0,
+        kind: str(r.kind),
+        outcome: str(r.outcome),
+        ms: ms(r.scheduledAt),
+      })),
     }));
   },
 
