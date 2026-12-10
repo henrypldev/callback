@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 
 import { planEmail } from '~/domain/emailPlan'
+import { threadIdOf, unwrapManualForward } from '~/domain/inbound'
+import type { ParsedMessage } from '~/domain/inbound'
 import { extractJobDetails } from '~/domain/jobEmail'
 
 import { AUTO_APPLY_CONFIDENCE, EmailClassifier } from './classifier/EmailClassifier'
@@ -70,3 +72,41 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, m
     plan,
   )
 })
+
+/**
+ * A parsed raw email (from IMAP or an .mbox import) through the pipeline.
+ * Keyed by its Message-ID, so the same email read twice, from either
+ * source, is stored once. `fallbackDate` is used when it has no Date header.
+ */
+export const ingestParsedMessage = Effect.fn('ingestParsedMessage')(function* (
+  userId: string,
+  parsed: ParsedMessage,
+  fallbackDate: Date,
+) {
+  // A forward done by hand comes from the person; the email that matters is
+  // quoted inside. Only unwrap when the subject says it's a forward, so a
+  // recruiter's own "FYI, see below" thread keeps its real sender.
+  const unwrapped = /^\s*(?:fwd?|fw)\s*:/i.test(parsed.subject) ? unwrapManualForward(parsed) : null
+  const msg = unwrapped ?? parsed
+  const email: IncomingEmail = {
+    provider: 'inbound',
+    providerMessageId: parsed.messageId ?? (yield* fingerprint(parsed)),
+    // A manual forward is its own little thread; don't let it join the person's other forwards.
+    threadId: unwrapped ? null : threadIdOf(msg),
+    fromAddress: msg.fromAddress,
+    fromName: msg.fromName,
+    subject: msg.subject,
+    snippet: msg.text.replaceAll(/\s+/g, ' ').trim().slice(0, 200),
+    text: msg.text,
+    receivedAt: msg.date ?? fallbackDate,
+  }
+  return yield* ingestEmail(userId, email)
+})
+
+/** Stand-in Message-ID for the rare email without one: a hash of what identifies it. */
+const fingerprint = (m: ParsedMessage) =>
+  Effect.promise(async () => {
+    const data = new TextEncoder().encode(`${m.fromAddress}\n${m.date?.toISOString() ?? ''}\n${m.subject}`)
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
+    return `sha256:${Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')}`
+  })

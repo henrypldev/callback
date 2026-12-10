@@ -11,7 +11,7 @@ import type { Viewer } from '~/server/account'
 
 import css from '~/styles.css?url'
 
-/** Pages you can see signed out. Everything else needs a session. */
+/** Pages you can see signed out (only when APP_PASSWORD is set). Everything else needs a session. */
 const PUBLIC_PATHS = new Set(['/signin'])
 
 export const Route = createRootRoute({
@@ -64,7 +64,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <body>
         {signedIn ? (
           <div className="app">
-            <Sidebar mailbox={viewer.mailbox} inbox={viewer.inbox} />
+            <Sidebar mailbox={viewer.mailbox} />
             <main className="app-sheet">
               <div className="app-content">{children}</div>
             </main>
@@ -79,7 +79,7 @@ function RootDocument({ children }: { children: ReactNode }) {
   )
 }
 
-function Sidebar({ mailbox, inbox }: { mailbox: Viewer['mailbox']; inbox: Viewer['inbox'] }) {
+function Sidebar({ mailbox }: { mailbox: Viewer['mailbox'] }) {
   return (
     <aside className="app-sidebar">
       <Brand />
@@ -101,11 +101,11 @@ function Sidebar({ mailbox, inbox }: { mailbox: Viewer['mailbox']; inbox: Viewer
           <span className="cb-tile cb-tile--sm cb-tile--closed">
             <MailIcon />
           </span>
-          {mailbox ? 'Gmail' : 'Email forwarding'}
-          {mailbox?.status === 'needs_reauth' ? (
-            <span className="cb-nav__end text-warning">Reconnect</span>
-          ) : mailbox || inbox?.received ? (
-            <span className="cb-dot cb-dot--live cb-nav__end" aria-label="Connected" />
+          Mailbox
+          {mailbox?.status === 'login_failed' ? (
+            <span className="cb-nav__end text-warning">Login failed</span>
+          ) : mailbox?.startDate ? (
+            <span className="cb-dot cb-dot--live cb-nav__end" aria-label="Syncing" />
           ) : null}
         </Link>
       </nav>
