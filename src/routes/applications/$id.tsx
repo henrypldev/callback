@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import {
   AlertDialog,
@@ -10,14 +10,17 @@ import {
   AlertDialogTrigger,
 } from '@ui-sdk/react/alert-dialog'
 import { Button } from '@ui-sdk/react/button'
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { useState } from 'react'
 
 import { ApplicationForm } from '~/components/ApplicationForm'
 import { Interviews } from '~/components/Interviews'
 import { MergeDialog } from '~/components/MergeDialog'
-import { StatusPicker, StatusTile, formatDay } from '~/components/status'
-import { CheckIcon, ChevronLeftIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
-import { APPLICATION_STATUSES, STATUS_LABELS } from '~/domain/types'
+import { Page, useNow } from '~/components/Shell'
+import { CalendarTile, StatusPicker, StatusPill, StatusTile, formatDay } from '~/components/status'
+import { CheckIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
+import { UNKNOWN_ROLE } from '~/domain/emailPlan'
+import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '~/domain/types'
 import type { EmailIntent } from '~/domain/types'
 import { errorMessage } from '~/lib/form'
 import {
@@ -56,173 +59,258 @@ function ApplicationDetail() {
   const [error, setError] = useState<string | null>(null)
   const setStatus = useServerFn(setApplicationStatus)
   const update = useServerFn(updateApplication)
-  const remove = useServerFn(deleteApplication)
   const add = useServerFn(addInterview)
   const updateRound = useServerFn(updateInterview)
   const removeRound = useServerFn(deleteInterview)
   const merge = useServerFn(mergeApplication)
+  const now = useNow()
+  const next =
+    now === null
+      ? undefined
+      : app.interviews.find(
+          (i) => i.outcome === 'scheduled' && i.scheduledAt && new Date(i.scheduledAt).getTime() >= now * 60_000,
+        )
 
   // After any write, re-run this route's loader so the UI reflects the DB.
   const refresh = () => router.invalidate()
+  const mergeInto = async (targetId: string) => {
+    await merge({ data: { sourceId: app.id, targetId } })
+    await navigate({ to: '/applications/$id', params: { id: targetId } })
+  }
+  const knownRole = app.role !== UNKNOWN_ROLE
 
   return (
-    <div className="space-y-10">
-      <div className="space-y-6">
-        <Link to="/" className="cb-back">
-          <ChevronLeftIcon />
-          All applications
-        </Link>
-        {error && (
-          <p role="alert" className="cb-alert">
-            {error}
-          </p>
-        )}
-        <DuplicateHint
-          company={app.company}
-          targets={mergeTargets}
-          onMerge={async (targetId) => {
-            await merge({ data: { sourceId: app.id, targetId } })
-            await navigate({ to: '/applications/$id', params: { id: targetId } })
-          }}
-        />
-
-        <section className="flex items-start gap-4">
-          <StatusTile status={app.status} />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-detail-title">{app.company}</h1>
-            <p className="text-body text-body-2 mt-0.5">{app.role}</p>
-            <p className="text-meta text-secondary mt-1">
-              Applied {formatDay(app.appliedAt)}
-              {app.location && ` · ${app.location}`}
-              {app.source === 'email' && ' · found in your inbox'}
-              {app.jobUrl && (
-                <>
-                  {' · '}
-                  <a href={app.jobUrl} target="_blank" rel="noreferrer" className="text-accent-text hover:underline">
-                    Job posting
-                  </a>
-                </>
-              )}
+    <Page
+      wide
+      crumbs={[{ label: 'Applications', to: '/' }, { label: app.company }]}
+      actions={
+        !editing && (
+          <Button className="cb-btn cb-btn--secondary" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )
+      }
+    >
+      <div className="cb-detail">
+        <div className="cb-detail__main space-y-8">
+          {error && (
+            <p role="alert" className="cb-alert">
+              {error}
             </p>
-          </div>
-          {!editing && (
-            <Button className="cb-btn cb-btn--secondary" onClick={() => setEditing(true)}>
-              Edit
-            </Button>
           )}
-        </section>
-      </div>
+          <DuplicateHint company={app.company} targets={mergeTargets} onMerge={mergeInto} />
 
-      {editing ? (
-        <ApplicationForm
-          submitLabel="Save changes"
-          initial={app}
-          onCancel={() => setEditing(false)}
-          onSave={async (values) => {
-            await update({ data: { ...values, id: app.id } })
-            setEditing(false)
-            await refresh()
-          }}
-        />
-      ) : (
-        <>
-          <section>
-            <h2 className="cb-section">Status</h2>
-            <div className="-mx-1 overflow-x-auto px-1 pb-1">
-              <StatusPicker
-                label="Status"
-                options={STATUS_OPTIONS}
-                value={app.status}
-                onValueChange={async (status) => {
-                  setError(null)
-                  try {
-                    await setStatus({ data: { id: app.id, status } })
-                  } catch (error_) {
-                    setError(errorMessage(error_))
-                    throw error_
-                  }
-                  await refresh()
-                }}
-              />
+          <header className="flex items-center gap-4">
+            <StatusTile status={app.status} size="xl" />
+            <div className="min-w-0 flex-1">
+              <h1 className="text-detail-title">{knownRole ? app.role : app.company}</h1>
+              <p className="text-body text-secondary mt-1">
+                {knownRole && `${app.company} · `}
+                {app.location && `${app.location} · `}
+                applied {formatShort(app.appliedAt)}
+              </p>
             </div>
-          </section>
+          </header>
 
-          {app.notes && (
-            <section>
-              <h2 className="cb-section">Notes</h2>
-              <div className="cb-group">
-                <p className="cb-group__body text-body text-body-2 whitespace-pre-wrap">{app.notes}</p>
-              </div>
-            </section>
-          )}
-
-          <Interviews
-            interviews={app.interviews}
-            onAdd={async (round) => {
-              await add({ data: { applicationId: app.id, outcome: 'scheduled', ...round } })
-              await refresh()
-            }}
-            onOutcome={async (i, outcome) => {
-              await updateRound({
-                data: { id: i.id, kind: i.kind, notes: i.notes, scheduledAt: i.scheduledAt, outcome },
-              })
-              await refresh()
-            }}
-            onRemove={async (i) => {
-              await removeRound({ data: { id: i.id } })
-              await refresh()
-            }}
-          />
-          <Emails app={app} />
-          <Timeline app={app} />
-
-          <div className="border-divider flex justify-end gap-2 border-t pt-6">
-            <MergeDialog
-              company={app.company}
-              targets={mergeTargets}
-              trigger={{ label: 'Merge into…', className: 'cb-btn cb-btn--ghost' }}
-              onMerge={async (targetId) => {
-                await merge({ data: { sourceId: app.id, targetId } })
-                await navigate({ to: '/applications/$id', params: { id: targetId } })
+          {editing ? (
+            <ApplicationForm
+              submitLabel="Save changes"
+              initial={app}
+              onCancel={() => setEditing(false)}
+              onSave={async (values) => {
+                await update({ data: { ...values, id: app.id } })
+                setEditing(false)
+                await refresh()
               }}
             />
-            <AlertDialog pendingAnnouncement="Deleting application">
-              <AlertDialogTrigger className="cb-btn cb-btn--ghost">Delete application</AlertDialogTrigger>
-              <AlertDialogBackdrop className="cb-backdrop" />
-              <AlertDialogContent className="cb-dialog cb-dialog--sm">
-                <AlertDialogTitle className="cb-dialog__title">Delete {app.company}?</AlertDialogTitle>
-                <AlertDialogDescription className="cb-dialog__body">
-                  This removes the application, its interview rounds and its history. It can’t be undone.
-                </AlertDialogDescription>
-                <AlertDialogClose
-                  value="confirm"
-                  data-agent-confirm={`Deletes ${app.company} with its interviews and history`}
-                  action={async () => {
-                    await remove({ data: { id: app.id } })
-                    await navigate({ to: '/' })
-                  }}
-                  render={(props, state) => (
-                    <div className="mt-6 space-y-3">
-                      {state.error !== undefined && state.error !== null && (
-                        <p role="alert" className="cb-alert">
-                          {errorMessage(state.error)}
-                        </p>
-                      )}
-                      <div className="flex justify-end gap-2">
-                        <AlertDialogClose className="cb-btn cb-btn--secondary">Keep it</AlertDialogClose>
-                        <button type="button" {...props} className="cb-btn cb-btn--final">
-                          {state.pending ? 'Deleting…' : 'Delete forever'}
-                        </button>
-                      </div>
+          ) : (
+            <Tabs defaultValue="overview">
+              <TabsList aria-label="Sections" className="cb-tabs">
+                <TabsTab value="overview" className="cb-tabs__tab">
+                  Overview
+                </TabsTab>
+                <TabsTab value="emails" className="cb-tabs__tab">
+                  Emails <span className="cb-tabs__count">{app.emails.length}</span>
+                </TabsTab>
+                <TabsTab value="history" className="cb-tabs__tab">
+                  History <span className="cb-tabs__count">{app.statusEvents.length}</span>
+                </TabsTab>
+              </TabsList>
+              <TabsPanel value="overview" className="cb-tabs__panel space-y-10">
+                {next?.scheduledAt && (
+                  <section aria-labelledby="next-round" className="cb-next">
+                    <CalendarTile when={new Date(next.scheduledAt)} size="lg" />
+                    <div className="min-w-0 flex-1">
+                      <h2 id="next-round" className="text-card-title">
+                        Next: {INTERVIEW_KIND_LABELS[next.kind].toLowerCase()} round
+                      </h2>
+                      <p className="text-body text-body-2">
+                        {new Date(next.scheduledAt).toLocaleString(undefined, {
+                          weekday: 'short',
+                          month: 'short',
+                          day: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}
+                        {next.notes && ` · ${next.notes}`}
+                      </p>
                     </div>
-                  )}
+                  </section>
+                )}
+                <section>
+                  <h2 className="cb-section">Status</h2>
+                  <div className="-mx-1 overflow-x-auto px-1 pb-1">
+                    <StatusPicker
+                      label="Status"
+                      options={STATUS_OPTIONS}
+                      value={app.status}
+                      onValueChange={async (status) => {
+                        setError(null)
+                        try {
+                          await setStatus({ data: { id: app.id, status } })
+                        } catch (error_) {
+                          setError(errorMessage(error_))
+                          throw error_
+                        }
+                        await refresh()
+                      }}
+                    />
+                  </div>
+                </section>
+                <Interviews
+                  interviews={app.interviews}
+                  onAdd={async (round) => {
+                    await add({ data: { applicationId: app.id, outcome: 'scheduled', ...round } })
+                    await refresh()
+                  }}
+                  onOutcome={async (i, outcome) => {
+                    await updateRound({
+                      data: { id: i.id, kind: i.kind, notes: i.notes, scheduledAt: i.scheduledAt, outcome },
+                    })
+                    await refresh()
+                  }}
+                  onRemove={async (i) => {
+                    await removeRound({ data: { id: i.id } })
+                    await refresh()
+                  }}
                 />
-              </AlertDialogContent>
-            </AlertDialog>
+              </TabsPanel>
+              <TabsPanel value="emails" className="cb-tabs__panel">
+                <Emails app={app} />
+              </TabsPanel>
+              <TabsPanel value="history" className="cb-tabs__panel">
+                <Timeline app={app} />
+              </TabsPanel>
+            </Tabs>
+          )}
+        </div>
+
+        {!editing && <Details app={app} mergeTargets={mergeTargets} onMerge={mergeInto} />}
+      </div>
+    </Page>
+  )
+}
+
+/** The side column: facts at a glance, notes, and the actions that remove this application. */
+function Details({
+  app,
+  mergeTargets,
+  onMerge,
+}: {
+  app: App
+  mergeTargets: MergeTargets
+  onMerge: (targetId: string) => Promise<void>
+}) {
+  const navigate = useNavigate()
+  const remove = useServerFn(deleteApplication)
+  return (
+    <aside aria-label="Details" className="cb-detail__aside">
+      <dl className="cb-facts">
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <StatusPill status={app.status} />
+          </dd>
+        </div>
+        <div>
+          <dt>Applied</dt>
+          <dd>
+            {formatDay(app.appliedAt)}
+            {app.source === 'email' ? ' · found in your inbox' : ' · added by you'}
+          </dd>
+        </div>
+        {app.location && (
+          <div>
+            <dt>Location</dt>
+            <dd>{app.location}</dd>
           </div>
-        </>
-      )}
-    </div>
+        )}
+        {app.jobUrl && (
+          <div>
+            <dt>Job post</dt>
+            <dd>
+              <a href={app.jobUrl} target="_blank" rel="noreferrer" className="cb-link">
+                {app.jobUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}
+              </a>
+            </dd>
+          </div>
+        )}
+        {app.companyDomain && (
+          <div>
+            <dt>Emails from</dt>
+            <dd>{app.companyDomain}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Notes</dt>
+          <dd className={app.notes ? 'whitespace-pre-wrap' : 'text-secondary'}>
+            {app.notes ?? 'None yet. Use Edit to add some.'}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="cb-detail__danger">
+        <MergeDialog
+          company={app.company}
+          targets={mergeTargets}
+          trigger={{ label: 'Merge into…', className: 'cb-btn cb-btn--ghost' }}
+          onMerge={onMerge}
+        />
+        <AlertDialog pendingAnnouncement="Deleting application">
+          <AlertDialogTrigger className="cb-btn cb-btn--ghost">Delete application</AlertDialogTrigger>
+          <AlertDialogBackdrop className="cb-backdrop" />
+          <AlertDialogContent className="cb-dialog cb-dialog--sm">
+            <AlertDialogTitle className="cb-dialog__title">Delete {app.company}?</AlertDialogTitle>
+            <AlertDialogDescription className="cb-dialog__body">
+              This removes the application, its interview rounds and its history. It can’t be undone.
+            </AlertDialogDescription>
+            <AlertDialogClose
+              value="confirm"
+              data-agent-confirm={`Deletes ${app.company} with its interviews and history`}
+              action={async () => {
+                await remove({ data: { id: app.id } })
+                await navigate({ to: '/' })
+              }}
+              render={(props, state) => (
+                <div className="mt-6 space-y-3">
+                  {state.error !== undefined && state.error !== null && (
+                    <p role="alert" className="cb-alert">
+                      {errorMessage(state.error)}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <AlertDialogClose className="cb-btn cb-btn--secondary">Keep it</AlertDialogClose>
+                    <button type="button" {...props} className="cb-btn cb-btn--final">
+                      {state.pending ? 'Deleting…' : 'Delete forever'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            />
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </aside>
   )
 }
 
@@ -273,14 +361,11 @@ const INTENT_LOOK: Record<EmailIntent, { tile: string; label: string; Icon: type
 
 function Emails({ app }: { app: App }) {
   return (
-    <section>
-      <h2 className="cb-section">
-        Emails
-        {app.emails.length > 0 && <span className="cb-section__count">{app.emails.length}</span>}
-      </h2>
+    <section aria-label="Emails">
       {app.emails.length === 0 ? (
         <p className="text-meta text-secondary">
-          No emails matched yet. Emails from {app.companyDomain ?? 'this company'} show up here once Gmail is connected.
+          No emails matched yet. Emails from {app.companyDomain ?? 'this company'} show up here once your mailbox is
+          connected.
         </p>
       ) : (
         <ul className="cb-group">
@@ -310,11 +395,10 @@ function Emails({ app }: { app: App }) {
 
 function Timeline({ app }: { app: App }) {
   if (app.statusEvents.length === 0) {
-    return null
+    return <p className="text-meta text-secondary">No status changes yet.</p>
   }
   return (
-    <section>
-      <h2 className="cb-section">History</h2>
+    <section aria-label="History">
       <ol className="cb-group">
         {app.statusEvents.map((ev, i) => (
           <li key={ev.id} className="cb-row py-3">

@@ -134,7 +134,7 @@ export interface CompanyAlias {
 }
 
 export type ApplicationSummary = Application & {
-  interviews: Array<Pick<Interview, 'id' | 'outcome'>>
+  interviews: Array<Pick<Interview, 'id' | 'round' | 'kind' | 'outcome' | 'scheduledAt'>>
 }
 
 export type ApplicationDetail = Application & {

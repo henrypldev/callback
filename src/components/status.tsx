@@ -27,7 +27,7 @@ export function StatusPill({ status }: { status: ApplicationStatus }) {
 }
 
 /** Gradient icon tile that says what state an application is in. */
-export function StatusTile({ status, size = 'lg' }: { status: ApplicationStatus; size?: 'lg' | 'md' | 'sm' }) {
+export function StatusTile({ status, size = 'lg' }: { status: ApplicationStatus; size?: 'xl' | 'lg' | 'md' | 'sm' }) {
   const { tile, Icon } = STATUS_LOOK[status]
   const sized = size === 'lg' ? '' : `cb-tile--${size}`
   return (
@@ -93,5 +93,15 @@ export function StatusPicker<T extends string>({
         </SegmentedControlItem>
       ))}
     </SegmentedControl>
+  )
+}
+
+/** White page-a-day tile: weekday band over the day of the month. */
+export function CalendarTile({ when, size = 'md' }: { when: Date; size?: 'md' | 'lg' }) {
+  return (
+    <span className={`cb-cal ${size === 'lg' ? 'cb-cal--lg' : ''}`} aria-hidden="true">
+      <span className="cb-cal__wd">{when.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+      <span className="cb-cal__d">{when.getDate()}</span>
+    </span>
   )
 }
