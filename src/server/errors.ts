@@ -24,7 +24,7 @@ export class DatabaseError extends Schema.TaggedError<DatabaseError>()('Database
 
 export class DatabaseNotConfigured extends Schema.TaggedError<DatabaseNotConfigured>()('DatabaseNotConfigured', {}) {
   override get message() {
-    return 'No database configured. Set a HYPERDRIVE binding or DATABASE_URL secret.'
+    return 'No database configured. Set DATABASE_URL.'
   }
 }
 
@@ -39,47 +39,31 @@ export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()('NotSignedIn'
   }
 }
 
-/** A required secret or var is missing. `name` says which, so the fix is obvious from the log. */
+/** A required setting is missing. `name` says which, so the fix is obvious from the log. */
 export class NotConfigured extends Schema.TaggedError<NotConfigured>()('NotConfigured', {
   name: Schema.String,
 }) {
   override get message() {
-    return `Server is missing configuration: ${this.name}. See README → "Google sign-in and the optional Gmail API sync".`
+    return `Server is missing configuration: ${this.name}. See .env.example.`
   }
 }
 
-/** Google said the grant is no longer valid (revoked, expired, password changed). The person must reconnect. */
+/** The mail server refused our login (wrong app password, IMAP turned off). Retrying won't help until the config changes. */
 export class MailAuthError extends Schema.TaggedError<MailAuthError>()('MailAuthError', {
   cause: Schema.Defect(),
 }) {
   override get message() {
-    return 'Gmail access has expired. Reconnect Gmail to keep syncing.'
+    return 'The mail server refused the login. Check IMAP_USER and IMAP_PASSWORD in .env, then restart.'
   }
 }
 
-/** Any other failure talking to Google (network, 5xx, quota). Retried on the next run. */
+/** Any other failure talking to the mail server (network, timeout, missing folder). Retried on the next run. */
 export class MailError extends Schema.TaggedError<MailError>()('MailError', {
   operation: Schema.String,
   cause: Schema.Defect(),
 }) {
   override get message() {
-    return `Gmail request failed (${this.operation})`
-  }
-}
-
-/** The OAuth callback couldn't complete (bad state, denied consent, missing scope). */
-export class OAuthError extends Schema.TaggedError<OAuthError>()('OAuthError', {
-  reason: Schema.String,
-}) {
-  override get message() {
-    return `Google sign-in failed: ${this.reason}`
-  }
-}
-
-export class TokenCryptoError extends Schema.TaggedError<TokenCryptoError>()('TokenCryptoError', {
-  cause: Schema.Defect(),
-}) {
-  override get message() {
-    return 'Could not decrypt a stored token'
+    const detail = this.cause instanceof Error ? `: ${this.cause.message}` : ''
+    return `Mail server request failed (${this.operation})${detail}`
   }
 }

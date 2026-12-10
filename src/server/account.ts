@@ -1,105 +1,102 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
-import { IMPORT_BATCH, inboxAddress, newInboxToken } from '~/domain/inbound'
-import type { Inbox, Mailbox } from '~/domain/models'
+import { IMPORT_BATCH } from '~/domain/inbound'
+import type { Mailbox } from '~/domain/models'
 import { MAX_TEXT } from '~/lib/mime'
 
-import { TokenCipher } from './auth/crypto'
-import { GoogleOAuth } from './auth/google'
-import { googleConfigured } from './auth/live'
-import { currentUser, endSession, requireUser } from './auth/session'
-import { gmailApiEnabled, inboundDomain } from './config'
-import { ingestParsedMessage } from './inbound/receive'
+import { secretsMatch } from './auth/crypto'
+import { currentUser, endSession, ensureOwner, passwordRequired, requireUser, startSession } from './auth/session'
+import { appPassword, classifierConfig, imapConfig } from './config'
+import { ingestParsedMessage } from './ingest'
 import { syncStep } from './mail/sync'
-import { runServer, runServerWithMail } from './runtime'
+import { MailProvider } from './mail/types'
+import { runServer } from './runtime'
 import { Store } from './store'
 
-// Server functions for the signed-in person: who am I, onboarding, the
-// forwarding address and .mbox import, and the optional Gmail API
-// connection. Same pattern as ./applications.ts.
+// Server functions for the owner: who am I, sign-in, onboarding, the mailbox
+// and .mbox import. Same pattern as ./applications.ts.
 
-/** What the UI may know about the forwarding inbox. */
-export interface InboxView {
-  /** Null when this server has no INBOUND_EMAIL_DOMAIN. */
-  address: string | null
-  received: number
-  matched: number
-  lastReceivedAt: Date | null
-  lastForwardedBy: string | null
-  forwardingRequest: Inbox['forwardingRequest']
-}
-
-const toInboxView = (inbox: Inbox): InboxView => {
-  const domain = inboundDomain()
-  return {
-    address: domain ? inboxAddress(inbox.token, domain) : null,
-    received: inbox.received,
-    matched: inbox.matched,
-    lastReceivedAt: inbox.lastReceivedAt,
-    lastForwardedBy: inbox.lastForwardedBy,
-    forwardingRequest: inbox.forwardingRequest,
-  }
-}
-
-/** Everyone gets an inbox the first time they need one; after that it's a single read. */
-const loadInbox = (userId: string) =>
-  Effect.gen(function* () {
-    const store = yield* Store
-    const inbox = (yield* store.getInbox(userId)) ?? (yield* store.ensureInbox(userId, newInboxToken()))
-    return toInboxView(inbox)
-  })
-
-/** What the UI may know about a mailbox: never the token. */
+/** What the UI may know about the mailbox. Never credentials. */
 export interface MailboxView {
-  address: string
+  /** The IMAP login, e.g. you@gmail.com. */
+  user: string
+  host: string
+  folder: string
   status: Mailbox['status']
   startDate: Date | null
   cursor: Date | null
   scanned: number
   matched: number
+  remaining: number
   lastSyncedAt: Date | null
   lastError: string | null
-  /** 0–1: how far the cursor has walked from the start date to now. */
+  /** 0–1: messages processed out of those found since the start date. */
   progress: number
   caughtUp: boolean
 }
 
-function toView(m: Mailbox, now = new Date()): MailboxView {
-  const span = m.startDate && m.cursor ? now.getTime() - m.startDate.getTime() : 0
-  const done = m.startDate && m.cursor ? m.cursor.getTime() - m.startDate.getTime() : 0
-  // The cursor stops a few minutes short of now on purpose (see mail/sync.ts).
-  const caughtUp = !!m.cursor && now.getTime() - m.cursor.getTime() < 15 * 60 * 1000
+function toView(m: Mailbox): MailboxView | null {
+  const config = imapConfig()
+  if (!config) {
+    return null
+  }
+  const caughtUp = m.lastUid !== null && m.remaining === 0
+  const total = m.scanned + m.remaining
   return {
-    address: m.address,
+    user: config.user,
+    host: config.host,
+    folder: config.folder,
     status: m.status,
     startDate: m.startDate,
     cursor: m.cursor,
     scanned: m.scanned,
     matched: m.matched,
+    remaining: m.remaining,
     lastSyncedAt: m.lastSyncedAt,
     lastError: m.lastError,
-    progress: caughtUp ? 1 : span > 0 ? Math.min(1, Math.max(0, done / span)) : 0,
+    progress: caughtUp ? 1 : total > 0 ? m.scanned / total : 0,
     caughtUp,
   }
 }
 
+/**
+ * The mailbox for the configured IMAP account, or null when none is set.
+ * The row is created (or replaced, if .env now names another account) here
+ * and at startup, so the UI never sees a mailbox for an account that's gone.
+ */
 const loadMailbox = (userId: string) =>
-  Effect.flatMap(Store, (store) => store.getMailbox(userId)).pipe(Effect.map((m) => (m ? toView(m) : null)))
+  Effect.gen(function* () {
+    const provider = yield* MailProvider
+    const store = yield* Store
+    const account = provider.account
+    if (!account) {
+      return null
+    }
+    const existing = yield* store.getMailbox(userId)
+    const mailbox =
+      existing && existing.address === account.address
+        ? existing
+        : yield* store.connectMailbox({ userId, provider: account.provider, address: account.address })
+    return toView(mailbox)
+  })
 
 /** Called by the root route on every navigation to decide where you may go. */
 export const getViewer = createServerFn({ method: 'GET' }).handler(() =>
   runServer(
     Effect.gen(function* () {
       const user = yield* currentUser
+      const classifier = classifierConfig()
       return {
         user,
-        inbox: user ? yield* loadInbox(user.id) : null,
         mailbox: user ? yield* loadMailbox(user.id) : null,
-        /** The optional Gmail API sync is switched on for this server. */
-        gmailApi: gmailApiEnabled(),
-        googleConfigured: googleConfigured(),
-        devSignIn: import.meta.env.DEV,
+        /** IMAP_USER and IMAP_PASSWORD are set. */
+        imapConfigured: imapConfig() !== null,
+        passwordRequired: passwordRequired(),
+        classifier:
+          classifier.kind === 'jev'
+            ? { kind: 'jev' as const, fallbackReason: null }
+            : { kind: 'heuristic' as const, fallbackReason: classifier.reason },
       }
     }),
   ),
@@ -107,18 +104,38 @@ export const getViewer = createServerFn({ method: 'GET' }).handler(() =>
 
 export type Viewer = Awaited<ReturnType<typeof getViewer>>
 
+/**
+ * Checks APP_PASSWORD and starts a session. A wrong guess costs a second, so
+ * guessing a decent password over the network is hopeless.
+ */
+export const signIn = createServerFn({ method: 'POST' })
+  .validator(Schema.toStandardSchemaV1(Schema.Struct({ password: Schema.String.check(Schema.isMaxLength(1000)) })))
+  .handler(({ data }) =>
+    runServer(
+      Effect.gen(function* () {
+        const expected = appPassword()
+        if (!expected) {
+          return { ok: true }
+        }
+        if (!(yield* Effect.promise(() => secretsMatch(data.password, expected)))) {
+          yield* Effect.sleep('1 second')
+          return { ok: false }
+        }
+        const owner = yield* ensureOwner
+        yield* startSession(owner.id)
+        return { ok: true }
+      }),
+    ),
+  )
+
 export const signOut = createServerFn({ method: 'POST' }).handler(() =>
   runServer(endSession.pipe(Effect.as({ ok: true }))),
 )
 
-export const getMailbox = createServerFn({ method: 'GET' }).handler(() =>
-  runServer(requireUser.pipe(Effect.flatMap((user) => loadMailbox(user.id)))),
-)
-
 /**
- * Last onboarding step: "look at email received since <date>". Points the
- * sync cursor at that date; the onboarding page then pumps `syncNow` and the
- * cron carries on in the background.
+ * Onboarding's last step: "read email received since <date>". Points the
+ * sync at that date; the onboarding page then pumps `syncNow` and the
+ * background loop carries on after you leave.
  */
 export const startSync = createServerFn({ method: 'POST' })
   .validator(Schema.toStandardSchemaV1(Schema.Struct({ startDate: Schema.Date })))
@@ -127,6 +144,7 @@ export const startSync = createServerFn({ method: 'POST' })
       Effect.gen(function* () {
         const user = yield* requireUser
         const store = yield* Store
+        yield* loadMailbox(user.id) // makes sure the row exists
         // Clamp to a sane range: not in the future, not more than two years back.
         const now = Date.now()
         const start = new Date(Math.min(now, Math.max(data.startDate.getTime(), now - 2 * 365 * 24 * 3600 * 1000)))
@@ -137,7 +155,7 @@ export const startSync = createServerFn({ method: 'POST' })
     ),
   )
 
-/** Last onboarding step, or "I'll add jobs by hand". */
+/** Onboarding without a mailbox: "I'll add jobs by hand". */
 export const finishOnboarding = createServerFn({ method: 'POST' }).handler(() =>
   runServer(
     Effect.gen(function* () {
@@ -149,45 +167,13 @@ export const finishOnboarding = createServerFn({ method: 'POST' }).handler(() =>
   ),
 )
 
-/** Runs one bounded sync step for the signed-in person and returns where things stand. */
+/** Runs one bounded sync step now and returns where things stand. */
 export const syncNow = createServerFn({ method: 'POST' }).handler(() =>
-  runServerWithMail(
+  runServer(
     Effect.gen(function* () {
       const user = yield* requireUser
       const step = yield* syncStep(user.id)
       return { step, mailbox: yield* loadMailbox(user.id) }
-    }),
-  ),
-)
-
-/** Revokes the grant at Google (best effort) and forgets the token. Applications stay. */
-export const disconnectGmail = createServerFn({ method: 'POST' }).handler(() =>
-  runServerWithMail(
-    Effect.gen(function* () {
-      const user = yield* requireUser
-      const store = yield* Store
-      const sealed = yield* store.disconnectMailbox(user.id)
-      if (sealed) {
-        const cipher = yield* TokenCipher
-        const google = yield* GoogleOAuth
-        const token = yield* cipher.decrypt(sealed, user.id).pipe(Effect.option)
-        if (Option.isSome(token)) {
-          yield* google.revoke(token.value)
-        }
-      }
-      return { ok: true }
-    }),
-  ),
-)
-
-/** Fresh forwarding address. The old one bounces from now on, so forwarding rules must be updated. */
-export const rotateInboxAddress = createServerFn({ method: 'POST' }).handler(() =>
-  runServer(
-    Effect.gen(function* () {
-      const user = yield* requireUser
-      const store = yield* Store
-      yield* store.ensureInbox(user.id, newInboxToken())
-      return toInboxView(yield* store.rotateInbox(user.id, newInboxToken()))
     }),
   ),
 )

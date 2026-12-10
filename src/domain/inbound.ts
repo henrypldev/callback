@@ -1,8 +1,8 @@
-// Email forwarding, as pure functions: inbound addresses, what a forwarded
-// message looks like once parsed, Gmail's "please confirm this forwarding
-// address" email, and manual forwards ("Fwd: …") whose real sender is buried
-// in the body. No MIME parsing here: server/inbound/mime.ts turns raw bytes
-// into a ParsedMessage, in the Worker and in the browser (.mbox import).
+// Raw email, as pure functions: what a message looks like once parsed, which
+// messages look like job mail, and manual forwards ("Fwd: …") whose real
+// sender is buried in the body. No MIME parsing here: lib/mime.ts turns raw
+// bytes into a ParsedMessage, on the server (IMAP) and in the browser (.mbox
+// import).
 
 /** A parsed email, reduced to what the tracker reads. */
 export interface ParsedMessage {
@@ -20,46 +20,12 @@ export interface ParsedMessage {
   text: string
 }
 
-// Addresses
+// Which mail is worth classifying
 
 /**
- * Inbound address tokens: 12 characters from a 32-letter alphabet, so 60
- * random bits. The token is the only thing standing between a stranger and
- * your tracker (anyone who knows the address can email it), so it must be
- * unguessable, the same way an unlisted link is.
- */
-const TOKEN_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789' // no l, o, 0, 1: easy to read aloud
-export const TOKEN_LENGTH = 12
-
-export function newInboxToken(bytes: Uint8Array = crypto.getRandomValues(new Uint8Array(TOKEN_LENGTH))): string {
-  // 256 is a multiple of 32, so `% 32` doesn't bias any letter.
-  return Array.from(bytes, (b) => TOKEN_ALPHABET[b % TOKEN_ALPHABET.length]).join('')
-}
-
-export const inboxAddress = (token: string, domain: string) => `${token}@${domain}`
-
-/**
- * The token from an envelope recipient, or null when it isn't one of ours.
- * Ignores case and "+tags" (token+gmail@… still reaches the token).
- */
-const TOKEN_RE = new RegExp(`^[${TOKEN_ALPHABET}]{${TOKEN_LENGTH}}$`)
-
-export function inboxTokenFrom(recipient: string, domain: string): string | null {
-  const at = recipient.lastIndexOf('@')
-  if (at < 0 || recipient.slice(at + 1).toLowerCase() !== domain.toLowerCase()) {
-    return null
-  }
-  const local = (recipient.slice(0, at).toLowerCase().split('+')[0] ?? '').trim()
-  return TOKEN_RE.test(local) ? local : null
-}
-
-// What to forward
-
-/**
- * Words that show up in job-search email. Used twice, so the two stay in
- * step: the Gmail filter we suggest (only matching mail gets forwarded), and
- * the .mbox import's first pass (only matching messages get sent to the
- * server).
+ * Words that show up in job-search email. The IMAP sync and the .mbox import
+ * both skip messages without one of these (or an ATS sender), so newsletters
+ * and receipts never cost a classifier call.
  */
 export const JOB_KEYWORDS = [
   'application',
@@ -96,58 +62,12 @@ export const ATS_DOMAINS = [
   'rippling.com',
 ] as const
 
-/**
- * Gmail search for the "Has the words" box of a filter. Gmail search is
- * case-insensitive; quoted phrases match as phrases; OR must be upper case.
- */
-export function gmailFilterQuery(): string {
-  const words = JOB_KEYWORDS.map((w) => (w.includes(' ') ? `"${w}"` : w)).join(' OR ')
-  const senders = ATS_DOMAINS.map((d) => `from:${d}`).join(' OR ')
-  return `{${words} OR ${senders}} -category:promotions -category:social`
-}
-
-const xmlAttr = (v: string) =>
-  v
-    .replaceAll('&', '&amp;')
-    .replaceAll("'", '&apos;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-
-const xmlProp = (name: string, value: string) => `    <apps:property name='${name}' value='${xmlAttr(value)}'/>`
-
-/**
- * The same filter as a Gmail filter-export file. Gmail Settings → Filters →
- * Import filters reads this format, so setting up the filter (search words
- * *and* "forward to <address>") is a download and two clicks instead of
- * copying text between tabs. Gmail only accepts a forwardTo address that's
- * already confirmed, which is why this comes after adding the address.
- */
-export function gmailFilterXml(address: string): string {
-  return [
-    "<?xml version='1.0' encoding='UTF-8'?>",
-    "<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>",
-    '  <title>Mail Filters</title>',
-    '  <entry>',
-    "    <category term='filter'></category>",
-    '    <title>Mail Filter</title>',
-    '    <content></content>',
-    xmlProp('hasTheWord', gmailFilterQuery()),
-    xmlProp('forwardTo', address),
-    xmlProp('sizeOperator', 's_sl'),
-    xmlProp('sizeUnit', 's_smb'),
-    '  </entry>',
-    '</feed>',
-    '',
-  ].join('\n')
-}
-
 const KEYWORD_RE = new RegExp(
   String.raw`\b(?:${JOB_KEYWORDS.map((w) => w.replace(' ', String.raw`\s+`)).join('|')})\b`,
   'i',
 )
 
-/** Same test as the Gmail filter, applied to a parsed message. */
+/** True when a message mentions a job word or comes from an applicant tracking system. */
 export function looksJobRelated(msg: Pick<ParsedMessage, 'fromAddress' | 'subject' | 'text'>): boolean {
   const domain = msg.fromAddress.split('@')[1]?.toLowerCase() ?? ''
   if (ATS_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`))) {
@@ -156,42 +76,8 @@ export function looksJobRelated(msg: Pick<ParsedMessage, 'fromAddress' | 'subjec
   return KEYWORD_RE.test(msg.subject) || KEYWORD_RE.test(msg.text.slice(0, 5000))
 }
 
-/**
- * Messages per .mbox import call. Each may need a classifier call, and a
- * Worker gets 50 outbound requests per invocation on the free plan.
- */
+/** Messages per .mbox import call. Each may need a classifier call, so small batches keep requests short. */
 export const IMPORT_BATCH = 15
-
-// Gmail's forwarding confirmation
-
-export interface ForwardingConfirmation {
-  /** The numeric code Gmail asks for in Settings → Forwarding. */
-  code: string | null
-  /** Opening this link confirms too. */
-  url: string | null
-  /** The Gmail address that wants to forward to us. */
-  requestedBy: string | null
-}
-
-/**
- * When you add a forwarding address, Gmail emails it a code and a link,
- * from forwarding-noreply@google.com, with a subject like
- * "(#123456789) Gmail Forwarding Confirmation - Receive Mail from you@gmail.com".
- * The person has to see that code, so we catch the email and show it in
- * onboarding instead of running it through the classifier.
- */
-export function gmailForwardingConfirmation(msg: ParsedMessage): ForwardingConfirmation | null {
-  if (msg.fromAddress.toLowerCase() !== 'forwarding-noreply@google.com') {
-    return null
-  }
-  const code = /\(#(\d{5,})\)/.exec(msg.subject)?.[1] ?? /confirmation code:\s*(\d{5,})/i.exec(msg.text)?.[1] ?? null
-  const url = /https:\/\/mail(?:-settings)?\.google\.com\/mail\/[^\s<>"')\]]+/.exec(msg.text)?.[0] ?? null
-  const requestedBy =
-    /receive mail from\s+(\S+@\S+?)[\s.]*$/i.exec(msg.subject)?.[1] ??
-    /(\S+@\S+)\s+has requested to automatically forward/i.exec(msg.text)?.[1] ??
-    null
-  return code || url ? { code, url, requestedBy } : null
-}
 
 // Manual forwards
 

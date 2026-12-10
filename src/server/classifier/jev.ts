@@ -13,9 +13,9 @@ import { EmailClassifier } from './EmailClassifier'
 //   intent      → `choice` over EMAIL_INTENTS
 //   application → `choice` over the user's open applications (+ "none")
 //
-// Called through the Workers AI binding (`env.AI`, model "typesafe/jev"):
-// no API key, billed to the Cloudflare account, zero data retention.
-// Contract per https://developers.cloudflare.com/ai/models/typesafe/jev/
+// Called over Cloudflare's Workers AI REST API (model "typesafe/jev"), so it
+// works from any server: billed to your Cloudflare account, zero data
+// retention. Contract per https://developers.cloudflare.com/ai/models/typesafe/jev/
 
 const INTENT_CRITERIA: Record<EmailIntent, string> = {
   application_confirmation: 'Automated or personal confirmation that an application was received',
@@ -27,7 +27,7 @@ const INTENT_CRITERIA: Record<EmailIntent, string> = {
 
 const NONE = 'none'
 
-// What comes back from the binding is untyped JSON, so we decode it with a
+// What comes back from the API is untyped JSON, so we decode it with a
 // Schema at the boundary instead of trusting a cast. Unknown extra fields
 // (probabilities, usage, …) are ignored.
 const ChoiceAnswer = Schema.Struct({ choice: Schema.String, confidence: Schema.Number })
@@ -50,10 +50,42 @@ export interface JevRequest {
   questions: { intent: ChoiceQuestion; application: ChoiceQuestion }
 }
 
-/** The slice of the Workers AI binding we use. Kept narrow so tests can fake it. */
+/** How Jev gets called. Kept narrow so tests can fake it. */
 export interface JevRunner {
-  // oxlint-disable-next-line quality/no-unknown-returns -- the AI binding is untyped; the result is decoded by JevResponse.
+  // oxlint-disable-next-line quality/no-unknown-returns -- the API is untyped; the result is decoded by JevResponse.
   run(model: 'typesafe/jev', input: JevRequest): Promise<unknown>
+}
+
+/**
+ * Jev over the REST API: `POST /accounts/{id}/ai/run` with `{ model, input }`.
+ * The token needs the "Workers AI: Read" permission and nothing else.
+ */
+export const workersAiRest = (
+  creds: { accountId: string; apiToken: string },
+  fetchFn: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): JevRunner => ({
+  run: async (model, input) => {
+    const res = await fetchFn(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.accountId)}/ai/run`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${creds.apiToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model, input }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    )
+    const body: unknown = await res.json().catch(() => null)
+    if (!res.ok) {
+      throw new Error(`Workers AI answered ${res.status}: ${JSON.stringify(body)?.slice(0, 300)}`)
+    }
+    return unwrapEnvelope(body)
+  },
+})
+
+/** Cloudflare's API usually wraps results as `{ success, result }`; Jev's docs show the bare output. Accept both. */
+// oxlint-disable-next-line quality/no-unknown-returns -- decoded by JevResponse right after.
+function unwrapEnvelope(body: unknown): unknown {
+  return body !== null && typeof body === 'object' && 'result' in body && 'success' in body ? body.result : body
 }
 
 const isIntent = isOneOf(EMAIL_INTENTS)

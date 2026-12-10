@@ -5,6 +5,7 @@ import type {
   EmailProvider,
   InterviewKind,
   InterviewOutcome,
+  MailProviderKind,
   MailboxStatus,
 } from './types'
 
@@ -16,61 +17,36 @@ export interface User {
   id: string
   email: string
   name: string | null
-  avatarUrl: string | null
   /** Null until they finish onboarding. */
   onboardedAt: Date | null
   createdAt: Date
 }
 
 /**
- * A connected Gmail account and where its sync has got to. The encrypted
- * refresh token is deliberately not on this type: only the sync code asks
- * the store for it, so it can't leak into a page by accident.
+ * The IMAP mailbox and where its sync has got to. Credentials are not on
+ * this type (or in the database): they live in the server's environment.
  */
 export interface Mailbox {
   id: string
   userId: string
-  provider: 'gmail'
+  provider: MailProviderKind
+  /** Which account and folder, e.g. "imap.gmail.com/you@gmail.com/INBOX". */
   address: string
   status: MailboxStatus
   /** The person's chosen start date. Null until onboarding finishes. */
   startDate: Date | null
-  /** Every message received before this instant has been processed. */
+  /** UIDVALIDITY of the folder `lastUid` belongs to. */
+  uidValidity: string | null
+  /** Every message up to this UID has been processed. Null: nothing yet. */
+  lastUid: number | null
+  /** Date of the newest message processed. */
   cursor: Date | null
-  /** Size of the next search window. Shrinks on busy days, grows on quiet ones. */
-  windowSeconds: number
+  /** Messages still to process at the last count. */
+  remaining: number
   scanned: number
   matched: number
   lastSyncedAt: Date | null
   lastError: string | null
-  createdAt: Date
-}
-
-/**
- * A person's forwarding address (`<token>@<INBOUND_EMAIL_DOMAIN>`) and what
- * has arrived at it. One per person.
- */
-export interface Inbox {
-  id: string
-  userId: string
-  /** The local part of the address. Secret-ish: knowing it lets you email the tracker. */
-  token: string
-  /** Emails received (job-related or not). */
-  received: number
-  /** Emails that were attached to an application. */
-  matched: number
-  lastReceivedAt: Date | null
-  /** Envelope sender of the latest email, i.e. the account that forwarded it. */
-  lastForwardedBy: string | null
-  /** Latest Gmail forwarding confirmation sent to this address, shown in onboarding. */
-  forwardingRequest: {
-    code: string | null
-    url: string | null
-    requestedBy: string | null
-    at: Date
-    /** We opened Gmail's confirmation link ourselves and Google accepted it. */
-    confirmedAt: Date | null
-  } | null
   createdAt: Date
 }
 

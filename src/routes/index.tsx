@@ -39,9 +39,7 @@ function Home() {
             {apps.length === 0
               ? mailbox?.startDate
                 ? 'We’re reading your inbox. Applications appear here as we find them.'
-                : viewer.inbox?.received
-                  ? 'Job emails you forward show up here as they arrive. You can also add jobs by hand.'
-                  : 'Add the jobs you’ve applied to, or forward job emails to your tracker address (see Settings).'
+                : 'Add the jobs you’ve applied to, or connect your mailbox (see Settings).'
               : `${apps.length} tracked · ${active} in progress · ${offers} ${offers === 1 ? 'offer' : 'offers'}`}
           </p>
         </div>
@@ -68,7 +66,7 @@ function Home() {
         </div>
       )}
 
-      {apps.length < 5 && viewer.inbox?.address && (
+      {apps.length < 5 && !mailbox?.startDate && (
         <Link to="/import" className="cb-group block">
           <div className="cb-row cb-row--hover">
             <span className="cb-tile cb-tile--md cb-tile--applied">
@@ -76,7 +74,7 @@ function Home() {
             </span>
             <div className="cb-row__main">
               <p className="cb-row__title">Bring in jobs you applied to before</p>
-              <p className="cb-row__meta">Import from Google Takeout, or forward a few emails by hand.</p>
+              <p className="cb-row__meta">Import a Google Takeout file, or connect your mailbox in Settings.</p>
             </div>
           </div>
         </Link>

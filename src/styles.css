@@ -730,35 +730,28 @@ html {
     font: 500 14px/1.45 var(--font-sans);
   }
 
-  /* Copyable value: the forwarding address, the Gmail filter words. */
-  .cb-copy {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 6px 6px 6px var(--space-3);
+  /* Config snippets and commands (.env lines, docker compose). */
+  .cb-code {
+    padding: 10px var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
     background: var(--surface-subtle);
-  }
-  .cb-copy__value {
-    flex: 1;
-    min-width: 0;
     font:
-      500 15px/1.4 ui-monospace,
+      400 13px/1.6 ui-monospace,
       'SF Mono',
       Menlo,
       monospace;
     color: var(--ink);
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
-    user-select: all;
   }
-  .cb-copy__value--small {
-    font-size: 12px;
-    line-height: 1.5;
-    font-weight: 400;
-    color: var(--text-body-2);
-    max-height: 7.5em;
-    overflow: auto;
+  p code,
+  span code {
+    font:
+      400 0.92em/1 ui-monospace,
+      'SF Mono',
+      Menlo,
+      monospace;
   }
 
   /* Numbered how-to steps. */
@@ -794,18 +787,6 @@ html {
       text-decoration: underline;
       text-underline-offset: 2px;
     }
-  }
-
-  /* Gmail's confirmation code, big enough to read across to another tab. */
-  .cb-otp {
-    font:
-      600 28px/1.2 ui-monospace,
-      'SF Mono',
-      Menlo,
-      monospace;
-    letter-spacing: 0.08em;
-    color: var(--ink);
-    user-select: all;
   }
 
   .cb-progress {
