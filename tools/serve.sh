@@ -73,10 +73,17 @@ fi
 
 # Created here rather than by Docker, which would make it owned by root.
 mkdir -p data
-if [ ! -f data/job-tracker.db ] && command -v docker >/dev/null 2>&1 &&
-  docker volume inspect job-tracker_pgdata >/dev/null 2>&1; then
-  warn "Your data is still in the old Postgres volume. Run \`bun run import:postgres\` first to bring it across."
-  exit 1
+# First run only: make sure data from the old Postgres version isn't left
+# behind in Docker. That needs Docker running, once.
+if [ ! -f data/job-tracker.db ] && command -v docker >/dev/null 2>&1; then
+  if ! docker info >/dev/null 2>&1; then
+    warn "Start Docker once so I can check for data from the old Postgres version, then run this again."
+    exit 1
+  fi
+  if docker volume inspect job-tracker_pgdata >/dev/null 2>&1; then
+    warn "Your data is still in the old Postgres volume. Run \`bun run import:postgres\` first to bring it across."
+    exit 1
+  fi
 fi
 
 wait_healthy() {
@@ -132,7 +139,13 @@ EOF
 
   say "Starting the tracker…"
   stop_launchd
-  launchctl bootstrap "gui/$(id -u)" "$plist"
+  # bootout can return before the old service is gone; bootstrap then fails
+  # with an I/O error for a moment.
+  for attempt in 1 2 3 4 5; do
+    launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null && break
+    [ "$attempt" = 5 ] && launchctl bootstrap "gui/$(id -u)" "$plist"
+    sleep 1
+  done
   wait_healthy
 else
   if ! have_docker; then

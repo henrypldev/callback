@@ -6,9 +6,12 @@
 //
 //   bun tools/import-postgres.ts <postgres-url> [sqlite-path]
 //
-// Refuses to write into a database that already has data, so running it
-// twice can't duplicate anything. All rows go in one transaction: either
-// everything is copied or nothing is.
+// Refuses to run if the SQLite file already exists, so it can't duplicate
+// or overwrite anything. It builds the new database in a temporary file and
+// renames it into place only once every row is copied and counted, so a
+// failed import leaves nothing behind.
+
+import { existsSync, renameSync, rmSync } from 'node:fs'
 
 import { createClient } from '@libsql/client'
 import type { InStatement } from '@libsql/client'
@@ -53,16 +56,24 @@ async function main() {
     throw new Error('Usage: bun tools/import-postgres.ts <postgres-url> [sqlite-path]')
   }
 
-  await migrateDatabase(path)
-  const sqlite = createClient({ url: `file:${path}` })
+  if (existsSync(path)) {
+    throw new Error(`${path} already exists. Move it aside first if you want to import again.`)
+  }
+  const temp = `${path}.importing`
+  const removeTemp = () => {
+    for (const file of [temp, `${temp}-wal`, `${temp}-shm`]) {
+      rmSync(file, { force: true })
+    }
+  }
+  removeTemp()
+
+  // The password comes from PGPASSWORD (see import-postgres.sh), not the URL.
   const pg = new Client({ connectionString: url })
   await pg.connect()
+  await migrateDatabase(temp)
+  const sqlite = createClient({ url: `file:${temp}` })
+  let imported = false
   try {
-    const existing = await sqlite.execute('select count(*) as n from users')
-    if (Number(existing.rows[0]?.n) > 0) {
-      throw new Error(`${path} already has data. Move it aside first if you want to import again.`)
-    }
-
     const statements: Array<InStatement> = []
     const expected = new Map<string, number>()
     for (const table of TABLES) {
@@ -70,6 +81,9 @@ async function main() {
         `select column_name from information_schema.columns where table_schema = 'public' and table_name = $1`,
         [table],
       )
+      if (pgColumns.rows.length === 0 && table === 'users') {
+        throw new Error('This Postgres database has no tracker data (no users table).')
+      }
       if (pgColumns.rows.length === 0) {
         console.log(`${table}: not in Postgres, skipped`)
         continue
@@ -106,11 +120,20 @@ async function main() {
       }
       console.log(`${table}: ${count}`)
     }
-    console.log(`Imported into ${path}.`)
+    // Fold the WAL into the main file, so renaming that one file moves everything.
+    await sqlite.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    imported = true
   } finally {
     sqlite.close()
     await pg.end()
+    if (!imported) {
+      removeTemp()
+    }
   }
+  renameSync(temp, path)
+  rmSync(`${temp}-wal`, { force: true })
+  rmSync(`${temp}-shm`, { force: true })
+  console.log(`Imported into ${path}.`)
 }
 
 try {

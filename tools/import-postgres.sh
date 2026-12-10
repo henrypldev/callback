@@ -27,8 +27,17 @@ for id in $(docker ps -q --filter label=com.docker.compose.project=job-tracker);
 done
 [ "$(uname)" = Darwin ] && launchctl bootout "gui/$(id -u)/local.job-tracker" 2>/dev/null || true
 
+if [ -e "$target" ]; then
+  echo "$target already exists. Move it aside first if you want to import again." >&2
+  exit 1
+fi
+
+# The password the old Postgres was created with. Passed in PGPASSWORD, not
+# the URL, so any character works and it stays out of `ps`.
 password=$(grep -E '^POSTGRES_PASSWORD=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- || true)
-password=${password:-postgres}
+password=${password%\"}
+password=${password#\"}
+export PGPASSWORD=${password:-postgres}
 
 say "Starting the old Postgres…"
 docker run -d --rm --name "$name" -v "$volume:/var/lib/postgresql/data" -p 127.0.0.1::5432 postgres:16 >/dev/null
@@ -41,6 +50,6 @@ port=$(docker port "$name" 5432/tcp | head -n 1 | sed 's/.*://')
 
 say "Copying your data…"
 mkdir -p data
-bun tools/import-postgres.ts "postgres://postgres:$password@127.0.0.1:$port/job_tracker" "$target"
+bun tools/import-postgres.ts "postgres://postgres@127.0.0.1:$port/job_tracker" "$target"
 
 say "Done. Start the tracker again with: bun run serve"

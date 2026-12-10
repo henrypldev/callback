@@ -3,7 +3,7 @@
 # One container. It applies migrations on start, serves the web app and the
 # MCP endpoint, and syncs your mailbox in the background. Your data is one
 # SQLite file, ./data/job-tracker.db next to this file, so it survives
-# rebuilds and a backup is a copy of that folder (README → "Back up").
+# rebuilds (README → "Back up").
 #
 # The app listens on 127.0.0.1 only, so nothing on your Wi-Fi can reach it.
 # `tailscale serve` publishes it to your tailnet over HTTPS (README →

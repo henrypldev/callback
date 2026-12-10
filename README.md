@@ -42,8 +42,20 @@ serve`, it runs in one Docker container instead (`compose.yaml`,
 the user the container runs as.
 
 Your data is one SQLite file, `data/job-tracker.db` in this folder
-(`data/` is git-ignored). To back it up, stop the app and copy the `data`
-folder; to restore, stop the app and put it back.
+(`data/` is git-ignored).
+
+### Back up
+
+```sh
+sqlite3 data/job-tracker.db ".backup backup-$(date +%F).db"
+```
+
+This is safe while the app runs (`sqlite3` ships with macOS). Don't copy
+the `.db` file with `cp` while the app runs: recent writes live in the
+`-wal` file next to it. To restore, `bun run serve:stop`, replace
+`data/job-tracker.db` with the backup (and delete any `-wal` and `-shm`
+files), then `bun run serve`. With Docker on a Mac, stop the app before
+opening the file from the host at all.
 
 | Command                   | What it does                                               |
 | ------------------------- | ---------------------------------------------------------- |
@@ -58,9 +70,9 @@ Earlier versions kept data in a Postgres container. After `git pull`, run
 `bun run import:postgres` once (Docker must be running for this step, since
 the old data is in a Docker volume), then `bun run serve`. The import stops the
 tracker, starts the old Postgres from its `job-tracker_pgdata` volume,
-copies every row into `data/job-tracker.db` in one transaction, and stops
-Postgres again. It refuses to write into a file that already has data, so
-running it twice is safe. The old volume is left alone; once you're happy,
+copies every row into a new `data/job-tracker.db`, and stops Postgres
+again. The file appears only once every row is copied, and the import
+refuses to run if it already exists, so running it twice is safe. The old volume is left alone; once you're happy,
 delete it with `docker volume rm job-tracker_pgdata`.
 
 ### Your mailbox (IMAP)
@@ -298,8 +310,8 @@ for new email" and the loop can't process the same mail.
 
 **SQLite, not Postgres.** This is personal software: one person, one
 process. SQLite runs inside that process and keeps everything in one file,
-so there's no database server to run, upgrade or connect to, a backup is a
-file copy, and the tests need no Docker. WAL mode lets a backup or the
+so there's no database server to run, upgrade or connect to, a backup is
+one command, and the tests need no Docker. WAL mode lets a backup or the
 `sqlite3` shell read while the app writes. The cost is that SQLite has one
 writer at a time and the driver is synchronous: a statement waiting for the
 lock would block the JavaScript thread, so the transaction holding it could
