@@ -1,4 +1,4 @@
-import type { ApplicationSummary, Interview } from './models'
+import type { ApplicationSummary, Interview } from '@job-tracker/contracts/models'
 
 export interface UpcomingRound {
   applicationId: string

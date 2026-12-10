@@ -76,9 +76,6 @@ export function looksJobRelated(msg: Pick<ParsedMessage, 'fromAddress' | 'subjec
   return KEYWORD_RE.test(msg.subject) || KEYWORD_RE.test(msg.text.slice(0, 5000))
 }
 
-/** Messages per .mbox import call. Each may need a classifier call, so small batches keep requests short. */
-export const IMPORT_BATCH = 15
-
 // Manual forwards
 
 /**

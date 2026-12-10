@@ -1,4 +1,4 @@
-import type { EmailIntent } from '@job-tracker/domain/types'
+import type { EmailIntent } from '@job-tracker/contracts/types'
 import { Effect, Layer } from 'effect'
 
 import { EmailClassifier } from './EmailClassifier'

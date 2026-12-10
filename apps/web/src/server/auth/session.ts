@@ -1,7 +1,12 @@
-import { randomToken, sha256 } from '@job-tracker/server/auth/crypto'
+import { NotSignedIn } from '@job-tracker/contracts/errors'
 import { ensureOwner, passwordRequired } from '@job-tracker/server/auth/owner'
-import { NotSignedIn } from '@job-tracker/server/errors'
-import { Store } from '@job-tracker/server/store/Store'
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  createSession,
+  deleteSession,
+  findSession,
+} from '@job-tracker/server/auth/session'
 import { deleteCookie, getCookie, getRequestHeader, getRequestUrl, setCookie } from '@tanstack/react-start/server'
 import { Effect } from 'effect'
 
@@ -14,22 +19,14 @@ import { Effect } from 'effect'
 // 2. Optionally, APP_PASSWORD. Without it, whoever reaches the app is the
 //    owner. With it, you sign in once per device and get a session cookie.
 //
-// Sessions: an opaque random token in an HttpOnly cookie, its SHA-256 in
-// the database.
+// Sessions are stored by @job-tracker/server/auth/session; this file sets
+// the cookie:
 //
 // - HttpOnly: page JavaScript (and any XSS) can't read the cookie.
 // - SameSite=Lax: the browser won't attach it to cross-site POSTs. (Server
 //   functions are also behind TanStack Start's CSRF check, which matters
 //   most when there's no password and so no cookie at all.)
 // - Secure when the request came in over https.
-// - Hashed at rest: the database only has sha256(token), so a DB leak can't
-//   be replayed as logins. No JWTs: we look the session up on every request
-//   anyway, and a row we can delete is a logout that really logs you out.
-
-const COOKIE = 'callback_session'
-const TTL_MS = 30 * 24 * 3600 * 1000
-/** Sliding expiry: renew when less than this is left, so active people stay signed in. */
-const RENEW_BELOW_MS = 15 * 24 * 3600 * 1000
 
 const cookieOptions = (maxAgeMs: number) => ({
   httpOnly: true,
@@ -41,14 +38,7 @@ const cookieOptions = (maxAgeMs: number) => ({
 })
 
 export const startSession = Effect.fn('startSession')(function* (userId: string) {
-  const store = yield* Store
-  const token = randomToken()
-  yield* store.createSession({
-    tokenHash: yield* Effect.promise(() => sha256(token)),
-    userId,
-    expiresAt: new Date(Date.now() + TTL_MS),
-  })
-  setCookie(COOKIE, token, cookieOptions(TTL_MS))
+  setCookie(SESSION_COOKIE, yield* createSession(userId), cookieOptions(SESSION_TTL_MS))
 })
 
 /** The signed-in user, or null. Renews the session when it's past halfway. */
@@ -56,22 +46,15 @@ export const currentUser = Effect.gen(function* () {
   if (!passwordRequired()) {
     return yield* ensureOwner
   }
-  const token = getCookie(COOKIE)
+  const token = getCookie(SESSION_COOKIE)
   if (!token) {
     return null
   }
-  const store = yield* Store
-  const tokenHash = yield* Effect.promise(() => sha256(token))
-  const now = new Date()
-  const found = yield* store.findSession(tokenHash, now)
-  if (!found) {
-    return null
+  const found = yield* findSession(token)
+  if (found?.renewed) {
+    setCookie(SESSION_COOKIE, token, cookieOptions(SESSION_TTL_MS))
   }
-  if (found.expiresAt.getTime() - now.getTime() < RENEW_BELOW_MS) {
-    yield* store.extendSession(tokenHash, new Date(now.getTime() + TTL_MS))
-    setCookie(COOKIE, token, cookieOptions(TTL_MS))
-  }
-  return found.user
+  return found?.user ?? null
 })
 
 export const requireUser = currentUser.pipe(
@@ -79,10 +62,9 @@ export const requireUser = currentUser.pipe(
 )
 
 export const endSession = Effect.gen(function* () {
-  const token = getCookie(COOKIE)
+  const token = getCookie(SESSION_COOKIE)
   if (token) {
-    const store = yield* Store
-    yield* store.deleteSession(yield* Effect.promise(() => sha256(token)))
+    yield* deleteSession(token)
   }
-  deleteCookie(COOKIE, { path: '/' })
+  deleteCookie(SESSION_COOKIE, { path: '/' })
 })

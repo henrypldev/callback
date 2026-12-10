@@ -74,6 +74,21 @@ export type MailProviderKind = (typeof MAIL_PROVIDERS)[number]
 export const MAILBOX_STATUSES = ['active', 'login_failed'] as const
 export type MailboxStatus = (typeof MAILBOX_STATUSES)[number]
 
+/**
+ * What a bearer token may do. `agent` is for AI agents: read and edit, but
+ * no deletes, merges, mailbox or tokens, because an agent can be steered by
+ * text it reads. `full` is for your own devices (the mobile app): anything
+ * the web app can do.
+ */
+export const TOKEN_ACCESS = ['agent', 'full'] as const
+export type TokenAccess = (typeof TOKEN_ACCESS)[number]
+
+/** Keep this much email body text. Plenty for classification; bodies are never stored. */
+export const MAX_TEXT = 8000
+
+/** Messages per .mbox import request. Each may need a classifier call, so small batches keep requests short. */
+export const IMPORT_BATCH = 15
+
 /** Type guard for the literal unions above, e.g. `isOneOf(APPLICATION_STATUSES)(value)`. */
 export const isOneOf =
   <T extends string>(values: ReadonlyArray<T>) =>
