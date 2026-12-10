@@ -1,16 +1,19 @@
-import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute, useLoaderData, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
+import { AgentTokens } from '~/components/AgentTokens'
 import { PickStartDate } from '~/components/MailboxOnboarding'
 import { formatDay } from '~/components/status'
 import { MailIcon, SendIcon } from '~/components/ui/icons'
 import { errorMessage } from '~/lib/form'
 import { rescanMailbox, signOut, syncNow } from '~/server/account'
 import type { MailboxView, Viewer } from '~/server/account'
+import { listAgentTokens } from '~/server/agents'
 
 export const Route = createFileRoute('/settings')({
+  loader: () => listAgentTokens(),
   component: Settings,
 })
 
@@ -19,6 +22,7 @@ function Settings() {
   const router = useRouter()
   const navigate = useNavigate()
   const logout = useServerFn(signOut)
+  const agentTokens = useLoaderData({ from: '/settings' })
 
   return (
     <div className="space-y-10">
@@ -56,6 +60,11 @@ function Settings() {
             </Button>
           </div>
         </div>
+      </section>
+
+      <section>
+        <h2 className="cb-section">Agents (MCP)</h2>
+        <AgentTokens tokens={agentTokens} />
       </section>
 
       {viewer.passwordRequired && (

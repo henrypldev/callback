@@ -5,14 +5,24 @@ import { Effect, Layer, Schema } from 'effect'
 import { Pool } from 'pg'
 
 import { UNKNOWN_ROLE } from '~/domain/emailPlan'
-import type { Mailbox, User } from '~/domain/models'
+import type { AgentToken, Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
 
-import { ApplicationNotFound, DatabaseError } from '../../errors'
+import { ApplicationNotFound, DatabaseError, InterviewNotFound } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
-import { applications, emails, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
+import {
+  agentTokens,
+  applications,
+  emails,
+  interviews,
+  mailboxes,
+  schema,
+  sessions,
+  statusEvents,
+  users,
+} from './schema'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -155,6 +165,37 @@ export function makePostgresStore(db: Db): StoreShape {
 
     deleteSession: (tokenHash) =>
       query(() => db.delete(sessions).where(eq(sessions.tokenHash, tokenHash))).pipe(Effect.asVoid),
+
+    // Agent tokens
+
+    createAgentToken: (token) =>
+      query(() => db.insert(agentTokens).values(token).returning()).pipe(
+        Effect.map((rows) => toAgentToken(single(rows))),
+      ),
+
+    listAgentTokens: (userId) =>
+      query(() =>
+        db.select().from(agentTokens).where(eq(agentTokens.userId, userId)).orderBy(desc(agentTokens.createdAt)),
+      ).pipe(Effect.map((rows) => rows.map(toAgentToken))),
+
+    useAgentToken: (tokenHash, now) =>
+      query(async () => {
+        const [row] = await db
+          .update(agentTokens)
+          .set({ lastUsedAt: now })
+          .where(eq(agentTokens.tokenHash, tokenHash))
+          .returning({ id: agentTokens.id, userId: agentTokens.userId })
+        if (!row) {
+          return null
+        }
+        const [user] = await db.select().from(users).where(eq(users.id, row.userId))
+        return user ? { user: toUser(user), tokenId: row.id } : null
+      }),
+
+    deleteAgentToken: (userId, id) =>
+      query(() => db.delete(agentTokens).where(and(eq(agentTokens.id, id), eq(agentTokens.userId, userId)))).pipe(
+        Effect.asVoid,
+      ),
 
     markOnboarded: (userId, at) =>
       query(() =>
@@ -384,8 +425,9 @@ export function makePostgresStore(db: Db): StoreShape {
         db
           .update(interviews)
           .set(patch)
-          .where(ownInterview(db, userId, id)),
-      ).pipe(Effect.asVoid),
+          .where(ownInterview(db, userId, id))
+          .returning({ id: interviews.id }),
+      ).pipe(Effect.flatMap((rows) => (rows.length ? Effect.void : Effect.fail(new InterviewNotFound({ id }))))),
 
     deleteInterview: (userId, id) =>
       query(() => db.delete(interviews).where(ownInterview(db, userId, id))).pipe(Effect.asVoid),
@@ -528,6 +570,10 @@ export function makePostgresStore(db: Db): StoreShape {
         }),
       ),
   }
+}
+
+function toAgentToken(row: typeof agentTokens.$inferSelect): AgentToken {
+  return { id: row.id, name: row.name, hint: row.hint, lastUsedAt: row.lastUsedAt, createdAt: row.createdAt }
 }
 
 function toUser(row: typeof users.$inferSelect): User {
