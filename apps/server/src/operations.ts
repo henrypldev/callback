@@ -9,7 +9,7 @@ import { Store } from './store'
 import type { ApplicationPatch, NewInterview } from './store'
 
 // Operations with a rule attached, shared by every way in: the HTTP API
-// (./api), the web app's server functions and AI agents over MCP (./mcp). Each takes
+// (./api) and AI agents over MCP (./mcp). Each takes
 // the user id from whoever authenticated the caller. Plain reads and
 // one-call writes go straight to the Store instead.
 

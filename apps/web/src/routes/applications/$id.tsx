@@ -1,8 +1,9 @@
+import type { MergeTarget } from '@job-tracker/contracts/api'
+import type { ApplicationDetail as ApplicationDetailModel } from '@job-tracker/contracts/models'
 import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { EmailIntent } from '@job-tracker/contracts/types'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -22,32 +23,22 @@ import { MergeDialog } from '~/components/MergeDialog'
 import { Page, useNow } from '~/components/Shell'
 import { CalendarTile, StatusPicker, StatusPill, StatusTile, formatDay } from '~/components/status'
 import { CheckIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
+import { api } from '~/lib/api'
 import { errorMessage } from '~/lib/form'
-import {
-  addInterview,
-  deleteApplication,
-  deleteInterview,
-  getApplication,
-  listMergeTargets,
-  mergeApplication,
-  setApplicationStatus,
-  updateApplication,
-  updateInterview,
-} from '~/server/applications'
 
 export const Route = createFileRoute('/applications/$id')({
   loader: async ({ params }) => {
     const [app, mergeTargets] = await Promise.all([
-      getApplication({ data: { id: params.id } }),
-      listMergeTargets({ data: { id: params.id } }),
+      api((c) => c.applications.get({ params })),
+      api((c) => c.applications.mergeTargets({ params })),
     ])
     return { app, mergeTargets }
   },
   component: ApplicationDetail,
 })
 
-type App = Awaited<ReturnType<typeof getApplication>>
-type MergeTargets = Awaited<ReturnType<typeof listMergeTargets>>
+type App = ApplicationDetailModel
+type MergeTargets = ReadonlyArray<typeof MergeTarget.Type>
 
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value], status: value }))
 
@@ -57,12 +48,6 @@ function ApplicationDetail() {
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const setStatus = useServerFn(setApplicationStatus)
-  const update = useServerFn(updateApplication)
-  const add = useServerFn(addInterview)
-  const updateRound = useServerFn(updateInterview)
-  const removeRound = useServerFn(deleteInterview)
-  const merge = useServerFn(mergeApplication)
   const now = useNow()
   const next =
     now === null
@@ -74,7 +59,7 @@ function ApplicationDetail() {
   // After any write, re-run this route's loader so the UI reflects the DB.
   const refresh = () => router.invalidate()
   const mergeInto = async (targetId: string) => {
-    await merge({ data: { sourceId: app.id, targetId } })
+    await api((c) => c.applications.merge({ params: { id: app.id }, payload: { targetId } }))
     await navigate({ to: '/applications/$id', params: { id: targetId } })
   }
   const knownRole = app.role !== UNKNOWN_ROLE
@@ -118,7 +103,7 @@ function ApplicationDetail() {
               initial={app}
               onCancel={() => setEditing(false)}
               onSave={async (values) => {
-                await update({ data: { ...values, id: app.id } })
+                await api((c) => c.applications.update({ params: { id: app.id }, payload: values }))
                 setEditing(false)
                 await refresh()
               }}
@@ -167,7 +152,7 @@ function ApplicationDetail() {
                       onValueChange={async (status) => {
                         setError(null)
                         try {
-                          await setStatus({ data: { id: app.id, status } })
+                          await api((c) => c.applications.setStatus({ params: { id: app.id }, payload: { status } }))
                         } catch (error_) {
                           setError(errorMessage(error_))
                           throw error_
@@ -180,17 +165,25 @@ function ApplicationDetail() {
                 <Interviews
                   interviews={app.interviews}
                   onAdd={async (round) => {
-                    await add({ data: { applicationId: app.id, outcome: 'scheduled', ...round } })
+                    await api((c) =>
+                      c.applications.addInterview({
+                        params: { id: app.id },
+                        payload: { outcome: 'scheduled', ...round },
+                      }),
+                    )
                     await refresh()
                   }}
                   onOutcome={async (i, outcome) => {
-                    await updateRound({
-                      data: { id: i.id, kind: i.kind, notes: i.notes, scheduledAt: i.scheduledAt, outcome },
-                    })
+                    await api((c) =>
+                      c.interviews.update({
+                        params: { id: i.id },
+                        payload: { kind: i.kind, notes: i.notes, scheduledAt: i.scheduledAt, outcome },
+                      }),
+                    )
                     await refresh()
                   }}
                   onRemove={async (i) => {
-                    await removeRound({ data: { id: i.id } })
+                    await api((c) => c.interviews.delete({ params: { id: i.id } }))
                     await refresh()
                   }}
                 />
@@ -222,7 +215,6 @@ function Details({
   onMerge: (targetId: string) => Promise<void>
 }) {
   const navigate = useNavigate()
-  const remove = useServerFn(deleteApplication)
   return (
     <aside aria-label="Details" className="cb-detail__aside">
       <dl className="cb-facts">
@@ -288,7 +280,7 @@ function Details({
               value="confirm"
               data-agent-confirm={`Deletes ${app.company} with its interviews and history`}
               action={async () => {
-                await remove({ data: { id: app.id } })
+                await api((c) => c.applications.delete({ params: { id: app.id } }))
                 await navigate({ to: '/' })
               }}
               render={(props, state) => (

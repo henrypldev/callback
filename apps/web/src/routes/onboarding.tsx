@@ -1,7 +1,8 @@
-import { Link, createFileRoute, useRouteContext } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 
 import { Brand } from '~/components/Brand'
 import { ConfigureMailbox, PickStartDate, STEP_TITLES, Syncing, onboardingStep } from '~/components/MailboxOnboarding'
+import { useViewer } from '~/lib/viewer'
 
 // Three steps, each shown only once the one before it is done:
 //   1. a mailbox: IMAP settings live in .env, so this step only explains
@@ -14,7 +15,7 @@ export const Route = createFileRoute('/onboarding')({
 })
 
 function Onboarding() {
-  const { viewer } = useRouteContext({ from: '__root__' })
+  const viewer = useViewer()
   const mailbox = viewer.mailbox
   const step = onboardingStep(mailbox)
   return (

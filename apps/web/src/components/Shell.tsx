@@ -1,3 +1,4 @@
+import type { Viewer } from '@job-tracker/contracts/api'
 import type { ApplicationSummary } from '@job-tracker/contracts/models'
 import { STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
@@ -16,7 +17,6 @@ import { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_NAME } from '~/brand'
-import type { Viewer } from '~/server/account'
 
 import { STATUS_LOOK, StatusTile } from './status'
 import { GearIcon, HomeIcon, MailIcon, PlugIcon, PlusIcon, SearchIcon } from './ui/icons'

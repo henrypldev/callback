@@ -1,18 +1,23 @@
 import type { AgentToken } from '@job-tracker/contracts/models'
+import type { TokenAccess } from '@job-tracker/contracts/types'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
 import { useState, useSyncExternalStore } from 'react'
 
+import { api } from '~/lib/api'
 import { errorMessage } from '~/lib/form'
-import { createAgentToken, revokeAgentToken } from '~/server/agents'
 
 import { AgentSetup } from './AgentSetup'
 import { formatDay } from './status'
-import { TextField } from './ui/fields'
+import { SelectField, TextField } from './ui/fields'
 import { LockIcon } from './ui/icons'
 
 /** The page's origin never changes while it's open. */
+const ACCESS_OPTIONS: ReadonlyArray<{ value: TokenAccess; label: string }> = [
+  { value: 'agent', label: 'Agent: read and edit' },
+  { value: 'full', label: 'Device: everything' },
+]
+
 const noSubscription = () => () => {}
 
 /**
@@ -20,11 +25,10 @@ const noSubscription = () => () => {}
  * that unlock it. A new token is shown once and filled into the setup; after
  * that only its last four characters are known.
  */
-export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
+export function AgentTokens({ tokens }: { tokens: ReadonlyArray<AgentToken> }) {
   const router = useRouter()
-  const create = useServerFn(createAgentToken)
-  const revoke = useServerFn(revokeAgentToken)
   const [name, setName] = useState('')
+  const [access, setAccess] = useState<TokenAccess>('agent')
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,9 +44,10 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
     setBusy(true)
     setError(null)
     try {
-      const result = await create({ data: { name } })
+      const result = await api((c) => c.tokens.create({ payload: { name, access } }))
       setCreated({ name: result.name, token: result.token })
       setName('')
+      setAccess('agent')
       await router.invalidate()
     } catch (error_) {
       setError(errorMessage(error_))
@@ -54,7 +59,7 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
   async function remove(id: string) {
     setError(null)
     try {
-      await revoke({ data: { id } })
+      await api((c) => c.tokens.revoke({ params: { id } }))
       await router.invalidate()
     } catch (error_) {
       setError(errorMessage(error_))
@@ -71,8 +76,9 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
             Tokens <span className="cb-section__count">{tokens.length}</span>
           </h2>
           <p className="text-body text-secondary">
-            Each agent needs its own token. It can list and edit applications, change statuses and add interview rounds,
-            but can’t delete anything.
+            Each agent needs its own token. An agent token can list and edit applications, change statuses and add
+            interview rounds, but can’t delete anything. A device token, for your own phone app or scripts on the HTTP
+            API, can do everything this site can.
           </p>
         </div>
         <div className="cb-group">
@@ -84,6 +90,13 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
               value={name}
               onChange={(e) => setName(e.currentTarget.value)}
               required
+            />
+            <SelectField
+              className="min-w-48"
+              label="Access"
+              items={ACCESS_OPTIONS}
+              value={access}
+              onValueChange={setAccess}
             />
             <Button
               type="submit"
@@ -123,7 +136,8 @@ export function AgentTokens({ tokens }: { tokens: Array<AgentToken> }) {
                 <div className="cb-row__main">
                   <p className="text-body font-medium">{token.name}</p>
                   <p className="cb-row__meta">
-                    …{token.hint} · created {formatDay(token.createdAt)} ·{' '}
+                    …{token.hint} · {token.access === 'full' ? 'device' : 'agent'} · created{' '}
+                    {formatDay(token.createdAt)} ·{' '}
                     {token.lastUsedAt ? `used ${formatDay(token.lastUsedAt)}` : 'never used'}
                   </p>
                 </div>

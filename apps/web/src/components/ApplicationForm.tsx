@@ -1,10 +1,10 @@
+import type { ApplicationInput } from '@job-tracker/contracts/api'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '@job-tracker/contracts/types'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { errorMessage, formChoice, formText } from '~/lib/form'
-import type { ApplicationInput } from '~/server/applications'
 
 import { DateField, SelectField, TextField, TextareaField } from './ui/fields'
 
