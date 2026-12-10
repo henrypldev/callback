@@ -2,16 +2,16 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, or, sql } 
 import { drizzle } from 'drizzle-orm/node-postgres'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
-import { Client } from 'pg'
+import { Pool } from 'pg'
 
-import type { Inbox } from '~/domain/models'
+import type { Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
 
 import { ApplicationNotFound, DatabaseError } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, StatusChange, StoreShape } from '../Store'
-import { applications, emails, inboxes, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
+import { applications, emails, interviews, mailboxes, schema, sessions, statusEvents, users } from './schema'
 
 type Db = NodePgDatabase<typeof schema>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -114,21 +114,12 @@ export function makePostgresStore(db: Db): StoreShape {
     upsertUser: (profile) =>
       query(() =>
         db.transaction(async (tx) => {
-          const [found] = await tx
-            .select()
-            .from(users)
-            .where(profile.googleSub ? eq(users.googleSub, profile.googleSub) : eq(users.email, profile.email))
+          const [found] = await tx.select().from(users).where(eq(users.email, profile.email))
           if (found) {
-            return single(
-              await tx
-                .update(users)
-                .set({ email: profile.email, name: profile.name, avatarUrl: profile.avatarUrl })
-                .where(eq(users.id, found.id))
-                .returning(),
-            )
+            return single(await tx.update(users).set({ name: profile.name }).where(eq(users.id, found.id)).returning())
           }
           const user = single(await tx.insert(users).values(profile).returning())
-          // Whoever signs in first inherits data entered before accounts existed.
+          // Whoever comes first inherits data entered before accounts existed.
           const [legacy] = await tx.delete(users).where(eq(users.id, LEGACY_OWNER_ID)).returning({ id: users.id })
           if (legacy) {
             await tx.update(applications).set({ userId: user.id }).where(eq(applications.userId, LEGACY_OWNER_ID))
@@ -136,7 +127,7 @@ export function makePostgresStore(db: Db): StoreShape {
           }
           return user
         }),
-      ),
+      ).pipe(Effect.map(toUser)),
 
     createSession: (session) => query(() => db.insert(sessions).values(session)).pipe(Effect.asVoid),
 
@@ -151,14 +142,7 @@ export function makePostgresStore(db: Db): StoreShape {
         Effect.map(([row]) =>
           row
             ? {
-                user: {
-                  id: row.user.id,
-                  email: row.user.email,
-                  name: row.user.name,
-                  avatarUrl: row.user.avatarUrl,
-                  onboardedAt: row.user.onboardedAt,
-                  createdAt: row.user.createdAt,
-                },
+                user: toUser(row.user),
                 expiresAt: row.expiresAt,
               }
             : null,
@@ -190,12 +174,11 @@ export function makePostgresStore(db: Db): StoreShape {
       query(() =>
         db.transaction(async (tx) => {
           const [existing] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, c.userId)).for('update')
-          if (existing && existing.address === c.address) {
-            // Reconnecting the same inbox (e.g. after access expired): keep progress.
+          if (existing && existing.address === c.address && existing.provider === c.provider) {
             return single(
               await tx
                 .update(mailboxes)
-                .set({ refreshTokenEnc: c.refreshTokenEnc, status: 'active', lastError: null })
+                .set({ status: 'active', lastError: null })
                 .where(eq(mailboxes.id, existing.id))
                 .returning(),
             )
@@ -207,16 +190,20 @@ export function makePostgresStore(db: Db): StoreShape {
         }),
       ).pipe(Effect.map(toMailbox)),
 
-    disconnectMailbox: (userId) =>
-      query(() =>
-        db.delete(mailboxes).where(eq(mailboxes.userId, userId)).returning({ token: mailboxes.refreshTokenEnc }),
-      ).pipe(Effect.map(([row]) => row?.token ?? null)),
-
     startMailboxSync: (userId, startDate) =>
       query(() =>
         db
           .update(mailboxes)
-          .set({ startDate, cursor: startDate, scanned: 0, matched: 0, lastError: null })
+          .set({
+            startDate,
+            uidValidity: null,
+            lastUid: null,
+            cursor: null,
+            remaining: 0,
+            scanned: 0,
+            matched: 0,
+            lastError: null,
+          })
           .where(eq(mailboxes.userId, userId)),
       ).pipe(Effect.asVoid),
 
@@ -229,20 +216,22 @@ export function makePostgresStore(db: Db): StoreShape {
             and(
               eq(mailboxes.userId, userId),
               eq(mailboxes.status, 'active'),
-              isNotNull(mailboxes.cursor),
+              isNotNull(mailboxes.startDate),
               or(isNull(mailboxes.leaseUntil), lt(mailboxes.leaseUntil, now)),
             ),
           )
           .returning(),
-      ).pipe(Effect.map(([row]) => (row ? { ...toMailbox(row), refreshTokenEnc: row.refreshTokenEnc } : null))),
+      ).pipe(Effect.map(([row]) => (row ? toMailbox(row) : null))),
 
     recordSyncProgress: (mailboxId, p) =>
       query(() =>
         db
           .update(mailboxes)
           .set({
-            cursor: p.cursor,
-            windowSeconds: p.windowSeconds,
+            uidValidity: p.uidValidity,
+            lastUid: p.lastUid,
+            cursor: p.cursor ? sql`greatest(${mailboxes.cursor}, ${p.cursor})` : sql`${mailboxes.cursor}`,
+            remaining: p.remaining,
             scanned: sql`${mailboxes.scanned} + ${p.scannedDelta}`,
             matched: sql`${mailboxes.matched} + ${p.matchedDelta}`,
           })
@@ -260,92 +249,6 @@ export function makePostgresStore(db: Db): StoreShape {
             status: outcome.status ?? sql`${mailboxes.status}`,
           })
           .where(eq(mailboxes.id, mailboxId)),
-      ).pipe(Effect.asVoid),
-
-    listMailboxesToSync: (when, limit) =>
-      query(() =>
-        db
-          .select({ userId: mailboxes.userId })
-          .from(mailboxes)
-          .where(
-            and(
-              eq(mailboxes.status, 'active'),
-              isNotNull(mailboxes.cursor),
-              or(isNull(mailboxes.leaseUntil), lt(mailboxes.leaseUntil, when.now)),
-              or(
-                lt(mailboxes.cursor, when.behindBefore),
-                isNull(mailboxes.lastSyncedAt),
-                lt(mailboxes.lastSyncedAt, when.idleBefore),
-              ),
-            ),
-          )
-          .orderBy(sql`${mailboxes.lastSyncedAt} asc nulls first`)
-          .limit(limit),
-      ).pipe(Effect.map((rows) => rows.map((r) => r.userId))),
-
-    // Forwarding inbox
-
-    getInbox: (userId) =>
-      query(() => db.select().from(inboxes).where(eq(inboxes.userId, userId))).pipe(
-        Effect.map(([row]) => (row ? toInbox(row) : null)),
-      ),
-
-    ensureInbox: (userId, token) =>
-      query(async () => {
-        // Insert-or-nothing, then read: two tabs loading at once both end up
-        // with the same row instead of one failing on the unique index.
-        await db.insert(inboxes).values({ userId, token }).onConflictDoNothing({ target: inboxes.userId })
-        return single(await db.select().from(inboxes).where(eq(inboxes.userId, userId)))
-      }).pipe(Effect.map(toInbox)),
-
-    findInboxByToken: (token) =>
-      query(() => db.select().from(inboxes).where(eq(inboxes.token, token))).pipe(
-        Effect.map(([row]) => (row ? toInbox(row) : null)),
-      ),
-
-    rotateInbox: (userId, token) =>
-      query(async () =>
-        single(
-          await db
-            .update(inboxes)
-            .set({
-              token,
-              forwardingCode: null,
-              forwardingUrl: null,
-              forwardingRequestedBy: null,
-              forwardingRequestedAt: null,
-              forwardingConfirmedAt: null,
-            })
-            .where(eq(inboxes.userId, userId))
-            .returning(),
-        ),
-      ).pipe(Effect.map(toInbox)),
-
-    recordInboxDelivery: (inboxId, d) =>
-      query(() =>
-        db
-          .update(inboxes)
-          .set({
-            received: sql`${inboxes.received} + 1`,
-            matched: sql`${inboxes.matched} + ${d.matched ? 1 : 0}`,
-            lastReceivedAt: sql`greatest(${inboxes.lastReceivedAt}, ${d.at})`,
-            lastForwardedBy: d.forwardedBy ?? sql`${inboxes.lastForwardedBy}`,
-          })
-          .where(eq(inboxes.id, inboxId)),
-      ).pipe(Effect.asVoid),
-
-    recordForwardingRequest: (inboxId, r) =>
-      query(() =>
-        db
-          .update(inboxes)
-          .set({
-            forwardingCode: r.code,
-            forwardingUrl: r.url,
-            forwardingRequestedBy: r.requestedBy,
-            forwardingRequestedAt: r.at,
-            forwardingConfirmedAt: r.confirmedAt,
-          })
-          .where(eq(inboxes.id, inboxId)),
       ).pipe(Effect.asVoid),
 
     // Applications
@@ -588,7 +491,11 @@ export function makePostgresStore(db: Db): StoreShape {
   }
 }
 
-function toMailbox(row: typeof mailboxes.$inferSelect) {
+function toUser(row: typeof users.$inferSelect): User {
+  return { id: row.id, email: row.email, name: row.name, onboardedAt: row.onboardedAt, createdAt: row.createdAt }
+}
+
+function toMailbox(row: typeof mailboxes.$inferSelect): Mailbox {
   return {
     id: row.id,
     userId: row.userId,
@@ -596,8 +503,10 @@ function toMailbox(row: typeof mailboxes.$inferSelect) {
     address: row.address,
     status: row.status,
     startDate: row.startDate,
+    uidValidity: row.uidValidity,
+    lastUid: row.lastUid,
     cursor: row.cursor,
-    windowSeconds: row.windowSeconds,
+    remaining: row.remaining,
     scanned: row.scanned,
     matched: row.matched,
     lastSyncedAt: row.lastSyncedAt,
@@ -606,53 +515,28 @@ function toMailbox(row: typeof mailboxes.$inferSelect) {
   }
 }
 
-function toInbox(row: typeof inboxes.$inferSelect): Inbox {
-  return {
-    id: row.id,
-    userId: row.userId,
-    token: row.token,
-    received: row.received,
-    matched: row.matched,
-    lastReceivedAt: row.lastReceivedAt,
-    lastForwardedBy: row.lastForwardedBy,
-    forwardingRequest: row.forwardingRequestedAt
-      ? {
-          code: row.forwardingCode,
-          url: row.forwardingUrl,
-          requestedBy: row.forwardingRequestedBy,
-          at: row.forwardingRequestedAt,
-          confirmedAt: row.forwardingConfirmedAt,
-        }
-      : null,
-    createdAt: row.createdAt,
-  }
-}
-
 /**
  * Layer that provides `Store` backed by any Postgres.
  *
- * `acquireRelease` ties the connection to the Layer's scope: it's opened
- * when the layer is built and closed when the program using it finishes,
- * success or failure. We build this layer once per request (see
- * ../../runtime.ts) because Workers can't keep sockets open between
- * requests. On Cloudflare the connection string points at Hyperdrive, which
- * keeps the real pool to PlanetScale warm, so per-request connects are cheap.
+ * The app is one long-running process, so the layer is built once (see
+ * ../../runtime.ts) and holds a small connection pool for its lifetime.
+ * `acquireRelease` closes the pool when the runtime is disposed (shutdown).
  */
 export const PostgresStoreLayer = (connectionString: string) =>
   Layer.effect(
     Store,
     Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(
-        Effect.tryPromise({
-          try: async () => {
-            const c = new Client({ connectionString })
-            await c.connect()
-            return c
-          },
-          catch: (cause) => new DatabaseError({ cause }),
+      const pool = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const p = new Pool({ connectionString, max: 5 })
+          // An idle connection dropping (Postgres restarted) emits 'error';
+          // unhandled, that would crash the process. The pool reconnects on
+          // the next query, so logging is enough.
+          p.on('error', (error) => Effect.runFork(Effect.logWarning('Postgres pool error', error)))
+          return p
         }),
-        (c) => Effect.promise(() => c.end()).pipe(Effect.ignore),
+        (p) => Effect.promise(() => p.end()).pipe(Effect.ignore),
       )
-      return Store.of(makePostgresStore(drizzle(client, { schema })))
+      return Store.of(makePostgresStore(drizzle(pool, { schema })))
     }),
   )

@@ -1,9 +1,8 @@
 import { defineConfig } from 'drizzle-kit'
 
 // `bun run db:generate` diffs schema.ts against ./migrations and writes SQL.
-// `bun run db:migrate` applies pending migrations to DATABASE_URL (local
-// Postgres in dev, the PlanetScale direct connection string for prod).
-// Migrations go straight to Postgres, not through Hyperdrive.
+// `bun run db:migrate` applies pending migrations to DATABASE_URL (the dev
+// Postgres). In Docker the app applies them itself on start (server/main.ts).
 export default defineConfig({
   dialect: 'postgresql',
   schema: './src/server/store/postgres/schema.ts',

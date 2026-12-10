@@ -10,12 +10,7 @@ import type { NewEmail, StoreShape } from './Store'
 type Setup = { layer: Layer.Layer<Store>; reset: () => Promise<void>; close: () => Promise<void> }
 type RecordPlan = Extract<EmailPlan, { kind: 'record' }>
 
-const profile = (who: string) => ({
-  googleSub: `sub-${who}`,
-  email: `${who}@example.com`,
-  name: who,
-  avatarUrl: null,
-})
+const profile = (who: string) => ({ email: `${who}@example.com`, name: who })
 
 const base = {
   company: 'Acme',
@@ -25,7 +20,7 @@ const base = {
 }
 
 const email = (id: string, overrides: Partial<NewEmail> = {}): NewEmail => ({
-  provider: 'gmail',
+  provider: 'inbound',
   providerMessageId: id,
   threadId: null,
   fromAddress: 'talent@acme.com',
@@ -224,20 +219,20 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
       expect(await invite('m3', 't2')).toMatchObject({ interviewAdded: true })
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.interviews.map((i) => i.round)).toEqual([1, 2])
-      expect(await run((s) => s.findThreadApplication(me, 'gmail', 't1'))).toBe(app.id)
-      expect(await run((s) => s.knownMessageIds(me, 'gmail', ['m1', 'm9']))).toEqual(new Set(['m1']))
+      expect(await run((s) => s.findThreadApplication(me, 'inbound', 't1'))).toBe(app.id)
+      expect(await run((s) => s.knownMessageIds(me, 'inbound', ['m1', 'm9']))).toEqual(new Set(['m1']))
     })
 
     it('stores unmatched job emails without an application', async () => {
       const result = await run((s) => s.applyEmail(me, email('m1'), plan({})))
       expect(result).toMatchObject({ kind: 'recorded', applicationId: null })
-      expect(await run((s) => s.knownMessageIds(me, 'gmail', ['m1']))).toEqual(new Set(['m1']))
+      expect(await run((s) => s.knownMessageIds(me, 'inbound', ['m1']))).toEqual(new Set(['m1']))
       // Message ids are per mailbox: someone else's m1 is a different email.
       const other = (await run((s) => s.upsertUser(profile('other')))).id
       expect(await run((s) => s.applyEmail(other, email('m1'), plan({})))).toMatchObject({ kind: 'recorded' })
     })
 
-    it('finds users by Google id and keeps sessions until they expire', async () => {
+    it('finds users by email and keeps sessions until they expire', async () => {
       const again = await run((s) => s.upsertUser({ ...profile('me'), name: 'Renamed' }))
       expect(again.id).toBe(me)
       expect(again.name).toBe('Renamed')
@@ -260,84 +255,51 @@ export function storeContract(name: string, enabled: boolean, setup: () => Promi
     it('leases a mailbox to one sync run at a time', async () => {
       const now = new Date('2026-12-01T00:00:00Z')
       const later = (ms: number) => new Date(now.getTime() + ms)
-      await run((s) =>
-        s.connectMailbox({ userId: me, provider: 'gmail', address: 'me@gmail.com', refreshTokenEnc: 'enc1' }),
-      )
+      const connect = (address: string) => run((s) => s.connectMailbox({ userId: me, provider: 'imap', address }))
+      await connect('imap.example.com/me/INBOX')
       // Not started yet: nothing to sync.
       expect(await run((s) => s.claimMailbox(me, now, later(60_000)))).toBeNull()
 
       await run((s) => s.startMailboxSync(me, new Date('2026-09-01T00:00:00Z')))
-      const when = { now, behindBefore: later(-600_000), idleBefore: later(-600_000) }
-      expect(await run((s) => s.listMailboxesToSync(when, 10))).toEqual([me])
-
       const claimed = await run((s) => s.claimMailbox(me, now, later(60_000)))
-      expect(claimed).toMatchObject({ refreshTokenEnc: 'enc1', cursor: new Date('2026-09-01T00:00:00Z') })
+      expect(claimed).toMatchObject({ startDate: new Date('2026-09-01T00:00:00Z'), lastUid: null })
       expect(await run((s) => s.claimMailbox(me, later(1000), later(61_000)))).toBeNull()
-      expect(await run((s) => s.listMailboxesToSync({ ...when, now: later(1000) }, 10))).toEqual([])
 
+      const progress = { uidValidity: '7', remaining: 3, scannedDelta: 5, matchedDelta: 2 }
       await run((s) =>
-        s.recordSyncProgress(claimed?.id ?? '', {
-          cursor: new Date('2026-10-01T00:00:00Z'),
-          windowSeconds: 3600,
-          scannedDelta: 5,
-          matchedDelta: 2,
-        }),
+        s.recordSyncProgress(claimed?.id ?? '', { ...progress, lastUid: 40, cursor: new Date('2026-10-01') }),
+      )
+      // An older message in a later batch never moves "scanned up to" back.
+      await run((s) =>
+        s.recordSyncProgress(claimed?.id ?? '', { ...progress, lastUid: 45, cursor: new Date('2026-09-15') }),
       )
       await run((s) => s.releaseMailbox(claimed?.id ?? '', { syncedAt: now, error: null }))
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({
+        uidValidity: '7',
+        lastUid: 45,
+        cursor: new Date('2026-10-01'),
+        remaining: 3,
+        scanned: 10,
+        matched: 4,
+      })
       // An expired lease can be taken over, too.
       expect(await run((s) => s.claimMailbox(me, later(1000), later(2000)))).not.toBeNull()
       expect(await run((s) => s.claimMailbox(me, later(3000), later(4000)))).not.toBeNull()
 
-      // Reconnecting the same address keeps progress; a different one starts over.
-      await run((s) =>
-        s.connectMailbox({ userId: me, provider: 'gmail', address: 'me@gmail.com', refreshTokenEnc: 'enc2' }),
-      )
-      expect(await run((s) => s.getMailbox(me))).toMatchObject({ scanned: 5, matched: 2, windowSeconds: 3600 })
-      await run((s) =>
-        s.connectMailbox({ userId: me, provider: 'gmail', address: 'new@gmail.com', refreshTokenEnc: 'enc3' }),
-      )
-      expect(await run((s) => s.getMailbox(me))).toMatchObject({ address: 'new@gmail.com', scanned: 0, cursor: null })
+      // A refused login parks it until the app reconnects it at startup.
+      await run((s) => s.releaseMailbox(claimed?.id ?? '', { syncedAt: now, error: 'no', status: 'login_failed' }))
+      expect(await run((s) => s.claimMailbox(me, later(10_000), later(11_000)))).toBeNull()
+      await connect('imap.example.com/me/INBOX')
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({ status: 'active', lastError: null, scanned: 10 })
 
-      expect(await run((s) => s.disconnectMailbox(me))).toBe('enc3')
-      expect(await run((s) => s.getMailbox(me))).toBeNull()
-    })
-
-    it('keeps one forwarding inbox per person, found by token', async () => {
-      const first = await run((s) => s.ensureInbox(me, 'tokenaaaaaaa'))
-      // A second call (another tab, a retry) returns the same inbox and ignores the new token.
-      expect(await run((s) => s.ensureInbox(me, 'tokenbbbbbbb'))).toMatchObject({ id: first.id, token: 'tokenaaaaaaa' })
-      expect(await run((s) => s.findInboxByToken('tokenaaaaaaa'))).toMatchObject({ userId: me })
-      expect(await run((s) => s.findInboxByToken('tokenbbbbbbb'))).toBeNull()
-
-      const at = new Date('2026-12-01T00:00:00Z')
-      await run((s) =>
-        s.recordForwardingRequest(first.id, {
-          code: '123',
-          url: null,
-          requestedBy: 'me@gmail.com',
-          at,
-          confirmedAt: at,
-        }),
-      )
-      await run((s) => s.recordInboxDelivery(first.id, { at, forwardedBy: 'me@gmail.com', matched: true }))
-      await run((s) =>
-        s.recordInboxDelivery(first.id, { at: new Date('2026-11-01'), forwardedBy: null, matched: false }),
-      )
-      expect(await run((s) => s.getInbox(me))).toMatchObject({
-        received: 2,
-        matched: 1,
-        lastReceivedAt: at, // an older delivery never moves it back
-        lastForwardedBy: 'me@gmail.com',
-        forwardingRequest: { code: '123', requestedBy: 'me@gmail.com', at, confirmedAt: at },
+      // A new start date rescans; a different account starts over.
+      await run((s) => s.startMailboxSync(me, new Date('2026-08-01T00:00:00Z')))
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({ lastUid: null, uidValidity: null, scanned: 0 })
+      await connect('imap.example.com/other/INBOX')
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({
+        address: 'imap.example.com/other/INBOX',
+        startDate: null,
       })
-
-      // Rotating: new token works, old one is gone, pending confirmation cleared, counts kept.
-      expect(await run((s) => s.rotateInbox(me, 'tokenccccccc'))).toMatchObject({
-        token: 'tokenccccccc',
-        forwardingRequest: null,
-        received: 2,
-      })
-      expect(await run((s) => s.findInboxByToken('tokenaaaaaaa'))).toBeNull()
     })
 
     it('deletes an application with its interviews', async () => {

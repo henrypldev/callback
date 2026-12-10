@@ -1,59 +1,61 @@
-import { createFileRoute, useRouteContext } from '@tanstack/react-router'
+import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
 import { Button } from '@ui-sdk/react/button'
-import { Schema } from 'effect'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
 
-import { APP_NAME } from '~/brand'
 import { Brand } from '~/components/Brand'
+import { TextField } from '~/components/ui/fields'
+import { errorMessage, formText } from '~/lib/form'
+import { signIn } from '~/server/account'
 
-const ERRORS = new Map(
-  Object.entries({
-    denied: 'Sign-in was cancelled on Google’s side. Try again when you’re ready.',
-    state: 'That sign-in link expired. Please try again.',
-    not_configured: 'Google sign-in isn’t set up on this server yet. See the README.',
-    failed: 'Something went wrong signing you in. Please try again.',
-  }),
-)
+// Only shown when APP_PASSWORD is set. One password, one person.
 
 export const Route = createFileRoute('/signin')({
-  validateSearch: Schema.toStandardSchemaV1(Schema.Struct({ error: Schema.optional(Schema.String) })),
   component: SignIn,
 })
 
 function SignIn() {
-  const { error } = Route.useSearch()
-  const { viewer } = useRouteContext({ from: '__root__' })
+  const router = useRouter()
+  const navigate = useNavigate()
+  const send = useServerFn(signIn)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setPending(true)
+    setError(null)
+    try {
+      const { ok } = await send({ data: { password: formText(new FormData(e.currentTarget), 'password') } })
+      if (!ok) {
+        setError('That’s not the password set in APP_PASSWORD.')
+        setPending(false)
+        return
+      }
+      await router.invalidate()
+      await navigate({ to: '/' })
+    } catch (error_) {
+      setError(errorMessage(error_))
+      setPending(false)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-md space-y-8">
       <Brand />
-      <div>
-        <h1 className="text-greeting">Your job search, kept for you.</h1>
-        <p className="text-body text-body-2 mt-3">
-          {APP_NAME} reads the emails companies send you and keeps every application, interview and rejection in one
-          place.
-        </p>
-      </div>
-
-      {error && (
-        <p role="alert" className="cb-alert">
-          {ERRORS.get(error) ?? ERRORS.get('failed')}
-        </p>
-      )}
-
-      <div className="cb-group cb-group__body space-y-3">
-        {/* A plain link: the server route answers with a redirect to Google. */}
-        <Button render={<a href="/auth/google/start?intent=signin" />} className="cb-btn cb-btn--primary w-full">
-          Continue with Google
-        </Button>
-        {viewer.devSignIn && (
-          <Button render={<a href="/auth/dev" />} className="cb-btn cb-btn--secondary w-full">
-            Continue as local developer
-          </Button>
+      <h1 className="text-greeting">Welcome back.</h1>
+      <form onSubmit={(e) => void submit(e)} className="cb-group cb-group__body space-y-4">
+        <TextField label="Password" name="password" type="password" autoComplete="current-password" required />
+        {error && (
+          <p role="alert" className="cb-alert">
+            {error}
+          </p>
         )}
-        <p className="cb-help text-center">
-          Signing in only shares your name and email. You’ll choose whether to connect Gmail next.
-        </p>
-      </div>
+        <Button type="submit" className="cb-btn cb-btn--primary w-full" disabled={pending}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
     </div>
   )
 }

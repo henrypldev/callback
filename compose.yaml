@@ -1,59 +1,47 @@
-# Local services.
+# The whole app on your computer: `docker compose up -d`, then forget it.
 #
-#   db   Postgres 16 with a persistent volume. `bun run dev` starts just this
-#        one and runs the app on your machine.
-#   app  Optional: the whole app in a container (`bun run dev:docker`).
-#        Installs deps, applies migrations, runs the Vite + workerd dev server.
+#   db   Postgres 16. Data lives in the `pgdata` volume and survives
+#        restarts and upgrades. Not reachable from outside Docker.
+#   app  The tracker. Applies migrations on start, serves the web app, and
+#        syncs your mailbox in the background.
 #
-# Your source is bind-mounted, so edits hot-reload. node_modules lives in a
-# named volume so Linux-native binaries (workerd, oxc) don't clash with your
-# Mac's. Reset everything (including data) with `bun run db:reset`.
+# The app listens on 127.0.0.1 only, so nothing on your Wi-Fi can reach it.
+# `tailscale serve` publishes it to your tailnet over HTTPS (README →
+# "Reach it from your phone"). `restart: unless-stopped` brings both back
+# after a crash or a reboot (with Docker set to start on login).
 
 name: job-tracker
-
-x-database-url: &database-url postgres://postgres:postgres@db:5432/job_tracker
 
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: job_tracker
-    ports:
-      # Exposed so host tools (bun run test, db:studio) can reach it too.
-      - '${DB_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d job_tracker']
-      interval: 2s
+      interval: 5s
       timeout: 3s
       retries: 30
 
   app:
-    profiles: ['app']
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    working_dir: /app
-    command: >
-      sh -c "bun install --frozen-lockfile &&
-             bun run db:migrate &&
-             bun run dev:app --host 0.0.0.0 --port 5173"
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: *database-url
-      # Points the HYPERDRIVE binding at the db container instead of localhost.
-      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: *database-url
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/job_tracker
     ports:
-      - '${APP_PORT:-5173}:5173'
-    volumes:
-      - .:/app
-      - node_modules:/app/node_modules
+      - '127.0.0.1:${APP_PORT:-3000}:3000'
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
   pgdata:
-  node_modules:

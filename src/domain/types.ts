@@ -54,20 +54,24 @@ export const CHANGE_SOURCES = ['manual', 'email'] as const
 export type ChangeSource = (typeof CHANGE_SOURCES)[number]
 
 /**
- * Where an email came from. "gmail" is the optional Gmail API sync;
- * "inbound" is everything that reaches us as an email: forwarding (auto or
- * by hand) and .mbox imports. Message ids are unique per provider, so the
- * same email forwarded and imported is still stored once.
+ * How an email's id is keyed. "inbound" means "keyed by its Message-ID
+ * header": the IMAP sync and the .mbox import both use it, so the same email
+ * read from the mailbox and imported from a file is stored once. ("gmail"
+ * rows came from the removed Gmail API sync and are only ever read.)
  */
-export const EMAIL_PROVIDERS = ['gmail', 'inbound'] as const
+export const EMAIL_PROVIDERS = ['inbound', 'gmail'] as const
 export type EmailProvider = (typeof EMAIL_PROVIDERS)[number]
 
+/** Kinds of mailbox the sync can read. */
+export const MAIL_PROVIDERS = ['imap'] as const
+export type MailProviderKind = (typeof MAIL_PROVIDERS)[number]
+
 /**
- * A connected mailbox is either syncing or waiting for the person to sign in
- * to Google again (they revoked access, changed their password, or the
- * refresh token expired).
+ * A mailbox is either syncing or stopped because the server refused our
+ * login (wrong app password, or IMAP turned off). Fixing the .env and
+ * restarting sets it back to active.
  */
-export const MAILBOX_STATUSES = ['active', 'needs_reauth'] as const
+export const MAILBOX_STATUSES = ['active', 'login_failed'] as const
 export type MailboxStatus = (typeof MAILBOX_STATUSES)[number]
 
 /** Type guard for the literal unions above, e.g. `isOneOf(APPLICATION_STATUSES)(value)`. */

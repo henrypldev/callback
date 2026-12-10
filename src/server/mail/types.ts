@@ -1,14 +1,14 @@
 import { Context } from 'effect'
-import type { Effect } from 'effect'
+import type { Effect, Scope } from 'effect'
 
 import type { EmailProvider } from '~/domain/types'
 
-import type { MailAuthError, MailError } from '../errors'
+import type { MailAuthError, MailError, NotConfigured } from '../errors'
 
-// Seam for mail providers. Gmail (./gmail.ts) implements `MailProvider`;
-// the sync (./sync.ts) and ingest pipeline (../ingest.ts) only see these
-// types, and tests provide a fake mailbox.
+// Seam for reading a mailbox. IMAP (./imap.ts) implements `MailProvider`;
+// the sync (./sync.ts) only sees these types, and tests provide a fake.
 
+/** One email, ready for the ingest pipeline (../ingest.ts). */
 export interface IncomingEmail {
   provider: EmailProvider
   providerMessageId: string
@@ -22,29 +22,39 @@ export interface IncomingEmail {
   receivedAt: Date
 }
 
-export interface TimeWindow {
-  /** Inclusive start. */
-  after: Date
-  /** Exclusive end. */
-  before: Date
+/** A raw message as the mail server stores it. */
+export interface RawMessage {
+  uid: number
+  /** When the server received it. */
+  internalDate: Date
+  /** RFC 822 bytes (possibly cut short for huge messages; the text part comes first). */
+  source: Uint8Array
 }
 
-/** One open mailbox, authorized for this run. */
-export interface MailReader {
+/** One open folder, for the length of a sync step. */
+export interface MailFolder {
   /**
-   * Ids of messages received in the window that might be about a job search
-   * (the provider may pre-filter, e.g. skip Promotions). Returns at most
-   * `max` ids; `more` says the window holds more than that.
+   * Changes when the server renumbers the folder's UIDs (rare: the folder
+   * was recreated or restored). A UID saved under another value means nothing.
    */
-  list(window: TimeWindow, max: number): Effect.Effect<{ ids: Array<string>; more: boolean }, MailError | MailAuthError>
-  get(id: string): Effect.Effect<IncomingEmail, MailError | MailAuthError>
+  readonly uidValidity: string
+  /** The UID the next message to arrive will get. */
+  readonly uidNext: number
+  /**
+   * UIDs to process, ascending (oldest first). With `afterUid`, the ones
+   * after it; without, everything received since `since`. The provider may
+   * pre-filter (Gmail: skip Promotions and Social).
+   */
+  listUids(opts: { afterUid: number | null; since: Date }): Effect.Effect<Array<number>, MailError>
+  fetch(uids: ReadonlyArray<number>): Effect.Effect<Array<RawMessage>, MailError>
 }
 
 export class MailProvider extends Context.Service<
   MailProvider,
   {
-    readonly provider: 'gmail'
-    /** Trades the stored refresh token for a reader. MailAuthError means the person must reconnect. */
-    open(refreshToken: string): Effect.Effect<MailReader, MailError | MailAuthError>
+    /** Null when no mailbox is configured. */
+    readonly account: { provider: 'imap'; address: string } | null
+    /** Logs in and opens the folder; logs out when the scope closes. */
+    open(): Effect.Effect<MailFolder, MailError | MailAuthError | NotConfigured, Scope.Scope>
   }
 >()('job-tracker/server/mail/MailProvider') {}

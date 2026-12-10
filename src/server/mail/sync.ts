@@ -1,151 +1,126 @@
 import { Effect } from 'effect'
 
-import { TokenCipher } from '../auth/crypto'
-import { ingestEmail } from '../ingest'
+import { looksJobRelated } from '~/domain/inbound'
+import { parseMessage } from '~/lib/mime'
+
+import { ingestParsedMessage } from '../ingest'
 import { Store } from '../store/Store'
 import { MailProvider } from './types'
 
-// Gmail sync: one design for both the first backfill and staying up to date.
+// Mailbox sync: one design for both the first backfill and staying up to date.
 //
-// Each mailbox has a *cursor*: "every message received before this instant
-// has been processed". Onboarding sets it to the start date the person
-// picked. A sync step walks forward in time windows [cursor, cursor + window),
-// processes each window oldest-first, and saves the cursor after every
-// window. When the cursor reaches "now" the backfill is done, and every later
-// step is the same walk over the few minutes since the last one.
+// IMAP gives every message in a folder a UID that only grows. The mailbox
+// row remembers the last UID we processed. A step asks the server for the
+// UIDs after it (or, the first time, for everything since the start date
+// the person picked), takes the oldest batch, and saves the new last UID.
+// When nothing is left the backfill is done, and every later step is the
+// same question over the few messages that arrived since.
 //
-// Why walk forward in time instead of paging Gmail's newest-first list?
-// Order matters: the confirmation should create the application before the
-// rejection closes it, and interview rounds should be numbered in the order
-// they happened. Gmail's list is always newest-first, but its search accepts
-// `after:`/`before:` with second precision, so small windows give us
-// oldest-first order for free.
+// Oldest first matters: the confirmation should create the application
+// before the rejection closes it, and interview rounds should be numbered in
+// the order they happened. Ascending UIDs give that order for free.
 //
-// The window adapts: a window holding more messages than one step can take is
-// halved and retried (listing is cheap), a quiet one doubles the next. Busy
-// weeks shrink to hours, quiet months pass in one call.
-//
-// Bounded work per step: Workers on the free plan allow 50 outbound requests
-// per invocation, so a step makes at most ~30 (1 token refresh + up to
-// `maxLists` searches + `maxMessages` fetches). The onboarding page calls
-// steps back to back for a fast first sync; the cron (server.ts) keeps
-// stepping after you leave.
+// Cheap on the classifier: the server pre-filters where it can (Gmail skips
+// Promotions/Social), and anything without a job word or an ATS sender is
+// skipped before classification (domain/inbound.ts `looksJobRelated`).
 //
 // Safe to crash or overlap:
-// - a lease (`claimMailbox`) means one step runs per mailbox at a time, so
-//   the cron and the onboarding page never process the same mail together.
+// - a lease (`claimMailbox`) means one step runs at a time, so the
+//   background loop and a "Check now" click never process the same mail.
 //   If a step dies, the lease simply expires.
-// - progress is saved per window, so a crash replays at most one window, and
-//   replaying is harmless: stored emails are skipped by message id, and the
-//   insert in Store.applyEmail is idempotent anyway.
+// - progress is saved per batch, so a crash replays at most one batch, and
+//   replaying is harmless: emails are keyed by Message-ID and the insert in
+//   Store.applyEmail is idempotent.
+// - if the server renumbers the folder (UIDVALIDITY changes), we rescan from
+//   the start date; the same Message-ID keying makes that a no-op for mail
+//   we already have.
 
-export interface StepBudget {
-  /** Most messages fetched and classified in one step. */
-  maxMessages: number
-  /** Most searches in one step (window halvings count). */
-  maxLists: number
-}
-
-export const DEFAULT_STEP: StepBudget = { maxMessages: 20, maxLists: 8 }
-
-const MIN_WINDOW_SECONDS = 60
-const MAX_WINDOW_SECONDS = 30 * 24 * 3600
-/** Don't advance past now − this. Gives Gmail's search index time to catch up with new mail. */
-const SETTLE_MS = 5 * 60 * 1000
+/** Messages per step. Small enough to show progress often and to finish well inside the lease. */
+export const BATCH_SIZE = 25
 /** Longer than any step can run. If a step dies, the next run can take over after this. */
-const LEASE_MS = 3 * 60 * 1000
+const LEASE_MS = 5 * 60 * 1000
 
 export type StepResult =
-  /** Someone else is syncing this mailbox, or it isn't connected/started. */
+  /** Someone else is syncing, or there's no mailbox / start date yet. */
   | { kind: 'skipped' }
-  | { kind: 'needs_reauth' }
+  | { kind: 'login_failed' }
   | { kind: 'failed'; message: string }
   | { kind: 'ran'; caughtUp: boolean; fetched: number; matched: number }
 
 export const syncStep = Effect.fn('syncStep')(function* (
   userId: string,
-  opts: { budget?: StepBudget; now?: Date } = {},
+  opts: { batchSize?: number; now?: Date } = {},
 ) {
   const store = yield* Store
   const now = opts.now ?? new Date()
-  const budget = opts.budget ?? DEFAULT_STEP
+  const batchSize = opts.batchSize ?? BATCH_SIZE
 
   const mailbox = yield* store.claimMailbox(userId, now, new Date(now.getTime() + LEASE_MS))
-  if (!mailbox?.cursor) {
+  if (!mailbox?.startDate) {
     return { kind: 'skipped' } satisfies StepResult
   }
+  const startDate = mailbox.startDate
 
-  const walk = Effect.gen(function* () {
-    const cipher = yield* TokenCipher
-    const provider = yield* MailProvider
-    const refreshToken = yield* cipher.decrypt(mailbox.refreshTokenEnc, mailbox.userId)
-    const reader = yield* provider.open(refreshToken)
+  const walk = Effect.scoped(
+    Effect.gen(function* () {
+      const provider = yield* MailProvider
+      const folder = yield* provider.open()
+      const sameFolder = mailbox.uidValidity === folder.uidValidity
+      const afterUid = sameFolder ? mailbox.lastUid : null
 
-    const horizon = new Date(now.getTime() - SETTLE_MS)
-    let cursor = mailbox.cursor ?? horizon
-    let window = mailbox.windowSeconds
-    let fetched = 0
-    let matched = 0
-    let lists = 0
+      const pending = yield* folder.listUids({ afterUid, since: startDate })
+      const batch = pending.slice(0, batchSize)
+      const messages = yield* folder.fetch(batch)
 
-    while (cursor < horizon && lists < budget.maxLists && fetched < budget.maxMessages) {
-      const end = new Date(Math.min(cursor.getTime() + window * 1000, horizon.getTime()))
-      lists++
-      const page = yield* reader.list({ after: cursor, before: end }, budget.maxMessages)
-      if (page.more && window > MIN_WINDOW_SECONDS) {
-        window = Math.max(MIN_WINDOW_SECONDS, Math.floor(window / 2))
-        continue
-      }
-      if (page.more) {
-        // A single minute with more job-filtered mail than a whole step. We
-        // take the first page and move on rather than stall forever.
-        yield* Effect.logWarning(`Mailbox ${mailbox.id}: over ${budget.maxMessages} messages in one minute`)
-      }
-
-      const known = yield* store.knownMessageIds(userId, provider.provider, page.ids)
-      const fresh = page.ids.filter((id) => !known.has(id))
-      if (fetched > 0 && fetched + fresh.length > budget.maxMessages) {
-        break // doesn't fit in what's left of this step; the next step starts here.
-      }
-
-      const messages = yield* Effect.forEach(fresh, (id) => reader.get(id), { concurrency: 5 })
-      messages.sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
-      let windowMatched = 0
-      for (const msg of messages) {
-        const result = yield* ingestEmail(userId, msg)
+      let matched = 0
+      for (const raw of messages) {
+        if (raw.internalDate < startDate) {
+          continue // IMAP's SINCE is day-granular; drop the part of the first day before the start.
+        }
+        const parsed = yield* Effect.tryPromise(() => parseMessage(raw.source)).pipe(
+          Effect.tapError((error) => Effect.logWarning(`Skipping unreadable message UID ${raw.uid}`, error)),
+          Effect.option,
+        )
+        if (parsed._tag === 'None' || !looksJobRelated(parsed.value)) {
+          continue
+        }
+        const result = yield* ingestParsedMessage(userId, parsed.value, raw.internalDate)
         if (result.kind === 'recorded' && result.applicationId) {
-          windowMatched++
+          matched++
         }
       }
+      const newest = messages.reduce<Date | null>((d, m) => (d && d > m.internalDate ? d : m.internalDate), null)
 
-      fetched += fresh.length
-      matched += windowMatched
-      cursor = end
-      if (!page.more) {
-        window = Math.min(MAX_WINDOW_SECONDS, window * 2)
+      // Nothing to do on a first scan still moves us to "everything up to
+      // the newest UID is done", so the next step asks only for new mail.
+      const lastUid = batch.at(-1) ?? afterUid ?? folder.uidNext - 1
+      const remaining = pending.length - batch.length
+      if (lastUid !== mailbox.lastUid || !sameFolder || messages.length > 0) {
+        yield* store.recordSyncProgress(mailbox.id, {
+          uidValidity: folder.uidValidity,
+          lastUid,
+          cursor: newest,
+          remaining,
+          scannedDelta: batch.length,
+          matchedDelta: matched,
+        })
       }
-      yield* store.recordSyncProgress(mailbox.id, {
-        cursor,
-        windowSeconds: window,
-        scannedDelta: fresh.length,
-        matchedDelta: windowMatched,
-      })
-    }
-
-    return { kind: 'ran', caughtUp: cursor >= horizon, fetched, matched } satisfies StepResult
-  })
+      return { kind: 'ran', caughtUp: remaining === 0, fetched: batch.length, matched } satisfies StepResult
+    }),
+  )
 
   return yield* walk.pipe(
     Effect.tap(() => store.releaseMailbox(mailbox.id, { syncedAt: now, error: null })),
-    // Google refused the token, or we can't decrypt it (key rotated): only a
-    // fresh connection fixes either, so stop retrying and ask the person.
-    Effect.catchTag(['MailAuthError', 'TokenCryptoError'], (e) =>
+    // The server refused the login: retrying every few minutes won't fix a
+    // wrong password (and can get the account rate-limited), so stop until
+    // the config changes and the app restarts.
+    Effect.catchTag(['MailAuthError', 'NotConfigured'], (e) =>
       store
-        .releaseMailbox(mailbox.id, { syncedAt: now, error: e.message, status: 'needs_reauth' })
-        .pipe(Effect.as({ kind: 'needs_reauth' } satisfies StepResult as StepResult)),
+        .releaseMailbox(mailbox.id, { syncedAt: now, error: e.message, status: 'login_failed' })
+        .pipe(Effect.as({ kind: 'login_failed' } satisfies StepResult as StepResult)),
     ),
-    // Anything else (Gmail hiccup, classifier outage, DB blip): record it,
-    // free the lease, and let the next run retry from the saved cursor.
+    // Anything else (network hiccup, classifier outage, DB blip): record it,
+    // free the lease, and let the next run retry from the saved position.
     Effect.catch((error) =>
       Effect.logError('syncStep failed', error).pipe(
         Effect.andThen(store.releaseMailbox(mailbox.id, { syncedAt: now, error: error.message })),
@@ -153,26 +128,4 @@ export const syncStep = Effect.fn('syncStep')(function* (
       ),
     ),
   )
-})
-
-/**
- * Cron entry: give a few mailboxes one step each. Mailboxes still
- * backfilling go every run; caught-up ones every `idleMinutes`.
- */
-export const syncDueMailboxes = Effect.fn('syncDueMailboxes')(function* (opts: {
-  steps: number
-  idleMinutes: number
-  now?: Date
-}) {
-  const store = yield* Store
-  const now = opts.now ?? new Date()
-  const userIds = yield* store.listMailboxesToSync(
-    {
-      now,
-      behindBefore: new Date(now.getTime() - 2 * SETTLE_MS),
-      idleBefore: new Date(now.getTime() - opts.idleMinutes * 60_000),
-    },
-    opts.steps,
-  )
-  return yield* Effect.forEach(userIds, (userId) => syncStep(userId, { now }), { concurrency: 1 })
 })

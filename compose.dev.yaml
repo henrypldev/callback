@@ -1,0 +1,26 @@
+# Development database for `bun run dev` (app runs on your machine with hot
+# reload). Separate project and volume from compose.yaml, so dev never
+# touches the data your running tracker uses. Reset with `bun run db:reset`.
+
+name: job-tracker-dev
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: job_tracker
+    ports:
+      # Exposed (on this machine only) so host tools (bun run dev, tests, db:studio) can reach it.
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d job_tracker']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

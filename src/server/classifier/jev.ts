@@ -13,9 +13,8 @@ import { EmailClassifier } from './EmailClassifier'
 //   intent      → `choice` over EMAIL_INTENTS
 //   application → `choice` over the user's open applications (+ "none")
 //
-// Called through the Workers AI binding (`env.AI`, model "typesafe/jev"):
-// no API key, billed to the Cloudflare account, zero data retention.
-// Contract per https://developers.cloudflare.com/ai/models/typesafe/jev/
+// Called over TypeSafe's API with your own key (TYPESAFE_API_KEY).
+// "jev-latest" always answers with the newest model; the response says which.
 
 const INTENT_CRITERIA: Record<EmailIntent, string> = {
   application_confirmation: 'Automated or personal confirmation that an application was received',
@@ -27,7 +26,7 @@ const INTENT_CRITERIA: Record<EmailIntent, string> = {
 
 const NONE = 'none'
 
-// What comes back from the binding is untyped JSON, so we decode it with a
+// What comes back from the API is untyped JSON, so we decode it with a
 // Schema at the boundary instead of trusting a cast. Unknown extra fields
 // (probabilities, usage, …) are ignored.
 const ChoiceAnswer = Schema.Struct({ choice: Schema.String, confidence: Schema.Number })
@@ -50,15 +49,40 @@ export interface JevRequest {
   questions: { intent: ChoiceQuestion; application: ChoiceQuestion }
 }
 
-/** The slice of the Workers AI binding we use. Kept narrow so tests can fake it. */
+/** How Jev gets called. Kept narrow so tests can fake it. */
 export interface JevRunner {
-  // oxlint-disable-next-line quality/no-unknown-returns -- the AI binding is untyped; the result is decoded by JevResponse.
-  run(model: 'typesafe/jev', input: JevRequest): Promise<unknown>
+  // oxlint-disable-next-line quality/no-unknown-returns -- the API is untyped; the result is decoded by JevResponse.
+  run(input: JevRequest): Promise<unknown>
 }
+
+export const TYPESAFE_API_URL = 'https://api.typesafe.ai'
+
+/**
+ * Jev over TypeSafe's own API: `POST /v1/systemone` with the questions and
+ * `model`, authorized by an API key from console.typesafe.ai.
+ */
+export const typesafeApi = (
+  config: { apiKey: string; baseUrl?: string | undefined },
+  fetchFn: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): JevRunner => ({
+  run: async (input) => {
+    const res = await fetchFn(`${(config.baseUrl ?? TYPESAFE_API_URL).replace(/\/$/, '')}/v1/systemone`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'jev-latest', ...input }),
+      signal: AbortSignal.timeout(30_000),
+    })
+    const body: unknown = await res.json().catch(() => null)
+    if (!res.ok) {
+      throw new Error(`Jev answered ${res.status}: ${JSON.stringify(body)?.slice(0, 300)}`)
+    }
+    return body
+  },
+})
 
 const isIntent = isOneOf(EMAIL_INTENTS)
 
-export const JevClassifierLayer = (ai: JevRunner) =>
+export const JevClassifierLayer = (jev: JevRunner) =>
   Layer.succeed(
     EmailClassifier,
     EmailClassifier.of({
@@ -79,7 +103,7 @@ export const JevClassifierLayer = (ai: JevRunner) =>
 
         const raw = yield* Effect.tryPromise({
           try: () =>
-            ai.run('typesafe/jev', {
+            jev.run({
               state,
               questions: {
                 intent: {

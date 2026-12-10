@@ -7,7 +7,6 @@ import type {
   ApplicationDetail,
   ApplicationSummary,
   Email,
-  Inbox,
   Interview,
   Mailbox,
   User,
@@ -66,26 +65,22 @@ export type ApplyEmailResult =
       interviewAdded: boolean
     }
 
-export interface GoogleProfile {
-  googleSub: string | null
+export interface UserProfile {
   email: string
   name: string | null
-  avatarUrl: string | null
 }
 
 export interface MailboxConnection {
   userId: string
   provider: Mailbox['provider']
   address: string
-  refreshTokenEnc: string
 }
 
-/** What a sync run gets when it claims a mailbox: the state plus the encrypted token. */
-export type ClaimedMailbox = Mailbox & { refreshTokenEnc: string }
-
 export interface SyncProgress {
-  cursor: Date
-  windowSeconds: number
+  uidValidity: string
+  lastUid: number
+  cursor: Date | null
+  remaining: number
   scannedDelta: number
   matchedDelta: number
 }
@@ -94,12 +89,8 @@ type Op<A, E = never> = Effect.Effect<A, DatabaseError | E>
 
 export interface StoreShape {
   // Accounts
-  /**
-   * Finds the user by Google id (or email), creating them if new, and
-   * refreshes their profile. The first user ever created also takes over any
-   * data from before sign-in existed.
-   */
-  upsertUser(profile: GoogleProfile): Op<User>
+  /** Finds the user by email, creating them if new. The first user ever created also takes over data from before accounts existed. */
+  upsertUser(profile: UserProfile): Op<User>
   createSession(session: { tokenHash: string; userId: string; expiresAt: Date }): Op<void>
   /** Returns the session's user if the session exists and hasn't expired. */
   findSession(tokenHash: string, now: Date): Op<{ user: User; expiresAt: Date } | null>
@@ -108,47 +99,30 @@ export interface StoreShape {
   /** Records that onboarding is done. Keeps the first timestamp if called again. */
   markOnboarded(userId: string, at: Date): Op<void>
 
-  // Mailboxes
+  // Mailbox
   getMailbox(userId: string): Op<Mailbox | null>
-  /** Creates or replaces the user's mailbox connection. Keeps sync progress if it's the same address. */
+  /**
+   * Creates the user's mailbox, or refreshes it: the same address keeps its
+   * progress and goes back to active (the config may have been fixed); a
+   * different address replaces it, so the sync starts over.
+   */
   connectMailbox(connection: MailboxConnection): Op<Mailbox>
-  /** Deletes the connection and returns its encrypted refresh token (to revoke at Google), or null if none. */
-  disconnectMailbox(userId: string): Op<string | null>
-  /** Sets the start date and points the sync cursor at it. */
+  /** Sets the start date and resets the sync position, so the next step rescans from that date. */
   startMailboxSync(userId: string, startDate: Date): Op<void>
   /**
    * Takes the mailbox's lease if nobody holds it, the mailbox is active and
    * its start date is set. Null means "someone else is syncing it, or it
-   * isn't ready". This compare-and-set is what keeps two runs (the cron and
-   * the onboarding page) from processing the same mail at once.
+   * isn't ready". This compare-and-set is what keeps two runs (the
+   * background loop and a "Check now" click) from processing the same mail.
    */
-  claimMailbox(userId: string, now: Date, leaseUntil: Date): Op<ClaimedMailbox | null>
-  /** Saves progress and keeps the lease. Called after each window so a crash loses at most one. */
+  claimMailbox(userId: string, now: Date, leaseUntil: Date): Op<Mailbox | null>
+  /** Saves progress and keeps the lease. Called after each batch so a crash loses at most one. */
   recordSyncProgress(mailboxId: string, progress: SyncProgress): Op<void>
   /** Ends a run: drops the lease and records the outcome. */
   releaseMailbox(
     mailboxId: string,
     outcome: { syncedAt: Date; error: string | null; status?: Mailbox['status'] },
   ): Op<void>
-  /**
-   * Users whose mailbox could use a sync step now: active, started, lease
-   * free, and either still behind (cursor before `behindBefore`) or not
-   * synced since `idleBefore`. Least recently synced first.
-   */
-  listMailboxesToSync(when: { now: Date; behindBefore: Date; idleBefore: Date }, limit: number): Op<Array<string>>
-
-  // Forwarding inbox
-  getInbox(userId: string): Op<Inbox | null>
-  /** Returns the person's inbox, creating it with `token` if they have none. Safe to call on every page load. */
-  ensureInbox(userId: string, token: string): Op<Inbox>
-  /** Looks up an inbox by its address token. The Email Worker calls this for every message. */
-  findInboxByToken(token: string): Op<Inbox | null>
-  /** Gives the inbox a new token (the old address stops working at once) and clears any pending confirmation. */
-  rotateInbox(userId: string, token: string): Op<Inbox>
-  /** Counts one received email. */
-  recordInboxDelivery(inboxId: string, delivery: { at: Date; forwardedBy: string | null; matched: boolean }): Op<void>
-  /** Keeps the latest Gmail forwarding confirmation so onboarding can show its code. */
-  recordForwardingRequest(inboxId: string, request: NonNullable<Inbox['forwardingRequest']>): Op<void>
 
   // Applications
   listApplications(userId: string): Op<Array<ApplicationSummary>>

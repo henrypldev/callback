@@ -1,50 +1,126 @@
 # Callback (placeholder name)
 
-A job-hunt tracker. Forward your job emails to your own tracker address and
-it finds the jobs you applied to, moves them to Rejected when the rejection
-arrives, and adds interview rounds from invites. Past emails come in from a
-Google Takeout export. You can still log and edit everything by hand.
+A job-hunt tracker you run on your own computer. It reads your mailbox, finds
+the jobs you applied to, moves them to Rejected when the rejection arrives,
+and adds interview rounds from invites. You can still log and edit
+everything by hand. One person, one server, no accounts.
 
-Stack: [TanStack Start](https://tanstack.com/start) on Cloudflare Workers,
-[Effect](https://effect.website) on the server, Postgres via Drizzle,
-Tailwind v4. [Bun](https://bun.com) for packages and type checking,
-[Oxlint](https://oxc.rs/docs/guide/usage/linter) (with
-[Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
+Stack: [TanStack Start](https://tanstack.com/start) served by
+[Bun](https://bun.com), [Effect](https://effect.website) on the server,
+Postgres via Drizzle, Tailwind v4, all in Docker Compose. IMAP for mail,
+[Jev](https://typesafe.ai) by TypeSafe for classifying it. [Oxlint](https://oxc.rs/docs/guide/usage/linter)
+(with [Cloudflare's preset](https://github.com/cloudflare/oxlint-config)) and
 [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for linting and formatting.
 
-## Run it locally
+## Run it
 
-You need Bun 1.4.5+, Node 22.18+ and Docker (Docker Desktop, OrbStack or
-Colima) running.
+You need Docker (Docker Desktop, OrbStack or Colima) and, to reach it from
+your phone, [Tailscale](https://tailscale.com).
 
 ```sh
+git clone https://github.com/henrypldev/job-tracker && cd job-tracker
+cp .env.example .env   # then fill it in, see below
+docker compose up -d
+```
+
+Open http://localhost:3000. Compose starts Postgres and the app, the app
+applies database migrations, and from then on both restart on their own
+after a crash or a reboot (`restart: unless-stopped`; set Docker to start
+when you log in). Your data lives in the `pgdata` Docker volume.
+
+| Command                                                               | What it does                          |
+| --------------------------------------------------------------------- | ------------------------------------- |
+| `docker compose up -d`                                                | Start, or apply a changed `.env`      |
+| `git pull && docker compose up -d --build`                            | Upgrade (migrations run on start)     |
+| `docker compose logs -f app`                                          | Watch the server and the mailbox sync |
+| `docker compose down`                                                 | Stop (data stays)                     |
+| `docker compose exec db pg_dump -U postgres job_tracker > backup.sql` | Back up                               |
+
+### Your mailbox (IMAP)
+
+The server reads one mail folder over IMAP, read-only, and never sends,
+moves or deletes anything. For Gmail:
+
+1. Turn on 2-Step Verification for your Google account.
+2. Create an app password at https://myaccount.google.com/apppasswords.
+3. In `.env`, set `IMAP_USER=you@gmail.com` and `IMAP_PASSWORD=` the 16
+   letters Google shows (spaces are fine). Run `docker compose up -d`.
+
+Then open the app, pick when your job search started, and watch it read
+your mail from that date on. After the first pass it checks for new mail
+every 5 minutes (`SYNC_INTERVAL_MINUTES`).
+
+Other providers: set `IMAP_HOST` too (Outlook `outlook.office365.com`,
+iCloud `imap.mail.me.com` with an app-specific password, Fastmail
+`imap.fastmail.com`). If Gmail filters archive some job mail, set
+`IMAP_FOLDER=[Gmail]/All Mail`. Mail from another account can come in from a
+Google Takeout `.mbox` file at **Settings → Past emails**.
+
+### The classifier (Jev)
+
+Jev decides what each job email means. Create an API key at
+https://console.typesafe.ai/keys and set `TYPESAFE_API_KEY` in `.env`. Calls
+are billed to your TypeSafe account; only emails that pass the job-word
+filter are sent.
+
+Without a key, a free keyword heuristic runs instead. It stores job emails
+but isn't confident enough to create or move applications on its own.
+Settings shows which one is active.
+
+### Reach it from your phone (Tailscale)
+
+The app only listens on `127.0.0.1:3000`, so nothing on your Wi-Fi or the
+internet can reach it. Tailscale's `serve` publishes it to your tailnet
+only, with a real HTTPS certificate:
+
+```sh
+tailscale serve --bg 3000
+```
+
+(On a Mac with the App Store version of Tailscale, the CLI is
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale`.) It prints a URL
+like `https://your-mac.your-tailnet.ts.net`; open that on any device signed
+in to your tailnet. `--bg` keeps it on across reboots; `tailscale serve
+status` shows it, `tailscale serve reset` removes it. Use `serve`,
+not `funnel`: Funnel would put it on the public internet. If Tailscale says
+HTTPS isn't enabled, turn on MagicDNS and HTTPS certificates in the admin
+console's DNS page.
+
+**Password (recommended).** Set `APP_PASSWORD` in `.env` and the app asks
+for it once per device (sessions last 30 days and renew while you use it).
+Without it, anyone who can reach the URL is you. On your own tailnet that's
+only your devices, but the password also covers shared tailnets and other
+software on your computer that can open the port.
+
+## Develop
+
+You need Bun 1.4.5+ and Docker running.
+
+```sh
+cp .env.example .env
 bun run dev
 ```
 
-Open http://localhost:5173 and pick **Continue as local developer** (only
-offered by `vite dev`), or set up Google below to try the real sign-in and
-Gmail sync. That one script installs dependencies, starts
-Postgres in Docker (`compose.yaml`), waits until it's healthy, applies
-migrations, then runs the dev server on your machine with hot reload. Data
-persists between runs.
+Open http://localhost:5173. That installs dependencies, starts a separate
+development Postgres (`compose.dev.yaml`, its own volume, never your real
+data), applies migrations and runs Vite with hot reload. The mailbox sync
+runs in dev too if `.env` has IMAP settings; set `BACKGROUND_SYNC=off` to
+stop it.
 
-| Script               | What it does                                              |
-| -------------------- | --------------------------------------------------------- |
-| `bun run dev`        | Everything above                                          |
-| `bun run dev:app`    | Just the dev server, for when Postgres is already running |
-| `bun run dev:docker` | Run the app in a container too (only Docker needed)       |
-| `bun run db:down`    | Stop Postgres                                             |
-| `bun run db:reset`   | Stop Postgres and delete its data                         |
-| `bun run db:studio`  | Browse the database (Drizzle Studio)                      |
-
-Postgres listens on `localhost:5432` (user/password `postgres`/`postgres`,
-database `job_tracker`). Already running your own Postgres on 5432? Stop it,
-or skip Docker: point `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`
-and `DATABASE_URL` at yours and use `bun run db:migrate && bun run dev:app`.
+| Script                | What it does                                              |
+| --------------------- | --------------------------------------------------------- |
+| `bun run dev`         | Everything above                                          |
+| `bun run dev:app`     | Just the dev server, for when Postgres is already running |
+| `bun run build`       | Production build into `dist/`                             |
+| `bun run start`       | Run the production build (`server/main.ts`)               |
+| `bun run db:down`     | Stop the dev Postgres                                     |
+| `bun run db:reset`    | Stop it and delete its data                               |
+| `bun run db:studio`   | Browse the database (Drizzle Studio)                      |
+| `bun run db:generate` | Write a migration after changing `schema.ts`              |
 
 ```sh
 bun run test                                  # unit tests (Vitest)
-TEST_DATABASE_URL=postgres://… bun run test   # + store contract & ingest tests on real Postgres
+TEST_DATABASE_URL=postgres://… bun run test   # + store contract, ingest and sync tests on real Postgres
 bun run ci                                    # format check, lint, typecheck, tests
 ```
 
@@ -55,172 +131,76 @@ bun run ci                                    # format check, lint, typecheck, t
 | Type check | `bun run typecheck` (`bun check`)                            | `tsconfig.json`    |
 | Test       | `bun run test` (Vitest)                                      | `vitest.config.ts` |
 
-```sh
-bun run build
-```
-
-## Email forwarding
-
-Everyone gets an address like `k7m2p9xq4rtw@inbox.example.com`. Gmail (or any
-mail provider) forwards job emails there, and a Cloudflare Email Worker reads
-them. No inbox access, no Google review: the person decides what leaves their
-inbox with a filter.
-
-Set it up on a domain whose DNS is on Cloudflare (a subdomain is fine):
-
-1. Cloudflare dashboard → your domain → **Email → Email Routing** → enable it
-   for the subdomain you'll use (e.g. `inbox.example.com`). Cloudflare adds
-   the MX and SPF records.
-2. **Routing rules → Catch-all address → Send to a Worker →** `job-tracker`.
-3. Set `INBOUND_EMAIL_DOMAIN` in `wrangler.jsonc` to that subdomain and deploy.
-
-Locally, put `INBOUND_EMAIL_DOMAIN=inbox.test` in `.dev.vars` and post raw
-emails to the Worker's `email()` handler while `bun run dev` runs:
-
-```sh
-curl -X POST "http://localhost:5173/cdn-cgi/handler/email?from=you@gmail.com&to=<token>@inbox.test" \
-  --data-binary @message.eml
-```
-
-### How it works
-
-- **Address**: a random 12-character token per person (`inboxes` table).
-  Anyone who knows it can email your tracker, so it's long enough to be
-  unguessable, and Settings → **Get a new address** retires a leaked one
-  (mail to the old one bounces).
-- **Onboarding** is one page with two Gmail tasks that tick themselves off:
-  add the address as a forwarding address, then import a ready-made filter
-  file (`gmailFilterXml`: the job keywords plus "forward to your address").
-- **Email Worker** (`src/server.ts` → `server/inbound/receive.ts`): parse with
-  postal-mime, look the token up, then:
-  - Gmail's _forwarding confirmation_ (from `forwarding-noreply@google.com`):
-    the Worker opens its link itself, which confirms the address, so nobody
-    copies a code. If Google doesn't accept that, onboarding shows the code.
-  - A manual forward (`Fwd:` with a quoted header block) is unwrapped, so the
-    original sender and date count, not yours.
-  - Everything else goes through the same pipeline as the Gmail API sync:
-    classify, plan, store (see below).
-- **Retries are safe**: if processing fails, the Worker throws, Cloudflare
-  answers the sending server with a temporary error, and it retries later.
-  The email's `Message-ID` is its key in the database, so a retry (or the same
-  email arriving by forward and again by import) is stored once.
-- **Past emails** are optional: `/import` (linked from the home page and
-  Settings) imports a Google Takeout
-  `.mbox`. The browser streams the file (it can be gigabytes), skips Spam,
-  Sent and Promotions using Takeout's `X-Gmail-Labels` header, keeps
-  job-looking emails from the chosen date on, sorts them oldest first and
-  sends them in small batches (`src/lib/mbox.ts`).
-- **What gets forwarded** is the person's choice: a Gmail filter built from
-  the same keyword list the importer uses (`domain/inbound.ts`), or all mail.
-  Either way, only job emails are stored, and only sender, subject and preview.
-
-## Google sign-in and the optional Gmail API sync
-
-Sign-in uses a Google OAuth client that you create. The same client can also
-read Gmail directly (the original intake path), which is **off by default**:
-set `GMAIL_API_SYNC` to `"on"` in `wrangler.jsonc` to offer it. It makes
-sense for self-hosters on a Workspace _Internal_ app, or for yourself in
-_Testing_ mode. For everyone else, use forwarding (above).
-
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a
-   project (and, for the Gmail API sync only, **APIs & Services → Library →
-   Gmail API → Enable**).
-2. **Google Auth Platform → Branding**: app name, support email. **Audience**:
-   External (or Internal if everyone is in your Google Workspace). While the
-   app is in _Testing_, add yourself under **Test users**. **Data access**:
-   add the scopes `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`
-   and `.../auth/gmail.readonly`.
-3. **Clients → Create client → Web application**. Authorized redirect URIs:
-   `http://localhost:5173/auth/google/callback` for dev and
-   `https://<your domain>/auth/google/callback` for production.
-4. Put the client id and secret, and a fresh encryption key, in `.dev.vars`
-   (see `.dev.vars.example`) for dev, and as secrets in production:
-
-   ```sh
-   npx wrangler secret put GOOGLE_CLIENT_ID
-   npx wrangler secret put GOOGLE_CLIENT_SECRET
-   openssl rand -base64 32 | npx wrangler secret put TOKEN_ENCRYPTION_KEY
-   ```
-
-   Keep `TOKEN_ENCRYPTION_KEY` safe: lose it and every connected inbox has to
-   reconnect (the app asks people to, it doesn't break).
-
-**Know before you rely on it.** `gmail.readonly` is a Google _restricted_
-scope. In _Testing_, Google expires refresh tokens after 7 days, so sync
-stops weekly until you reconnect (Settings shows a Reconnect button).
-Publishing the app to _In production_ lifts that, but for restricted scopes
-Google then requires app verification plus a yearly third-party security
-assessment (CASA) before strangers can connect, and caps unverified apps at
-100 users. A Workspace _Internal_ app avoids both for people in your own
-organization.
-
-### How the Gmail API sync works
-
-- **Sign in** asks only for `openid email profile`. **Connect Gmail** is a
-  second consent in onboarding that adds `gmail.readonly` with offline
-  access, so Google returns a refresh token for background sync.
-- **Onboarding** (when `GMAIL_API_SYNC` is on, via "Connect Gmail with Google
-  sign-in instead"): connect Gmail → pick the date your search started → the
-  page runs sync steps back to back and shows progress. You can leave; the
-  cron finishes the backfill.
-- **Sync** (`src/server/mail/sync.ts`) walks forward in time from that date
-  in adaptive windows (Gmail search with `after:`/`before:`), oldest email
-  first, so a confirmation creates the application before the rejection
-  closes it. The cursor is saved after each window. Once it reaches "now",
-  the same walk keeps you up to date: a Cron Trigger runs every minute,
-  stepping mailboxes that are behind and checking caught-up ones every 10
-  minutes.
-- **Each email** is classified (heuristic or Jev), then
-  `domain/emailPlan.ts` decides: attach it to an application (same thread,
-  classifier match, or same company), create an application it reveals, or
-  drop it. Only job emails are stored, and only sender, subject and preview.
-
-## Deploy (Cloudflare + PlanetScale Postgres)
-
-```sh
-npx wrangler hyperdrive create job-tracker --connection-string="<PlanetScale Postgres URL>"
-# paste the returned id into wrangler.jsonc → hyperdrive[0].id
-DATABASE_URL="<PlanetScale URL>" bun run db:migrate
-# Email Routing and Google secrets: see "Email forwarding" and "Google sign-in" above
-bun run deploy
-```
-
-The Cron Trigger in `wrangler.jsonc` deploys with the Worker and only does
-work when `GMAIL_API_SYNC` is on. On the Workers
-free plan keep `SYNC_STEPS_PER_RUN` at 1 (each step makes up to ~30 requests
-to Google; free Workers get 50 per run). On a paid plan raise it to sync more
-mailboxes per minute. Trigger the cron locally while `bun run dev` runs:
-
-```sh
-curl -X POST "http://localhost:5173/cdn-cgi/local/explorer/api/local/scheduled?worker=job-tracker" \
-  -H 'content-type: application/json' -d '{"cron":"* * * * *"}'
-```
-
-Not on Cloudflare's Hyperdrive? Remove the `hyperdrive` block and set a
-`DATABASE_URL` secret (`wrangler secret put DATABASE_URL`) instead.
-
 ## Layout
 
 ```
+server/main.ts       production entry: migrate, serve dist/client, hand the rest to TanStack
 src/
-  domain/            pure types + rules (status machine, email → plan), no I/O
+  domain/            pure types + rules (status machine, email → plan, job-mail filter), no I/O
   server/
     applications.ts  TanStack server functions (the RPC layer the UI calls)
-    account.ts       server functions for viewer, onboarding, Gmail connection
-    runtime.ts       runServer(): provides Effect layers per request
-    auth/            Google OAuth (PKCE), sessions, token encryption
+    account.ts       server functions for viewer, sign-in, onboarding, mailbox, import
+    config.ts        everything read from the environment
+    runtime.ts       one ManagedRuntime for the process; runServer() bridges to promises
+    background.ts    the mailbox sync loop
+    auth/            single-owner sessions, optional APP_PASSWORD
     errors.ts        typed errors
     store/           Store service + adapters (postgres/), shared contract tests
-    classifier/      EmailClassifier service: heuristic (default) and Jev
+    classifier/      EmailClassifier service: heuristic and Jev (TypeSafe API)
     ingest.ts        email → classify → plan → store (one transaction)
-    mail/            MailProvider seam, Gmail client, sync walk
-  server.ts          Worker entry: TanStack fetch + cron `scheduled` handler
+    mail/            MailProvider seam, IMAP client, sync step
+  server.ts          TanStack server entry; starts the background sync
   routes/            pages (file-based routing)
   components/
 migrations/postgres  SQL generated by drizzle-kit
 ```
 
 ## Design notes
+
+**Self-hosted, single user.** The whole thing is one process and one
+database on your computer. There's one account (the owner), created on
+first use; with `APP_PASSWORD` you sign in to it, without one you simply are
+it. Data rows still carry `user_id` and every Store method filters on it, so
+adding people back later would be an auth change, not a data migration.
+
+**Security comes from the network first.** The port is bound to 127.0.0.1,
+so only this computer can connect; `tailscale serve` extends that to your
+tailnet over WireGuard, with HTTPS on top. Nothing is exposed to the
+internet, so there's no public login page to attack. `APP_PASSWORD` is the
+second layer. Server functions are also behind TanStack Start's CSRF check,
+which refuses requests a browser marks as cross-site, so a web page you
+visit can't drive the app from your browser.
+
+**IMAP instead of forwarding or the Gmail API.** Forwarding needs a public
+address to receive mail, which a tailnet-only server doesn't have. The
+Gmail API needs a Google OAuth app, and reading mail is a restricted scope
+(verification, a paid security review, or a 7-day token expiry in testing
+mode). IMAP is an outbound connection with an app password: nothing to
+verify, nothing that expires, and it works with any provider.
+
+**UID-based sync.** IMAP numbers each message in a folder with a UID that
+only grows. The mailbox row keeps the last UID processed; each step asks
+for the ones after it, oldest first, in batches of 25, and saves progress
+after each batch. The first run asks for everything since the start date
+instead. Oldest-first matters: the confirmation creates the application
+before the rejection closes it. If the server renumbers the folder
+(`UIDVALIDITY` changes), it rescans from the start date. Every email is
+keyed by its Message-ID, so a rescan, a crash mid-batch, or the same email
+arriving from an `.mbox` import never double-counts.
+
+**Cheap classification.** Gmail pre-filters on the server (skips
+Promotions, Social, Forums), and anything without a job word or an
+applicant-tracking-system sender is dropped before it reaches the
+classifier (`looksJobRelated`).
+
+**A loop, not a cron.** With one mailbox and one server, a timer in the
+server process is the whole scheduler (`server/background.ts`). A lease on
+the mailbox row still means only one sync step runs at a time, so "Check
+for new email" and the loop can't process the same mail.
+
+**One runtime per process.** The server is long-running, so the Effect
+layers (and the Postgres pool) are built once in a `ManagedRuntime` and
+shared by every request and the sync loop.
 
 **Server functions instead of an API.** `createServerFn` lets the UI call
 server code like a normal async function. The TanStack compiler swaps the
@@ -230,29 +210,16 @@ server.
 
 **Effect on the server, plain React on the client.** Server code is written
 as Effect programs that ask for _services_ (`yield* Store`,
-`yield* EmailClassifier`) instead of importing implementations. Which
-implementation you get is decided by _layers_ provided at the edge
-(`runServer` in `src/server/runtime.ts`). Two payoffs: errors are part of
-the type (`DatabaseError | ApplicationNotFound`), and tests swap in fakes
-with `Effect.provide(fakeLayer)` and no mocking library.
-
-**Per-request layers.** A Worker can't keep a socket open between requests,
-so `runServer` builds the layers, runs the program, and tears them down
-(closing the DB connection) every time. On a Node server you'd build one
-`ManagedRuntime` at startup and share a pool instead.
+`yield* EmailClassifier`, `yield* MailProvider`) instead of importing
+implementations. Which implementation you get is decided by _layers_
+(`src/server/runtime.ts`). Two payoffs: errors are part of the type
+(`DatabaseError | ApplicationNotFound`), and tests swap in fakes with
+`Effect.provide(fakeLayer)` and no mocking library.
 
 **Bring your own database.** Nothing outside `store/postgres` knows about
 Postgres. To add SQLite, MySQL or anything else: implement the `Store`
 interface as a Layer, add a branch in `store/index.ts`, and run
-`storeContract()` from `store/contract.ts` against it. The default adapter
-works with any Postgres (PlanetScale, Neon, Supabase, RDS, local).
-
-**Hyperdrive.** Opening a Postgres connection costs several round trips
-(TCP, TLS, auth). Hyperdrive is a Cloudflare-run pool that sits near the
-Worker and keeps warm connections to the real database, so "connect per
-request" is a short hop. It's exposed as a _binding_: a typed object
-(`env.HYPERDRIVE`) injected by the runtime, declared in `wrangler.jsonc`,
-with no credentials in code.
+`storeContract()` from `store/contract.ts` against it.
 
 **Text columns, not Postgres enums.** Statuses are `text` typed by Drizzle
 and validated by Schema. Postgres `ENUM` types can't easily drop or rename
@@ -263,31 +230,11 @@ makes automatic (email-driven) changes auditable and undoable, and is what
 the "ask for feedback after a late-stage rejection" feature will key off
 (`shouldRequestFeedback` in `domain/status.ts`).
 
-**Accounts and isolation.** Every row a person owns carries `user_id` (or
-hangs off an application that does), and every Store method takes the user
-id and filters on it. Someone else's id behaves exactly like a missing one,
-so a guessed UUID in a URL leaks nothing. Sessions are random tokens in an
-HttpOnly, SameSite=Lax cookie; the database stores only their SHA-256.
-
-**Encrypted Gmail tokens.** A refresh token is a long-lived key to an inbox,
-so it's sealed with AES-256-GCM before it reaches Postgres
-(`auth/crypto.ts`), bound to its owner's id. A leaked database or backup is
-useless without `TOKEN_ENCRYPTION_KEY`, which lives only in Worker secrets.
-
-**Idempotent, crash-safe sync.** A lease on the mailbox row lets one sync
-step run at a time (the onboarding page and the cron can't double-process).
-Progress is saved per window, a crash replays at most one window, and
-replays are harmless: stored message ids are skipped, and the email insert
-is `ON CONFLICT DO NOTHING` inside the same transaction that changes the
-status.
-
-**Classification with Jev.** [Jev](https://developers.cloudflare.com/ai/models/typesafe/jev/)
-(TypeSafe) is a classifier, not a chatbot: it takes a `state` and named
-questions with fixed answer types and returns probabilities. We ask two
-`choice` questions in one call: what the email means (confirmation, invite,
-rejection, offer, other) and which open application it's about. It runs
-through the Workers AI binding (`env.AI`), so there's no API key. Set the
-`CLASSIFIER` var to `jev` to turn it on; the free keyword heuristic is the
-default so local dev and self-hosting need no Cloudflare account. Only
-classifications above `AUTO_APPLY_CONFIDENCE` change a status automatically;
-the rest are stored for review.
+**Classification with Jev.** Jev (TypeSafe) is a classifier, not a chatbot:
+it takes a `state` and named questions with fixed answer types and returns
+probabilities. We ask two `choice` questions in one call: what the email
+means (confirmation, invite, rejection, offer, other) and which open
+application it's about, over TypeSafe's API (`/v1/systemone`). A failed
+call fails the sync step, which retries later, rather than falling back to the heuristic mid-run: a heuristic guess
+would be stored and never re-classified. Only classifications above
+`AUTO_APPLY_CONFIDENCE` change a status automatically.

@@ -36,7 +36,7 @@ export interface Classification {
 /**
  * The classifier seam, as an Effect service. Implementations: the keyword
  * heuristic (default, free, offline) and Jev (TypeSafe's classification
- * model, via Workers AI). An LLM fallback or a "Jev, then heuristic on
+ * model, via its API). An LLM fallback or a "Jev, then heuristic on
  * failure" chain would be just another Layer.
  */
 export class EmailClassifier extends Context.Service<
