@@ -4,6 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Effect, Layer, Schema } from 'effect'
 import { Pool } from 'pg'
 
+import { UNKNOWN_ROLE } from '~/domain/emailPlan'
 import type { Mailbox, User } from '~/domain/models'
 import { nextStatusForEmail } from '~/domain/status'
 import type { ApplicationStatus } from '~/domain/types'
@@ -59,7 +60,7 @@ async function lockApplication(tx: Tx, userId: string, applicationId: string) {
   // "Rejected" while email sync processes a rejection) can't both read the
   // old status and log duplicate events.
   const [row] = await tx
-    .select({ status: applications.status, appliedAt: applications.appliedAt })
+    .select({ status: applications.status, appliedAt: applications.appliedAt, role: applications.role })
     .from(applications)
     .where(ownApplication(userId, applicationId))
     .for('update')
@@ -186,7 +187,14 @@ export function makePostgresStore(db: Db): StoreShape {
           if (existing) {
             await tx.delete(mailboxes).where(eq(mailboxes.id, existing.id))
           }
-          return single(await tx.insert(mailboxes).values(c).returning())
+          // Keep the start date you picked: another folder or account still
+          // means "job mail since then", and the new folder is read from it.
+          return single(
+            await tx
+              .insert(mailboxes)
+              .values({ ...c, startDate: existing?.startDate ?? null })
+              .returning(),
+          )
         }),
       ).pipe(Effect.map(toMailbox)),
 
@@ -250,6 +258,35 @@ export function makePostgresStore(db: Db): StoreShape {
           })
           .where(eq(mailboxes.id, mailboxId)),
       ).pipe(Effect.asVoid),
+
+    rescanMailbox: (userId, now) =>
+      query(() =>
+        db.transaction(async (tx) => {
+          const [mailbox] = await tx.select().from(mailboxes).where(eq(mailboxes.userId, userId)).for('update')
+          if (!mailbox?.startDate) {
+            return 'no_mailbox' as const
+          }
+          if (mailbox.leaseUntil && mailbox.leaseUntil > now) {
+            return 'busy' as const
+          }
+          await tx.delete(emails).where(eq(emails.userId, userId))
+          // Interviews and status events go with them (on delete cascade).
+          await tx.delete(applications).where(and(eq(applications.userId, userId), eq(applications.source, 'email')))
+          await tx
+            .update(mailboxes)
+            .set({
+              uidValidity: null,
+              lastUid: null,
+              cursor: null,
+              remaining: 0,
+              scanned: 0,
+              matched: 0,
+              lastError: null,
+            })
+            .where(eq(mailboxes.id, mailbox.id))
+          return 'started' as const
+        }),
+      ),
 
     // Applications
 
@@ -452,9 +489,11 @@ export function makePostgresStore(db: Db): StoreShape {
               // An older confirmation tells us when you really applied.
               const appliedAt =
                 plan.statusIntent === 'application_confirmation' && at < current.appliedAt ? at : current.appliedAt
+              // Created from an email that didn't name the role; a later one might.
+              const role = current.role === UNKNOWN_ROLE && plan.target.role ? plan.target.role : current.role
               await tx
                 .update(applications)
-                .set({ appliedAt, lastActivityAt: sql`greatest(${applications.lastActivityAt}, ${at})` })
+                .set({ appliedAt, role, lastActivityAt: sql`greatest(${applications.lastActivityAt}, ${at})` })
                 .where(eq(applications.id, applicationId))
             }
           }

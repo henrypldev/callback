@@ -22,11 +22,18 @@ import type { MailFolder, RawMessage } from './types'
 const MAX_SOURCE_BYTES = 512 * 1024
 
 /**
- * Gmail-only search (X-GM-RAW): skip tabs that are never job mail before
- * downloading anything. A guess worth revisiting: if an ATS ever lands in
- * Promotions, drop that clause.
+ * Gmail-only search (X-GM-RAW), applied before downloading anything. All
+ * Mail also holds what you sent and your drafts, which are never a
+ * company's reply. Promotions and Forums are skipped as never job mail.
+ * Social stays in: LinkedIn's "your application was sent" lands there.
  */
-const GMAIL_PREFILTER = '-category:promotions -category:social -category:forums'
+const GMAIL_PREFILTER = '-in:sent -in:drafts -in:chats -category:promotions -category:forums'
+
+/** The folder holding every message (RFC 6154 \All), e.g. Gmail's "[Gmail]/All Mail". */
+async function allMailFolder(client: ImapFlow): Promise<string> {
+  const folders = await client.list()
+  return folders.find((f) => f.specialUse === String.raw`\All`)?.path ?? 'INBOX'
+}
 
 const isAuthFailure = (cause: unknown) =>
   typeof cause === 'object' && cause !== null && 'authenticationFailed' in cause && !!cause.authenticationFailed
@@ -59,8 +66,8 @@ function openFolder(config: ImapConfig) {
     )
 
     const mailbox = yield* Effect.tryPromise({
-      try: () => client.mailboxOpen(config.folder, { readOnly: true }),
-      catch: (cause) => new MailError({ operation: `open ${config.folder}`, cause }),
+      try: async () => client.mailboxOpen(config.folder ?? (await allMailFolder(client)), { readOnly: true }),
+      catch: (cause) => new MailError({ operation: `open ${config.folder ?? 'All Mail'}`, cause }),
     })
     const gmail = client.capabilities.has('X-GM-EXT-1')
 

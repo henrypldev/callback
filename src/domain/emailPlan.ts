@@ -9,7 +9,8 @@ import type { ApplicationStatus, EmailIntent, InterviewKind } from './types'
 // status inside the transaction.
 
 export type ApplicationTarget =
-  | { kind: 'existing'; applicationId: string }
+  /** `role` is what the email names, to fill in an application created without one. */
+  | { kind: 'existing'; applicationId: string; role: string | null }
   | { kind: 'create'; company: string; role: string; companyDomain: string | null; status: ApplicationStatus }
   /** Job-related but we can't tell which application: stored for review. */
   | { kind: 'none' }
@@ -87,7 +88,12 @@ export function planEmail(input: PlanInput): EmailPlan {
     statusIntent === 'interview_invite' ? guessInterviewKind(input.email.subject, input.email.text) : null
 
   if (existing) {
-    return { kind: 'record', target: { kind: 'existing', applicationId: existing }, statusIntent, interviewKind }
+    return {
+      kind: 'record',
+      target: { kind: 'existing', applicationId: existing, role: details.role },
+      statusIntent,
+      interviewKind,
+    }
   }
   if (c.intent !== 'other' && confident && details.company) {
     return {
