@@ -1,0 +1,17 @@
+forma callback
+
+// The design's colours: one action blue, green for a live agent, orange only when
+// something waits on you, and a tile colour per kind of change. No red: a
+// rejection is a quiet gray.
+theme
+  AccentColor = light-dark(#1d6ff2, #4a8df6)
+  live = light-dark(#1d8a48, #30c26a)
+  waits = light-dark(#c2610c, #f59e0b)
+  hit = light-dark(#dbe8fd, #1c3463)
+  tile.created = light-dark(#1d6ff2, #2f7cf4)
+  tile.interview = light-dark(#6a4fd8, #7c63e6)
+  tile.offer = light-dark(#1d8a48, #22a355)
+  tile.note = light-dark(#c2410c, #e0661f)
+  tile.closed = light-dark(#7a7a80, #636368)
+  tile.other = light-dark(#4b5563, #5b6573)
+  ink.on-tile = #ffffff  scheme=fixed
