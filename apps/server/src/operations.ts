@@ -1,6 +1,6 @@
 import type { Actor, AgentToken } from '@job-tracker/contracts/models'
 import { AGENT_CLIENT_LABELS } from '@job-tracker/contracts/types'
-import type { ApplicationStatus } from '@job-tracker/contracts/types'
+import type { AgentClient, ApplicationStatus } from '@job-tracker/contracts/types'
 import { likelyDuplicates } from '@job-tracker/domain/duplicates'
 import { Effect } from 'effect'
 
@@ -90,7 +90,7 @@ export const listMergeTargets = Effect.fn('listMergeTargets')(function* (userId:
  */
 export const createToken = Effect.fn('createToken')(function* (
   userId: string,
-  input: Pick<AgentToken, 'name' | 'access' | 'client'>,
+  input: Pick<AgentToken, 'name' | 'access'> & { client: Exclude<AgentClient, 'callback'> },
 ) {
   const store = yield* Store
   const token = `${TOKEN_PREFIX}${randomToken()}`

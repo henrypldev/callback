@@ -63,22 +63,35 @@ const topics = {
 
 type Method = (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>
 
-/** Wraps a Store so each write in `topics` publishes its topics once it succeeds. */
+/**
+ * Wraps a Store so each write in `topics` publishes its topics once it
+ * succeeds. A write that returns null changed nothing (a status it already
+ * had, a question already open, no job waiting), so it announces nothing:
+ * the built-in agent's worker wakes on `agent` and must not wake itself.
+ */
 export const announceChanges = (store: StoreShape, changes: PubSub.PubSub<ChangeTopic>): StoreShape => {
   const wrapped: Record<string, Method> = {}
   for (const [name, touched] of Object.entries(topics)) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every StoreShape member is a function returning an Effect.
     const write = store[name as keyof StoreShape] as Method
-    wrapped[name] = (...args) => write(...args).pipe(Effect.tap(() => PubSub.publishAll(changes, touched)))
+    wrapped[name] = (...args) =>
+      write(...args).pipe(Effect.tap((result) => (result === null ? Effect.void : PubSub.publishAll(changes, touched))))
   }
   return { ...store, ...wrapped }
 }
 
-/** Provides the decorated Store, plus Changes for the events endpoint to subscribe to. */
-export const withChanges = <E, R>(store: Layer.Layer<Store, E, R>) =>
+/**
+ * Provides the decorated Store, plus Changes for the events endpoint to
+ * subscribe to. `decorate` wraps it further (the built-in agent's triggers),
+ * over the announcing Store so what those queue is announced too.
+ */
+export const withChanges = <E, R>(
+  store: Layer.Layer<Store, E, R>,
+  decorate: (store: StoreShape) => StoreShape = (s) => s,
+) =>
   Layer.effect(
     Store,
     Effect.gen(function* () {
-      return announceChanges(yield* Store, yield* Changes)
+      return decorate(announceChanges(yield* Store, yield* Changes))
     }),
   ).pipe(Layer.provide(store), Layer.provideMerge(ChangesLive))
