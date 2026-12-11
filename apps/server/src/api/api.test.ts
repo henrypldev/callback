@@ -1,4 +1,5 @@
 import { Api } from '@job-tracker/contracts/api'
+import { Preferences } from '@job-tracker/contracts/models'
 import { Effect, Layer, Schema } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
@@ -31,8 +32,11 @@ const application = {
   jobUrl: null,
   companyDomain: null,
   notes: null,
+  salary: null,
   appliedAt: '2026-12-01T12:00:00.000Z',
 }
+
+const you = { actor: { kind: 'you' as const, via: null } }
 
 describe('HTTP API', () => {
   let handleApi: (request: Request) => Promise<Response>
@@ -54,7 +58,8 @@ describe('HTTP API', () => {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...headers },
       }),
     )
-  const tokenWith = (access: 'agent' | 'full') => run(createToken(ownerId, { name: `test ${access}`, access }))
+  const tokenWith = (access: 'agent' | 'full') =>
+    run(createToken(ownerId, { name: `test ${access}`, access, client: 'claude' }))
 
   beforeAll(async () => {
     const database = await testDatabase()
@@ -68,7 +73,7 @@ describe('HTTP API', () => {
         const store = yield* Store
         ownerId = (yield* store.upsertUser({ email: 'owner@localhost', name: null })).id
         for (const app of yield* store.listApplications(ownerId)) {
-          yield* store.deleteApplication(ownerId, app.id)
+          yield* store.deleteApplication(ownerId, app.id, you)
         }
       }),
     )
@@ -166,6 +171,130 @@ describe('HTTP API', () => {
     expect((await withToken(device, `/applications/${id}`, { method: 'DELETE' })).status).toBe(204)
   })
 
+  it('names who made each change: you in the browser, your device, or the agent', async () => {
+    const { token: agent } = await tokenWith('agent')
+    const { token: device } = await tokenWith('full')
+    const id = await idOf(
+      await withToken(agent, '/applications', { method: 'POST', body: JSON.stringify(application) }),
+    )
+    await withToken(device, `/applications/${id}/status`, { method: 'PUT', body: JSON.stringify({ status: 'offer' }) })
+    await browser(`/applications/${id}/follow-up`, {
+      method: 'PUT',
+      body: JSON.stringify({ at: '2026-12-19T12:00:00Z', label: 'Offer deadline' }),
+    })
+    const page = await (await browser(`/activity?applicationId=${id}`)).json()
+    expect(page).toMatchObject({
+      entries: [
+        { actor: { kind: 'you', via: null }, change: { kind: 'follow_up', label: 'Offer deadline' }, unread: false },
+        { actor: { kind: 'you', via: 'test full' }, change: { kind: 'status', to: 'offer' } },
+        {
+          actor: { kind: 'agent', name: 'Claude', client: 'claude' },
+          change: { kind: 'created' },
+          unread: true,
+          undoable: true,
+        },
+      ],
+      nextBefore: null,
+    })
+    expect((await browser('/activity/seen', { method: 'POST' })).status).toBe(204)
+    const seen = await (await browser(`/activity?applicationId=${id}`)).json()
+    expect(seen).toMatchObject({ entries: [{}, {}, { unread: false }] })
+  })
+
+  it('undoes an agent’s change, once', async () => {
+    const { token } = await tokenWith('agent')
+    const id = await idOf(await browser('/applications', { method: 'POST', body: JSON.stringify(application) }))
+    await withToken(token, `/applications/${id}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'rejected' }),
+    })
+    const page = Schema.decodeUnknownSync(Schema.Struct({ entries: Schema.Array(WithId) }))(
+      await (await browser(`/activity?applicationId=${id}&limit=1`)).json(),
+    )
+    const entryId = page.entries[0]?.id ?? ''
+
+    expect((await withToken(token, `/activity/${entryId}/undo`, { method: 'POST' })).status).toBe(403)
+    expect((await browser(`/activity/${entryId}/undo`, { method: 'POST' })).status).toBe(204)
+    expect(await (await browser(`/applications/${id}`)).json()).toMatchObject({ status: 'applied' })
+    const again = await browser(`/activity/${entryId}/undo`, { method: 'POST' })
+    expect(again.status).toBe(409)
+    expect(await again.json()).toMatchObject({ _tag: 'CannotUndo', reason: 'Already undone.' })
+  })
+
+  it('answers a question: yes makes the change, a second answer is a 404', async () => {
+    const id = await idOf(await browser('/applications', { method: 'POST', body: JSON.stringify(application) }))
+    const question = await run(
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.askQuestion(ownerId, {
+          applicationId: id,
+          company: null,
+          role: null,
+          askedBy: { kind: 'inbox' },
+          text: 'Is Acme Robotics’ email an interview invite?',
+          yesLabel: 'Yes',
+          noLabel: 'No',
+          proposal: { kind: 'status', to: 'interviewing', interviewKind: 'recruiter_screen' },
+          alsoInChat: false,
+          confidence: 0.7,
+          evidence: null,
+        })
+      }),
+    )
+    expect(await (await browser('/questions')).json()).toMatchObject([{ id: question?.id, company: 'Acme Robotics' }])
+    expect(await (await browser('/applications')).json()).toMatchObject([{ question: { id: question?.id } }])
+
+    const answer = await browser(`/questions/${question?.id}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ answer: 'yes' }),
+    })
+    expect(await answer.json()).toMatchObject({ answer: 'yes', answeredBy: { kind: 'you', via: null } })
+    expect(await (await browser(`/applications/${id}`)).json()).toMatchObject({
+      status: 'interviewing',
+      interviews: [{ kind: 'recruiter_screen' }],
+      questions: [],
+    })
+    const twice = await browser(`/questions/${question?.id}/answer`, {
+      method: 'POST',
+      body: JSON.stringify({ answer: 'no' }),
+    })
+    expect(twice.status).toBe(404)
+    expect(await (await browser('/questions')).json()).toEqual([])
+  })
+
+  it('reads and saves the agent and inbox rules; agents may read them but not change them', async () => {
+    const rules: unknown = await (await browser('/preferences')).json()
+    expect(rules).toMatchObject({ agents: { minConfidence: 0.9, markOffers: false }, inbox: { offers: true } })
+    const changed = { ...Schema.decodeUnknownSync(Preferences)(rules) }
+    const body = JSON.stringify({ ...changed, agents: { ...changed.agents, minConfidence: 0.75 } })
+    const { token } = await tokenWith('agent')
+    expect((await withToken(token, '/preferences')).status).toBe(200)
+    expect((await withToken(token, '/preferences', { method: 'PUT', body })).status).toBe(403)
+    expect(await (await browser('/preferences', { method: 'PUT', body })).json()).toMatchObject({
+      agents: { minConfidence: 0.75 },
+    })
+    await browser('/preferences', { method: 'PUT', body: JSON.stringify(changed) })
+  })
+
+  it('searches applications and emails', async () => {
+    await browser('/applications', { method: 'POST', body: JSON.stringify(application) })
+    expect(await (await browser('/search?q=robot')).json()).toMatchObject({
+      applications: [{ company: 'Acme Robotics' }],
+      emails: [],
+    })
+  })
+
+  it('deletes everything for you, never for an agent', async () => {
+    await browser('/applications', { method: 'POST', body: JSON.stringify(application) })
+    const { token } = await tokenWith('agent')
+    expect((await withToken(token, '/data', { method: 'DELETE' })).status).toBe(403)
+    expect(await (await browser('/applications')).json()).toHaveLength(1)
+    expect((await browser('/data', { method: 'DELETE' })).status).toBe(204)
+    expect(await (await browser('/applications')).json()).toEqual([])
+    // Its tokens went too.
+    expect((await withToken(token, '/applications')).status).toBe(401)
+  })
+
   it('signs in with APP_PASSWORD and uses the session cookie', async () => {
     process.env.APP_PASSWORD = 'correct horse'
     expect((await browser('/applications')).status).toBe(401)
@@ -201,11 +330,15 @@ describe('HTTP API', () => {
     await run(
       Effect.gen(function* () {
         const store = yield* Store
-        yield* store.createApplication(ownerId, {
-          ...application,
-          appliedAt: new Date(application.appliedAt),
-          status: 'applied',
-        })
+        yield* store.createApplication(
+          ownerId,
+          {
+            ...application,
+            appliedAt: new Date(application.appliedAt),
+            status: 'applied',
+          },
+          you,
+        )
       }),
     )
     let received = ''
@@ -242,6 +375,51 @@ describe('HTTP API', () => {
     })
     expect(call.status).toBe(200)
     expect(call.headers.get('access-control-allow-origin')).toBe('*')
+  })
+
+  it('reports the built-in agent off without a credential, and refuses to start a job', async () => {
+    delete process.env.ANTHROPIC_API_KEY
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+    expect(await (await browser('/agent')).json()).toEqual({
+      available: false,
+      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+      model: 'claude-opus-5-5',
+      running: null,
+    })
+    const started = await browser('/agent/runs', {
+      method: 'POST',
+      body: JSON.stringify({ job: 'tidy', applicationId: null }),
+    })
+    expect(started.status).toBe(503)
+    expect(await started.json()).toMatchObject({
+      _tag: 'AgentUnavailable',
+      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+    })
+    // A job about an application must name one.
+    const missing = await browser('/agent/runs', {
+      method: 'POST',
+      body: JSON.stringify({ job: 'prep_notes', applicationId: null }),
+    })
+    expect(missing.status).toBe(400)
+    expect(await (await browser('/agent/runs')).json()).toEqual([])
+    // Agents can't start the built-in one.
+    const { token } = await tokenWith('agent')
+    expect((await withToken(token, '/agent')).status).toBe(403)
+  })
+
+  it('keeps the built-in agent’s token out of the token list', async () => {
+    await run(Effect.flatMap(Store, (s) => s.setBuiltinAgentToken(ownerId, { tokenHash: 'x', hint: 'xxxx' })))
+    await tokenWith('full')
+    const listed = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ client: Schema.String })))(
+      await (await browser('/tokens')).json(),
+    )
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.map((t) => t.client)).not.toContain('callback')
+    const created = await browser('/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Fake', access: 'agent', client: 'callback' }),
+    })
+    expect(created.status).toBe(400)
   })
 
   it('serves an OpenAPI document', async () => {

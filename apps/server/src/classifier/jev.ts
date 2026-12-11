@@ -1,4 +1,4 @@
-import { EMAIL_INTENTS, STATUS_LABELS, isOneOf } from '@job-tracker/contracts/types'
+import { EMAIL_INTENTS, isOneOf } from '@job-tracker/contracts/types'
 import type { EmailIntent } from '@job-tracker/contracts/types'
 import { Effect, Layer, Schema } from 'effect'
 
@@ -95,7 +95,7 @@ export const JevClassifierLayer = (jev: JevRunner) =>
         const appCriteria = Object.fromEntries([
           ...candidates.map((c): [string, string] => [
             c.id,
-            `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}, ${STATUS_LABELS[c.status].toLowerCase()}`,
+            `${c.company}: ${c.role}${c.companyDomain ? ` (${c.companyDomain})` : ''}, ${c.status}`,
           ]),
           [NONE, 'None of these companies, or not about a job application'] as const,
         ])

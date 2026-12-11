@@ -1,7 +1,9 @@
+import { Actor } from '@job-tracker/contracts/models'
 import { createMcpHandler } from '@modelcontextprotocol/server'
-import { Effect, Exit } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 
 import { sha256 } from '../auth/crypto'
+import { actorForToken } from '../operations'
 import { runExit } from '../runtime'
 import { Store } from '../store'
 import { TOKEN_PREFIX } from './token'
@@ -26,13 +28,16 @@ import { trackerServer } from './tools'
 
 export const MCP_PATH = '/mcp'
 
+const isActor = Schema.is(Actor)
+
 const handler = createMcpHandler(({ authInfo }) => {
   const userId = authInfo?.extra?.userId
-  if (typeof userId !== 'string') {
-    // Unreachable: handleMcp only calls fetch with an authenticated user.
+  const actor = authInfo?.extra?.actor
+  if (typeof userId !== 'string' || !isActor(actor)) {
+    // Unreachable: handleMcp only calls fetch with an authenticated caller.
     throw new Error('MCP request without an authenticated user')
   }
-  return trackerServer(userId)
+  return trackerServer({ userId, actor })
 })
 
 const unauthorized = (message: string) =>
@@ -83,9 +88,9 @@ export async function handleMcp(request: Request): Promise<Response> {
   return handler.fetch(request, {
     authInfo: {
       token,
-      clientId: found.value.tokenId,
+      clientId: found.value.token.id,
       scopes: [],
-      extra: { userId: found.value.user.id },
+      extra: { userId: found.value.user.id, actor: actorForToken(found.value.token) },
     },
   })
 }

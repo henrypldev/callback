@@ -1,5 +1,6 @@
 import { Authenticated, CurrentUser, FullAccess } from '@job-tracker/contracts/api'
 import { Forbidden, NotSignedIn } from '@job-tracker/contracts/errors'
+import type { Actor } from '@job-tracker/contracts/models'
 import { Effect, Layer } from 'effect'
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
@@ -7,6 +8,7 @@ import { sha256 } from '../auth/crypto'
 import { ensureOwner, passwordRequired } from '../auth/owner'
 import { SESSION_COOKIE, SESSION_TTL_MS, findSession } from '../auth/session'
 import { TOKEN_PREFIX } from '../mcp/token'
+import { actorForToken } from '../operations'
 import { Store } from '../store'
 
 // Who is calling the API, decided once per request:
@@ -18,6 +20,9 @@ import { Store } from '../store'
 //    site's page can't drive the API with your cookie (or, without
 //    APP_PASSWORD, with no cookie at all). Then it's the session cookie, or
 //    the owner when there's no password.
+
+/** The web app is you, in person. */
+const YOU: Actor = { kind: 'you', via: null }
 
 /** The browser says where a request came from: Sec-Fetch-Site everywhere current, Origin as a fallback. */
 function crossSite(request: HttpServerRequest.HttpServerRequest) {
@@ -67,13 +72,13 @@ const authenticate = Effect.gen(function* () {
     if (!found) {
       return yield* new NotSignedIn()
     }
-    return { user: found.user, access: found.access }
+    return { user: found.user, access: found.token.access, actor: actorForToken(found.token) }
   }
   if (crossSite(request)) {
     return yield* new Forbidden({ reason: 'Requests from another site need a bearer token' })
   }
   if (!passwordRequired()) {
-    return { user: yield* ensureOwner, access: 'full' as const }
+    return { user: yield* ensureOwner, access: 'full' as const, actor: YOU }
   }
   const cookie = request.cookies[SESSION_COOKIE]
   const session = cookie ? yield* findSession(cookie) : null
@@ -83,7 +88,7 @@ const authenticate = Effect.gen(function* () {
   if (session.renewed) {
     yield* setSessionCookie(cookie)
   }
-  return { user: session.user, access: 'full' as const }
+  return { user: session.user, access: 'full' as const, actor: YOU }
 })
 
 /** Middleware implementations. They need the Store, which the API's layer provides from the app's runtime. */
