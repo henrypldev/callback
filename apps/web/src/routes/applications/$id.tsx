@@ -2,6 +2,7 @@ import type { MergeTarget } from '@job-tracker/contracts/api'
 import type { ApplicationDetail as ApplicationDetailModel } from '@job-tracker/contracts/models'
 import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { EmailIntent } from '@job-tracker/contracts/types'
+import { statusHistory } from '@job-tracker/domain/activity'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import {
@@ -118,7 +119,7 @@ function ApplicationDetail() {
                   Emails <span className="cb-tabs__count">{app.emails.length}</span>
                 </TabsTab>
                 <TabsTab value="history" className="cb-tabs__tab">
-                  History <span className="cb-tabs__count">{app.statusEvents.length}</span>
+                  History <span className="cb-tabs__count">{statusEvents(app).length}</span>
                 </TabsTab>
               </TabsList>
               <TabsPanel value="overview" className="cb-tabs__panel space-y-10">
@@ -385,29 +386,35 @@ function Emails({ app }: { app: App }) {
   )
 }
 
+const statusEvents = (app: App) => statusHistory(app.activity)
+
+const byWhom = (actor: App['activity'][number]['actor']) =>
+  actor.kind === 'inbox' ? 'From your inbox' : actor.kind === 'agent' ? `By ${actor.name}` : 'By you'
+
 function Timeline({ app }: { app: App }) {
-  if (app.statusEvents.length === 0) {
+  const events = statusEvents(app)
+  if (events.length === 0) {
     return <p className="text-meta text-secondary">No status changes yet.</p>
   }
   return (
     <section aria-label="History">
       <ol className="cb-group">
-        {app.statusEvents.map((ev, i) => (
+        {events.map((ev, i) => (
           <li key={ev.id} className="cb-row py-3">
             <StatusTile status={ev.toStatus} size="md" />
             <div className="cb-row__main">
               <p className="text-body">
                 {/* Newest first, so only the last event is the real "added". Others came in with a merged duplicate. */}
-                {ev.fromStatus || i < app.statusEvents.length - 1
+                {ev.fromStatus || i < events.length - 1
                   ? `Moved to ${STATUS_LABELS[ev.toStatus]}`
                   : `Added as ${STATUS_LABELS[ev.toStatus]}`}
               </p>
               <p className="cb-row__meta">
-                {ev.source === 'email' ? 'From your inbox' : 'By you'}
+                {byWhom(ev.actor)}
                 {ev.fromStatus && ` · was ${STATUS_LABELS[ev.fromStatus]}`}
               </p>
             </div>
-            <span className="cb-row__time">{formatShort(ev.createdAt)}</span>
+            <span className="cb-row__time">{formatShort(ev.at)}</span>
           </li>
         ))}
       </ol>

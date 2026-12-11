@@ -36,7 +36,7 @@ test('an agent can find and fill every field, then submit', async () => {
     steps: [
       { ref: 'Company', action: 'setValue', args: ['Acme'] },
       { ref: 'Role', action: 'setValue', args: ['Mobile Engineer'] },
-      { ref: 'Status', action: 'setValue', args: ['Interviewing'] },
+      { ref: 'Status', action: 'setValue', args: ['Talking'] },
       { ref: 'Applied on', action: 'setValue', args: ['2026-11-02'] },
       { ref: 'Email domain', action: 'setValue', args: ['Acme.com'] },
       { ref: 'Add application', action: 'press' },
