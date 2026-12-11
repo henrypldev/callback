@@ -18,12 +18,22 @@ import { HandlersLive } from './handlers'
 
 export const API_PREFIX = '/api/'
 
+/**
+ * Lets a client on another origin call the API with a bearer token: an app
+ * built for the web (an Exact or Expo web build) served from its own port.
+ * Any origin, but no credentials: browsers then never attach the session
+ * cookie to a cross-origin call, and auth.ts refuses cookie-less cross-site
+ * browser requests anyway, so another site gets nothing without a token.
+ */
+const Cors = HttpRouter.cors({ allowedHeaders: ['authorization', 'content-type'], maxAge: 600 })
+
 export const ApiRoutes = HttpApiBuilder.layer(Api, { openapiPath: '/api/openapi.json' }).pipe(
   Layer.provide(HandlersLive),
   Layer.provide(AuthLive),
   // Handlers ask for the app's services per request; the middleware at build time.
   HttpRouter.provideRequest(AppLayer),
   Layer.provide(AppLayer),
+  Layer.merge(Cors),
 )
 
 const key = Symbol.for('job-tracker/api-handler')
