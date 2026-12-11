@@ -10,7 +10,7 @@ import { Screen } from '~/ui/layout'
 import { Rise } from '~/ui/motion'
 import { Tile } from '~/ui/status'
 import { Text } from '~/ui/text'
-import { TILE_GRADIENTS } from '~/ui/theme'
+import { FONT, TILE_GRADIENTS } from '~/ui/theme'
 import type { TileKind } from '~/ui/theme'
 
 const PROMISES: Array<{ kind: TileKind; icon: typeof CalendarIcon; title: string; body: string }> = [
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
   },
-  appInitial: { color: '#fff', fontSize: 28, lineHeight: 34, fontWeight: '600' },
+  appInitial: { color: '#fff', fontSize: 28, lineHeight: 34, fontFamily: FONT.semibold },
   promises: { gap: 18 },
   promise: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
   promiseText: { flex: 1, gap: 2 },
