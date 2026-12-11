@@ -15,7 +15,8 @@ import { Store } from './store/Store'
  * 2. Classify against their open applications.
  * 3. Plan what the email means for the tracker (pure, domain/emailPlan.ts):
  *    attach to an application (same thread, classifier match, or same
- *    company), create one we didn't know about, or ignore it.
+ *    company), create one we didn't know about, or ignore it; and when
+ *    unsure (or the inbox rules say so), ask you instead of changing it.
  * 4. Execute the plan in one transaction (Store.applyEmail). The insert
  *    there is idempotent, so a retry after a crash can't double-apply.
  *
@@ -42,6 +43,7 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, m
     ? yield* store.findThreadApplication(userId, msg.provider, msg.threadId)
     : null
 
+  const { inbox } = yield* store.getPreferences(userId)
   const plan = planEmail({
     email: msg,
     classification,
@@ -50,6 +52,7 @@ export const ingestEmail = Effect.fn('ingestEmail')(function* (userId: string, m
     applications: apps,
     aliases,
     threshold: AUTO_APPLY_CONFIDENCE,
+    inbox,
   })
   if (plan.kind === 'ignore') {
     return { kind: 'ignored' as const }

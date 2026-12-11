@@ -1,6 +1,7 @@
 import type { ApplicationDetail } from '@job-tracker/contracts/models'
 import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { EmailIntent } from '@job-tracker/contracts/types'
+import { statusHistory } from '@job-tracker/domain/activity'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -170,7 +171,7 @@ export default function ApplicationScreen() {
               options={[
                 { value: 'overview', label: 'Overview' },
                 { value: 'emails', label: 'Emails', count: app.emails.length },
-                { value: 'history', label: 'History', count: app.statusEvents.length },
+                { value: 'history', label: 'History', count: statusHistory(app.activity).length },
               ]}
             />
             {tab === 'overview' ? (
@@ -361,7 +362,8 @@ function Emails({ app }: { app: ApplicationDetail }) {
 }
 
 function Timeline({ app }: { app: ApplicationDetail }) {
-  if (app.statusEvents.length === 0) {
+  const events = statusHistory(app.activity)
+  if (events.length === 0) {
     return (
       <Text variant="meta" tone="secondary">
         No status changes yet.
@@ -370,21 +372,21 @@ function Timeline({ app }: { app: ApplicationDetail }) {
   }
   return (
     <Group testID="history-list">
-      {app.statusEvents.map((ev, i) => (
+      {events.map((ev, i) => (
         <Row
           key={ev.id}
           testID={`event-${i}`}
           leading={<StatusTile status={ev.toStatus} size="md" />}
           // Newest first, so only the last event is the real "added". Others came in with a merged duplicate.
           title={
-            ev.fromStatus || i < app.statusEvents.length - 1
+            ev.fromStatus || i < events.length - 1
               ? `Moved to ${STATUS_LABELS[ev.toStatus]}`
               : `Added as ${STATUS_LABELS[ev.toStatus]}`
           }
-          meta={`${ev.source === 'email' ? 'From your inbox' : 'By you'}${ev.fromStatus ? ` · was ${STATUS_LABELS[ev.fromStatus]}` : ''}`}
+          meta={`${ev.actor.kind === 'inbox' ? 'From your inbox' : ev.actor.kind === 'agent' ? `By ${ev.actor.name}` : 'By you'}${ev.fromStatus ? ` · was ${STATUS_LABELS[ev.fromStatus]}` : ''}`}
           trailing={
             <Text variant="small" tone="count">
-              {formatShort(ev.createdAt)}
+              {formatShort(ev.at)}
             </Text>
           }
         />

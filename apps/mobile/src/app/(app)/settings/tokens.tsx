@@ -37,7 +37,7 @@ export default function Tokens() {
     setBusy(true)
     setError(null)
     try {
-      const result = await api((c) => c.tokens.create({ payload: { name, access } }))
+      const result = await api((c) => c.tokens.create({ payload: { name, access, client: 'other' } }))
       setCreated({ name: result.name, token: result.token })
       setName('')
       setAccess('agent')

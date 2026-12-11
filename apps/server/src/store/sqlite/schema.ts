@@ -1,4 +1,9 @@
 import {
+  ACTIVITY_KINDS,
+  ACTOR_KINDS,
+  AGENT_CLIENTS,
+  AGENT_JOBS,
+  AGENT_RUN_STATUSES,
   APPLICATION_STATUSES,
   CHANGE_SOURCES,
   EMAIL_INTENTS,
@@ -7,6 +12,7 @@ import {
   INTERVIEW_OUTCOMES,
   MAILBOX_STATUSES,
   MAIL_PROVIDERS,
+  QUESTION_ANSWERS,
   TOKEN_ACCESS,
 } from '@job-tracker/contracts/types'
 import { relations } from 'drizzle-orm'
@@ -20,7 +26,10 @@ import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-or
 // - enum-like columns are plain `text` typed by Drizzle and validated by
 //   Schema in the app, so adding a value never needs a migration.
 // - every row a person owns carries `user_id` (applications, emails) or
-//   hangs off one that does (interviews, status_events). The app is
+//   hangs off one that does (interviews, contacts, notes).
+// - JSON columns (actor, change, evidence, proposal, preferences) are
+//   validated against their contract Schema when read and written (see
+//   ./json.ts), so a bad row fails loudly at the store, not in a client. The app is
 //   single-user today (one owner row, see Store.ensureOwner), but Store
 //   methods still take the user id and filter on it, so adding people back
 //   later is an auth change, not a data migration.
@@ -46,6 +55,8 @@ export const users = sqliteTable(
     name: text('name'),
     /** Set when they finish onboarding (picked a start date, or chose to add jobs by hand). */
     onboardedAt: ts('onboarded_at'),
+    /** Activity by the inbox or agents after this is unread (the blue dots). */
+    activitySeenAt: ts('activity_seen_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -82,6 +93,8 @@ export const agentTokens = sqliteTable(
     tokenHash: text('token_hash').notNull(),
     /** What the token may do. Tokens made before access levels existed were all for agents. */
     access: text('access', { enum: TOKEN_ACCESS }).notNull().default('agent'),
+    /** Which app it's for; names the agent in Activity. */
+    client: text('client', { enum: AGENT_CLIENTS }).notNull().default('other'),
     lastUsedAt: ts('last_used_at'),
     createdAt: createdAt(),
   },
@@ -137,6 +150,10 @@ export const applications = sqliteTable(
     /** Company email domain (e.g. "stripe.com"). The main key for matching inbound email. */
     companyDomain: text('company_domain'),
     notes: text('notes'),
+    salary: text('salary'),
+    /** The next deadline or reminder that isn't an interview. */
+    followUpAt: ts('follow_up_at'),
+    followUpLabel: text('follow_up_label'),
     appliedAt: ts('applied_at').notNull(),
     /** Bumped on any status change, interview, or matched email. Drives "stale" sorting. */
     lastActivityAt: ts('last_activity_at').notNull().$defaultFn(now),
@@ -230,25 +247,135 @@ export const companyAliases = sqliteTable(
   (t) => [uniqueIndex('company_aliases_user_key_uq').on(t.userId, t.key)],
 )
 
-/**
- * Append-only history of status changes. Gives a timeline in the UI, makes
- * automatic moves auditable/undoable, and is what the feedback-request
- * feature will key off ("rejected after N rounds").
- */
-export const statusEvents = sqliteTable(
-  'status_events',
+/** People at the company: recruiters, interviewers. */
+export const contacts = sqliteTable(
+  'contacts',
   {
     id: id(),
     applicationId: text('application_id')
       .notNull()
       .references(() => applications.id, { onDelete: 'cascade' }),
-    fromStatus: text('from_status', { enum: APPLICATION_STATUSES }),
-    toStatus: text('to_status', { enum: APPLICATION_STATUSES }).notNull(),
-    source: text('source', { enum: CHANGE_SOURCES }).notNull(),
-    emailId: text('email_id').references(() => emails.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    role: text('role'),
+    email: text('email'),
     createdAt: createdAt(),
   },
-  (t) => [index('status_events_application_idx').on(t.applicationId)],
+  (t) => [index('contacts_application_idx').on(t.applicationId)],
+)
+
+/** Prep notes and the like, each with its author (an `Actor`, JSON). */
+export const notes = sqliteTable(
+  'notes',
+  {
+    id: id(),
+    applicationId: text('application_id')
+      .notNull()
+      .references(() => applications.id, { onDelete: 'cascade' }),
+    title: text('title'),
+    body: text('body').notNull(),
+    author: text('author').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('notes_application_idx').on(t.applicationId)],
+)
+
+/**
+ * The activity log: every change, who made it (`actor`, JSON) and why
+ * (`evidence`, JSON; `email_id` is its email, kept as a column so deleting
+ * the email clears it). `company` and `role` are copied in, so an entry
+ * still reads after its application is deleted. `kind` and `actor_kind`
+ * repeat what the JSON says, for filtering in SQL.
+ */
+export const activity = sqliteTable(
+  'activity',
+  {
+    id: id(),
+    userId: userId(),
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'set null' }),
+    company: text('company'),
+    role: text('role'),
+    at: ts('at').notNull(),
+    actorKind: text('actor_kind', { enum: ACTOR_KINDS }).notNull(),
+    actor: text('actor').notNull(),
+    kind: text('kind', { enum: ACTIVITY_KINDS }).notNull(),
+    change: text('change').notNull(),
+    confidence: real('confidence'),
+    evidence: text('evidence'),
+    emailId: text('email_id').references(() => emails.id, { onDelete: 'set null' }),
+    undoneAt: ts('undone_at'),
+  },
+  (t) => [index('activity_user_at_idx').on(t.userId, t.at), index('activity_application_idx').on(t.applicationId)],
+)
+
+/**
+ * "Needs you": changes the inbox or an agent wasn't sure enough to make.
+ * Open while `answer` is null. A question about an application goes with it.
+ */
+export const questions = sqliteTable(
+  'questions',
+  {
+    id: id(),
+    userId: userId(),
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'cascade' }),
+    company: text('company'),
+    role: text('role'),
+    askedByKind: text('asked_by_kind', { enum: ACTOR_KINDS }).notNull(),
+    askedBy: text('asked_by').notNull(),
+    text: text('text').notNull(),
+    yesLabel: text('yes_label').notNull(),
+    noLabel: text('no_label').notNull(),
+    proposal: text('proposal').notNull(),
+    confidence: real('confidence'),
+    evidence: text('evidence'),
+    emailId: text('email_id').references(() => emails.id, { onDelete: 'set null' }),
+    alsoInChat: integer('also_in_chat', { mode: 'boolean' }).notNull().default(false),
+    createdAt: createdAt(),
+    answer: text('answer', { enum: QUESTION_ANSWERS }),
+    answeredAt: ts('answered_at'),
+    answeredBy: text('answered_by'),
+  },
+  (t) => [index('questions_user_idx').on(t.userId, t.answer), index('questions_application_idx').on(t.applicationId)],
+)
+
+/** Agent and inbox rules, as JSON (`Preferences`). No row means the defaults. */
+export const preferences = sqliteTable('preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  value: text('value').notNull(),
+  updatedAt: updatedAt(),
+})
+
+/**
+ * Jobs for the built-in agent (../../agent), oldest first. One runs at a time;
+ * a row is claimed by moving it from queued to running. `subject_key` names
+ * what an automatic job was for ("prep_notes:<round id>"), so the same
+ * trigger never queues it twice; jobs you start have none.
+ */
+export const agentRuns = sqliteTable(
+  'agent_runs',
+  {
+    id: id(),
+    userId: userId(),
+    job: text('job', { enum: AGENT_JOBS }).notNull(),
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'set null' }),
+    /** Kept so a run still says who it was about after the application is deleted. */
+    company: text('company'),
+    status: text('status', { enum: AGENT_RUN_STATUSES }).notNull().default('queued'),
+    trigger: text('trigger', { enum: ['auto', 'manual'] }).notNull(),
+    subjectKey: text('subject_key'),
+    summary: text('summary'),
+    error: text('error'),
+    costUsd: real('cost_usd'),
+    createdAt: createdAt(),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('agent_runs_status_idx').on(t.status, t.createdAt),
+    index('agent_runs_user_idx').on(t.userId, t.createdAt),
+    uniqueIndex('agent_runs_subject_uq').on(t.userId, t.subjectKey),
+  ],
 )
 
 // Relations power `db.query.x.findMany({ with: { ... } })`. They are a
@@ -256,7 +383,9 @@ export const statusEvents = sqliteTable(
 export const applicationsRelations = relations(applications, ({ many }) => ({
   interviews: many(interviews),
   emails: many(emails),
-  statusEvents: many(statusEvents),
+  contacts: many(contacts),
+  // Not `notes`: that's the application's own notes column.
+  prepNotes: many(notes),
 }))
 export const interviewsRelations = relations(interviews, ({ one }) => ({
   application: one(applications, { fields: [interviews.applicationId], references: [applications.id] }),
@@ -264,8 +393,11 @@ export const interviewsRelations = relations(interviews, ({ one }) => ({
 export const emailsRelations = relations(emails, ({ one }) => ({
   application: one(applications, { fields: [emails.applicationId], references: [applications.id] }),
 }))
-export const statusEventsRelations = relations(statusEvents, ({ one }) => ({
-  application: one(applications, { fields: [statusEvents.applicationId], references: [applications.id] }),
+export const contactsRelations = relations(contacts, ({ one }) => ({
+  application: one(applications, { fields: [contacts.applicationId], references: [applications.id] }),
+}))
+export const notesRelations = relations(notes, ({ one }) => ({
+  application: one(applications, { fields: [notes.applicationId], references: [applications.id] }),
 }))
 
 export type User = typeof users.$inferSelect
@@ -273,7 +405,6 @@ export type Mailbox = typeof mailboxes.$inferSelect
 export type Application = typeof applications.$inferSelect
 export type Interview = typeof interviews.$inferSelect
 export type Email = typeof emails.$inferSelect
-export type StatusEvent = typeof statusEvents.$inferSelect
 
 /** Everything Drizzle needs for typed queries + `with` relations. */
 export const schema = {
@@ -284,10 +415,16 @@ export const schema = {
   applications,
   interviews,
   emails,
-  statusEvents,
   companyAliases,
+  contacts,
+  notes,
+  activity,
+  questions,
+  preferences,
+  agentRuns,
   applicationsRelations,
   interviewsRelations,
   emailsRelations,
-  statusEventsRelations,
+  contactsRelations,
+  notesRelations,
 }

@@ -49,3 +49,45 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()(
     return this.reason
   }
 }
+
+export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()(
+  'QuestionNotFound',
+  { id: Schema.String },
+  { httpApiStatus: 404 },
+) {
+  override get message() {
+    return 'Question not found, or already answered'
+  }
+}
+
+export class ActivityNotFound extends Schema.TaggedError<ActivityNotFound>()(
+  'ActivityNotFound',
+  { id: Schema.String },
+  { httpApiStatus: 404 },
+) {
+  override get message() {
+    return 'Change not found'
+  }
+}
+
+/** Too old, already undone, made by you, or what it changed has changed again since. */
+export class CannotUndo extends Schema.TaggedError<CannotUndo>()(
+  'CannotUndo',
+  { reason: Schema.String },
+  { httpApiStatus: 409 },
+) {
+  override get message() {
+    return this.reason
+  }
+}
+
+/** The built-in agent can't run here: no Anthropic credential is set, or the Agent SDK didn't load. */
+export class AgentUnavailable extends Schema.TaggedError<AgentUnavailable>()(
+  'AgentUnavailable',
+  { reason: Schema.String },
+  { httpApiStatus: 503 },
+) {
+  override get message() {
+    return this.reason
+  }
+}
