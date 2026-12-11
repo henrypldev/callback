@@ -1,8 +1,10 @@
-import { blobSource } from '@job-tracker/domain/mbox'
+import { blobSource, scanMbox } from '@job-tracker/domain/mbox'
 import type { MboxSource } from '@job-tracker/domain/mbox'
 import type { DocumentPickerAsset } from 'expo-document-picker'
 import { File, FileMode } from 'expo-file-system'
 import { Platform } from 'react-native'
+
+import { withBytesInBlobs } from './byteBlob'
 
 // An .mbox picked in the system file picker, as a source for scanMbox. A
 // takeout can be several gigabytes, so the phone reads it from disk a block
@@ -10,7 +12,7 @@ import { Platform } from 'react-native'
 
 const BLOCK = 1024 * 1024
 
-export function pickedMboxSource(asset: DocumentPickerAsset): MboxSource {
+function pickedMboxSource(asset: DocumentPickerAsset): MboxSource {
   if (Platform.OS === 'web') {
     if (!asset.file) {
       throw new Error('The browser gave no file')
@@ -35,4 +37,9 @@ export function pickedMboxSource(asset: DocumentPickerAsset): MboxSource {
       }
     },
   }
+}
+
+export function scanPickedMbox(asset: DocumentPickerAsset, since: Date, onProgress: Parameters<typeof scanMbox>[2]) {
+  const scan = () => scanMbox(pickedMboxSource(asset), since, onProgress)
+  return Platform.OS === 'web' ? scan() : withBytesInBlobs(scan)
 }

@@ -1,5 +1,4 @@
 import { IMPORT_BATCH } from '@job-tracker/contracts/types'
-import { scanMbox } from '@job-tracker/domain/mbox'
 import { getDocumentAsync } from 'expo-document-picker'
 import type { DocumentPickerAsset } from 'expo-document-picker'
 import { Stack } from 'expo-router'
@@ -8,7 +7,7 @@ import { Linking, View } from 'react-native'
 
 import { errorMessage } from '~/lib/api'
 import { useApi } from '~/lib/connection'
-import { pickedMboxSource } from '~/lib/mboxFile'
+import { scanPickedMbox } from '~/lib/mboxFile'
 import { Button, Field, Notice } from '~/ui/controls'
 import { Group, GroupBody, Screen } from '~/ui/layout'
 import { Text } from '~/ui/text'
@@ -67,7 +66,7 @@ export default function ImportScreen() {
     }
     try {
       setState({ kind: 'reading', pct: 0, read: 0, kept: 0 })
-      const scan = await scanMbox(pickedMboxSource(file), from, (p) =>
+      const scan = await scanPickedMbox(file, from, (p) =>
         setState({ kind: 'reading', pct: p.bytes / Math.max(1, p.total), read: p.read, kept: p.kept }),
       )
       const total = scan.messages.length
