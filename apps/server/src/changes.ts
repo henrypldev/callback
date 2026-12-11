@@ -21,36 +21,51 @@ export class Changes extends Context.Service<Changes, PubSub.PubSub<ChangeTopic>
  */
 export const ChangesLive = Layer.effect(Changes, PubSub.sliding<ChangeTopic>(64))
 
-/** Which writes touch which kind of data. Reads, sessions and the sync lease are left out. */
+const logged: Array<ChangeTopic> = ['applications', 'activity']
+const asked: Array<ChangeTopic> = ['applications', 'activity', 'questions']
+
+/** Which writes touch which kinds of data. Reads, sessions and the sync lease are left out. */
 const topics = {
-  createApplication: 'applications',
-  updateApplication: 'applications',
-  deleteApplication: 'applications',
-  changeStatus: 'applications',
-  mergeApplications: 'applications',
-  addInterview: 'applications',
-  updateInterview: 'applications',
-  deleteInterview: 'applications',
-  applyEmail: 'applications',
-  rescanMailbox: 'applications',
-  markOnboarded: 'mailbox',
-  connectMailbox: 'mailbox',
-  startMailboxSync: 'mailbox',
-  recordSyncProgress: 'mailbox',
-  releaseMailbox: 'mailbox',
-  createAgentToken: 'tokens',
-  deleteAgentToken: 'tokens',
-} satisfies Partial<Record<keyof StoreShape, ChangeTopic>>
+  createApplication: logged,
+  updateApplication: logged,
+  deleteApplication: asked,
+  changeStatus: logged,
+  setFollowUp: logged,
+  mergeApplications: asked,
+  addInterview: logged,
+  updateInterview: logged,
+  deleteInterview: ['applications'],
+  addNote: logged,
+  deleteNote: ['applications'],
+  addContact: logged,
+  deleteContact: ['applications'],
+  undoActivity: logged,
+  markActivitySeen: ['activity'],
+  askQuestion: asked,
+  answerQuestion: asked,
+  applyEmail: asked,
+  rescanMailbox: asked,
+  setPreferences: ['preferences'],
+  deleteEverything: ['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens'],
+  markOnboarded: ['mailbox'],
+  connectMailbox: ['mailbox'],
+  setMailboxPaused: ['mailbox'],
+  startMailboxSync: ['mailbox'],
+  recordSyncProgress: ['mailbox'],
+  releaseMailbox: ['mailbox'],
+  createAgentToken: ['tokens'],
+  deleteAgentToken: ['tokens'],
+} satisfies Partial<Record<keyof StoreShape, ReadonlyArray<ChangeTopic>>>
 
 type Method = (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>
 
-/** Wraps a Store so each write in `topics` publishes its topic once it succeeds. */
+/** Wraps a Store so each write in `topics` publishes its topics once it succeeds. */
 export const announceChanges = (store: StoreShape, changes: PubSub.PubSub<ChangeTopic>): StoreShape => {
   const wrapped: Record<string, Method> = {}
-  for (const [name, topic] of Object.entries(topics)) {
+  for (const [name, touched] of Object.entries(topics)) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every StoreShape member is a function returning an Effect.
     const write = store[name as keyof StoreShape] as Method
-    wrapped[name] = (...args) => write(...args).pipe(Effect.tap(() => PubSub.publish(changes, topic)))
+    wrapped[name] = (...args) => write(...args).pipe(Effect.tap(() => PubSub.publishAll(changes, touched)))
   }
   return { ...store, ...wrapped }
 }

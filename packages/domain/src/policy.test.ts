@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_PREFERENCES, agentVisibleNotes, decideAgentChange, inboxRuleFor, mergeAgentNotes } from './policy'
+import {
+  DEFAULT_PREFERENCES,
+  agentVisibleNotes,
+  decideAgentChange,
+  decideAgentChanges,
+  inboxRuleFor,
+  mergeAgentNotes,
+} from './policy'
 
 const rules = DEFAULT_PREFERENCES.agents
 
@@ -28,6 +35,18 @@ describe('decideAgentChange', () => {
       kind: 'refuse',
       reason: 'Only you can withdraw an application.',
     })
+  })
+})
+
+describe('decideAgentChanges', () => {
+  it('takes the strictest answer', () => {
+    expect(decideAgentChanges(rules, [{ kind: 'create' }, { kind: 'status', to: 'offer' }], 1)).toMatchObject({
+      kind: 'ask',
+    })
+    expect(decideAgentChanges(rules, [{ kind: 'create' }, { kind: 'status', to: 'withdrawn' }], 1)).toMatchObject({
+      kind: 'refuse',
+    })
+    expect(decideAgentChanges(rules, [], 0)).toEqual({ kind: 'apply' })
   })
 })
 

@@ -96,7 +96,7 @@ describe('ingesting raw email', () => {
     const [app] = await apps()
     const detail = await run(Effect.flatMap(Store, (s) => s.getApplication(userId, app?.id ?? '')))
     expect(detail.emails).toHaveLength(1)
-    expect(detail.statusEvents).toHaveLength(1)
+    expect(detail.activity).toHaveLength(1)
   })
 
   it('reads the real sender out of a manual forward', async () => {

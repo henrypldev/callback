@@ -1,4 +1,6 @@
-import type { EmailIntent } from '@job-tracker/contracts/types'
+import type { QuestionProposal } from '@job-tracker/contracts/models'
+import { INTERVIEW_KIND_LABELS } from '@job-tracker/contracts/types'
+import type { ApplicationStatus, EmailIntent } from '@job-tracker/contracts/types'
 
 // The words of a "Needs you" question the inbox asks. Pure, so the wording
 // is tested once and every client shows the same sentence.
@@ -47,4 +49,33 @@ export function inboxQuestion(question: {
     case 'rejection':
       return { text: `Did ${question.company} turn you down?`, yesLabel: 'Add it', noLabel: 'Ignore' }
   }
+}
+
+const ASK_ABOUT_STATUS: Record<ApplicationStatus, (company: string) => string> = {
+  applied: (company) => `Did you apply to ${company}?`,
+  interviewing: (company) => `Are you interviewing with ${company}?`,
+  offer: (company) => `Did ${company} make you an offer?`,
+  rejected: (company) => `Did ${company} turn you down?`,
+  withdrawn: (company) => `Did you withdraw from ${company}?`,
+}
+
+/**
+ * An agent's change that the rules turned into a question. `current` is the
+ * application's status now: a new round for an application already at that
+ * status asks about the round, not the status.
+ */
+export function agentQuestion(
+  proposal: Exclude<QuestionProposal, { kind: 'none' }>,
+  company: string,
+  current: ApplicationStatus | null,
+): QuestionWording {
+  if (proposal.kind === 'create') {
+    return { text: ASK_ABOUT_STATUS[proposal.status](company), yesLabel: 'Add it', noLabel: 'Ignore' }
+  }
+  if (proposal.interviewKind && proposal.to === current) {
+    const round = INTERVIEW_KIND_LABELS[proposal.interviewKind].toLowerCase()
+    const article = /^[aeiou]/.test(round) ? 'an' : 'a'
+    return { text: `Add ${article} ${round} round at ${company}?`, yesLabel: 'Add it', noLabel: 'No' }
+  }
+  return { text: ASK_ABOUT_STATUS[proposal.to](company), yesLabel: 'Yes', noLabel: 'No' }
 }

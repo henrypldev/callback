@@ -114,3 +114,16 @@ export function mergeAgentNotes(current: string | null, fromAgent: string | null
   const merged = [fromAgent?.trim() ?? '', ...privateLines].filter((part) => part !== '').join('\n')
   return merged === '' ? null : merged
 }
+
+const STRICTNESS: Record<Decision['kind'], number> = { apply: 0, ask: 1, refuse: 2 }
+
+/** One call that makes several guarded changes (a new application at "offer") gets the strictest answer. */
+export function decideAgentChanges(
+  rules: AgentRules,
+  changes: ReadonlyArray<GuardedChange>,
+  confidence: number | null,
+): Decision {
+  return changes
+    .map((change) => decideAgentChange(rules, change, confidence))
+    .reduce<Decision>((worst, d) => (STRICTNESS[d.kind] > STRICTNESS[worst.kind] ? d : worst), { kind: 'apply' })
+}
