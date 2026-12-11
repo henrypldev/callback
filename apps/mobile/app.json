@@ -11,7 +11,9 @@
       "supportsTablet": false,
       "bundleIdentifier": "dev.jobtracker.callback",
       "infoPlist": {
-        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
@@ -21,7 +23,7 @@
       "bundler": "metro",
       "output": "single"
     },
-    "plugins": ["expo-router", "expo-secure-store", "expo-font"],
+    "plugins": ["expo-router", "expo-secure-store", "expo-font", "expo-document-picker"],
     "experiments": {
       "tsconfigPaths": true
     }

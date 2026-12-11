@@ -50,6 +50,24 @@ A simulator on the same computer reaches the server at `http://localhost:3000`
 - **Applications**: search, filter by status, and live updates.
 - **Application**: change status, edit, delete, merge into a duplicate,
   add, edit and remove interview rounds, and read its emails and history.
+- **New application** from Home or the list.
+- **Settings**: mailbox status, check for new email, change the start date,
+  rescan from scratch, the classifier in use, import a Google Takeout
+  `.mbox`, and agent and device tokens (list, create, copy, revoke).
+- First run: Home offers the same choice as the web's onboarding, to pick a
+  start date for the mailbox or skip and add jobs by hand.
+
+### Importing a Takeout file
+
+**Settings → Import** opens the system file picker. The phone reads the
+`.mbox` from disk a megabyte at a time with the same parser the web app uses
+(`packages/domain/src/mbox.ts`), keeps the job-looking emails from your start
+date, and posts them to the server in batches of 15 (`IMPORT_BATCH`). A file
+of several gigabytes never has to fit in memory.
+
+Dates are typed as `YYYY-MM-DD` (and `YYYY-MM-DD HH:mm` for a round's time)
+rather than picked with a calendar, which keeps the screens identical on iOS,
+Android and the web preview.
 
 ## How it is built
 

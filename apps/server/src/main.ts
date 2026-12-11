@@ -79,6 +79,6 @@ console.log(`Listening on port ${server.port}.`)
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     console.log(`${signal}: shutting down.`)
-    void server.stop().then(() => process.exit(0))
+    void server.stop(true).then(() => process.exit(0))
   })
 }

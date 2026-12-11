@@ -1,13 +1,13 @@
-import { looksJobRelated } from '@job-tracker/domain/inbound'
-import type { ParsedMessage } from '@job-tracker/domain/inbound'
-import { parseMessage } from '@job-tracker/domain/mime'
+import { looksJobRelated } from './inbound'
+import type { ParsedMessage } from './inbound'
+import { parseMessage } from './mime'
 
-// Reading a Google Takeout .mbox in the browser.
+// Reading a Google Takeout .mbox on the client (the web app and the phone app).
 //
-// Why in the browser and not on the server? A whole-mailbox export is often
+// Why on the client and not on the server? A whole-mailbox export is often
 // several gigabytes. A Worker can take at most 100 MB per request, and
 // uploading gigabytes only to throw away 99% of them is slow and wasteful.
-// The browser can stream the file from disk a chunk at a time, keep the few
+// The client can read the file from disk a chunk at a time, keep the few
 // hundred job emails, and send just their text. Memory stays flat because
 // we never hold more than one message plus the ones we keep.
 //
@@ -18,16 +18,36 @@ import { parseMessage } from '@job-tracker/domain/mime'
 
 const FROM_LINE = new TextEncoder().encode('\nFrom ')
 
+/**
+ * Where an .mbox comes from: a browser File reads it as a stream, the phone
+ * reads it from disk in blocks. Either way it is a size and a run of chunks.
+ */
+export interface MboxSource {
+  size: number
+  chunks: () => AsyncIterable<Uint8Array>
+}
+
+/** A browser File or Blob as a source. */
+export const blobSource = (blob: Blob): MboxSource => ({
+  size: blob.size,
+  async *chunks() {
+    const reader = blob.stream().getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        return
+      }
+      yield value
+    }
+  },
+})
+
 /** Splits an .mbox byte stream into raw messages (without their From_ line). */
-export async function* splitMbox(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-  const reader = stream.getReader()
+export async function* splitMbox(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
   let pending: Uint8Array = new Uint8Array(0)
   let first = true
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (value) {
-      pending = concat(pending, value)
-    }
+  for await (const chunk of chunks) {
+    pending = concat(pending, chunk)
     let start = 0
     for (;;) {
       const at = indexOf(pending, FROM_LINE, start)
@@ -41,12 +61,9 @@ export async function* splitMbox(stream: ReadableStream<Uint8Array>): AsyncGener
       start = at + 1
     }
     pending = pending.slice(start)
-    if (done) {
-      if (pending.length > 0) {
-        yield stripFromLine(pending)
-      }
-      return
-    }
+  }
+  if (pending.length > 0) {
+    yield stripFromLine(pending)
   }
 }
 
@@ -111,19 +128,17 @@ export interface MboxScan {
 
 /** Reads the whole file and returns the messages worth sending to the server. */
 export async function scanMbox(
-  file: Blob,
+  file: MboxSource,
   since: Date,
   onProgress: (p: { bytes: number; total: number; read: number; kept: number }) => void,
 ): Promise<MboxScan> {
   let bytes = 0
-  const counted = file.stream().pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        bytes += chunk.length
-        controller.enqueue(chunk)
-      },
-    }),
-  )
+  const counted = (async function* () {
+    for await (const chunk of file.chunks()) {
+      bytes += chunk.length
+      yield chunk
+    }
+  })()
   const kept: Array<ParsedMessage> = []
   let read = 0
   for await (const raw of splitMbox(counted)) {

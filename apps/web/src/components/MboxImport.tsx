@@ -1,4 +1,5 @@
 import { IMPORT_BATCH } from '@job-tracker/contracts/types'
+import { blobSource, scanMbox } from '@job-tracker/domain/mbox'
 import { useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
@@ -6,7 +7,6 @@ import type { FormEvent } from 'react'
 
 import { api } from '~/lib/api'
 import { errorMessage, formText } from '~/lib/form'
-import { scanMbox } from '~/lib/mbox'
 
 import { DateField } from './ui/fields'
 import { MailIcon } from './ui/icons'
@@ -31,7 +31,7 @@ const monthsAgo = (n: number) => {
 
 /**
  * Past emails from a Google Takeout .mbox. The file is read in the browser
- * (see lib/mbox.ts for why); only job-looking messages are sent, in order.
+ * (see packages/domain/src/mbox.ts for why); only job-looking messages are sent, in order.
  */
 export function MboxImport() {
   const router = useRouter()
@@ -50,7 +50,7 @@ export function MboxImport() {
     const since = new Date(`${formText(form, 'since')}T00:00:00`)
     try {
       setState({ kind: 'reading', pct: 0, read: 0, kept: 0 })
-      const scan = await scanMbox(file, since, (p) =>
+      const scan = await scanMbox(blobSource(file), since, (p) =>
         setState({ kind: 'reading', pct: p.bytes / Math.max(1, p.total), read: p.read, kept: p.kept }),
       )
       const total = scan.messages.length
