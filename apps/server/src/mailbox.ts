@@ -119,3 +119,14 @@ export const importMessages = Effect.fn('importMessages')(function* (
   }
   return counts
 })
+
+/** Settings › Pause: the background sync leaves the mailbox alone until it's resumed. */
+export const setMailboxPaused = Effect.fn('setMailboxPaused')(function* (userId: string, paused: boolean) {
+  const store = yield* Store
+  yield* loadMailbox(userId)
+  yield* store.setMailboxPaused(userId, paused)
+  if (!paused) {
+    wakeBackgroundSync()
+  }
+  return yield* loadMailbox(userId)
+})

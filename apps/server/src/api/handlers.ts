@@ -1,5 +1,5 @@
 import { Api, CurrentUser } from '@job-tracker/contracts/api'
-import { WrongPassword } from '@job-tracker/contracts/errors'
+import { QuestionNotFound, WrongPassword } from '@job-tracker/contracts/errors'
 import { Effect, Layer, Stream } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
@@ -9,7 +9,14 @@ import { ensureOwner, passwordRequired } from '../auth/owner'
 import { SESSION_COOKIE, createSession, deleteSession } from '../auth/session'
 import { Changes } from '../changes'
 import { appPassword, classifierConfig, imapConfig } from '../config'
-import { importMessages, loadMailbox, rescanMailbox, startMailboxSync, syncMailboxNow } from '../mailbox'
+import {
+  importMessages,
+  loadMailbox,
+  rescanMailbox,
+  setMailboxPaused,
+  startMailboxSync,
+  syncMailboxNow,
+} from '../mailbox'
 import { addInterviewRound, createToken, editApplication, listMergeTargets } from '../operations'
 import { Store } from '../store'
 import { setSessionCookie } from './auth'
@@ -23,6 +30,12 @@ import { setSessionCookie } from './auth'
 
 const userId = Effect.gen(function* () {
   return (yield* CurrentUser).user.id
+})
+
+/** The caller and who to log their changes as. */
+const caller = Effect.gen(function* () {
+  const { user, actor } = yield* CurrentUser
+  return { userId: user.id, by: { actor } }
 })
 
 const SessionLive = HttpApiBuilder.group(Api, 'session', (handlers) =>
@@ -77,6 +90,30 @@ const AccountLive = HttpApiBuilder.group(Api, 'account', (handlers) =>
         const store = yield* Store
         yield* store.markOnboarded(yield* userId, new Date())
       }).pipe(Effect.orDie),
+    )
+    .handle('deleteEverything', () =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        yield* store.deleteEverything(yield* userId)
+      }).pipe(Effect.orDie),
+    )
+    .handle('preferences', () =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.getPreferences(yield* userId)
+      }).pipe(Effect.orDie),
+    )
+    .handle('setPreferences', ({ payload }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.setPreferences(yield* userId, payload)
+      }).pipe(Effect.orDie),
+    )
+    .handle('search', ({ query }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.search(yield* userId, query.q)
+      }).pipe(Effect.orDie),
     ),
 )
 
@@ -97,24 +134,28 @@ const ApplicationsLive = HttpApiBuilder.group(Api, 'applications', (handlers) =>
     .handle('create', ({ payload }) =>
       Effect.gen(function* () {
         const store = yield* Store
-        return yield* store.createApplication(yield* userId, payload)
+        const { userId, by } = yield* caller
+        return yield* store.createApplication(userId, payload, by)
       }).pipe(Effect.orDie),
     )
     .handle('update', ({ params, payload: { status, ...patch } }) =>
       Effect.gen(function* () {
-        yield* editApplication(yield* userId, params.id, patch, status)
+        const { userId, by } = yield* caller
+        yield* editApplication(userId, params.id, patch, status, by)
       }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
     )
     .handle('setStatus', ({ params, payload }) =>
       Effect.gen(function* () {
         const store = yield* Store
-        yield* store.changeStatus(yield* userId, { applicationId: params.id, to: payload.status, source: 'manual' })
+        const { userId, by } = yield* caller
+        yield* store.changeStatus(userId, { applicationId: params.id, to: payload.status }, by)
       }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
     )
     .handle('delete', ({ params }) =>
       Effect.gen(function* () {
         const store = yield* Store
-        yield* store.deleteApplication(yield* userId, params.id)
+        const { userId, by } = yield* caller
+        yield* store.deleteApplication(userId, params.id, by)
       }).pipe(Effect.orDie),
     )
     .handle('mergeTargets', ({ params }) =>
@@ -125,13 +166,102 @@ const ApplicationsLive = HttpApiBuilder.group(Api, 'applications', (handlers) =>
     .handle('merge', ({ params, payload }) =>
       Effect.gen(function* () {
         const store = yield* Store
-        yield* store.mergeApplications(yield* userId, params.id, payload.targetId)
+        const { userId, by } = yield* caller
+        yield* store.mergeApplications(userId, params.id, payload.targetId, by)
       }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
     )
     .handle('addInterview', ({ params, payload }) =>
       Effect.gen(function* () {
-        return yield* addInterviewRound(yield* userId, { applicationId: params.id, ...payload })
+        const { userId, by } = yield* caller
+        return yield* addInterviewRound(userId, { applicationId: params.id, ...payload }, by)
       }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    )
+    .handle('setFollowUp', ({ params, payload }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const { userId, by } = yield* caller
+        yield* store.setFollowUp(userId, params.id, payload, by)
+      }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    )
+    .handle('addNote', ({ params, payload }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const { userId, by } = yield* caller
+        return yield* store.addNote(userId, params.id, payload, by)
+      }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    )
+    .handle('addContact', ({ params, payload }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const { userId, by } = yield* caller
+        return yield* store.addContact(userId, params.id, payload, by)
+      }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    ),
+)
+
+const NotesLive = HttpApiBuilder.group(Api, 'notes', (handlers) =>
+  handlers.handle('delete', ({ params }) =>
+    Effect.gen(function* () {
+      const store = yield* Store
+      yield* store.deleteNote(yield* userId, params.id)
+    }).pipe(Effect.orDie),
+  ),
+)
+
+const ContactsLive = HttpApiBuilder.group(Api, 'contacts', (handlers) =>
+  handlers.handle('delete', ({ params }) =>
+    Effect.gen(function* () {
+      const store = yield* Store
+      yield* store.deleteContact(yield* userId, params.id)
+    }).pipe(Effect.orDie),
+  ),
+)
+
+const ActivityLive = HttpApiBuilder.group(Api, 'activity', (handlers) =>
+  handlers
+    .handle('list', ({ query }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.listActivity(
+          yield* userId,
+          { before: query.before, limit: query.limit ?? 50, applicationId: query.applicationId },
+          new Date(),
+        )
+      }).pipe(Effect.orDie),
+    )
+    .handle('markSeen', () =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        yield* store.markActivitySeen(yield* userId, new Date())
+      }).pipe(Effect.orDie),
+    )
+    .handle('undo', ({ params }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const { userId, by } = yield* caller
+        yield* store.undoActivity(userId, params.id, by, new Date())
+      }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    ),
+)
+
+const QuestionsLive = HttpApiBuilder.group(Api, 'questions', (handlers) =>
+  handlers
+    .handle('list', () =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.listQuestions(yield* userId)
+      }).pipe(Effect.orDie),
+    )
+    .handle('answer', ({ params, payload }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        const { userId, by } = yield* caller
+        return yield* store.answerQuestion(userId, params.id, payload.answer, by.actor)
+      }).pipe(
+        // The application it was about is gone, so the question went with it.
+        Effect.catchTag('ApplicationNotFound', () => Effect.fail(new QuestionNotFound({ id: params.id }))),
+        Effect.catchTag('DatabaseError', Effect.die),
+      ),
     ),
 )
 
@@ -140,7 +270,8 @@ const InterviewsLive = HttpApiBuilder.group(Api, 'interviews', (handlers) =>
     .handle('update', ({ params, payload }) =>
       Effect.gen(function* () {
         const store = yield* Store
-        yield* store.updateInterview(yield* userId, params.id, payload)
+        const { userId, by } = yield* caller
+        yield* store.updateInterview(userId, params.id, payload, by)
       }).pipe(Effect.catchTag('DatabaseError', Effect.die)),
     )
     .handle('delete', ({ params }) =>
@@ -160,6 +291,9 @@ const MailboxLive = HttpApiBuilder.group(Api, 'mailbox', (handlers) =>
     .handle('sync', () => Effect.flatMap(userId, syncMailboxNow).pipe(Effect.orDie))
     .handle('import', ({ payload }) =>
       Effect.flatMap(userId, (id) => importMessages(id, payload.messages)).pipe(Effect.orDie),
+    )
+    .handle('setPaused', ({ payload }) =>
+      Effect.flatMap(userId, (id) => setMailboxPaused(id, payload.paused)).pipe(Effect.orDie),
     ),
 )
 
@@ -194,6 +328,10 @@ export const HandlersLive = Layer.mergeAll(
   AccountLive,
   ApplicationsLive,
   InterviewsLive,
+  NotesLive,
+  ContactsLive,
+  ActivityLive,
+  QuestionsLive,
   MailboxLive,
   TokensLive,
   EventsLive,

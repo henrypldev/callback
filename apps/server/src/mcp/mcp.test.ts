@@ -1,3 +1,4 @@
+import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -16,6 +17,8 @@ const TOKEN = 'cbk_test-token-0123456789'
 type ToolArgs = Parameters<Client['callTool']>[0]['arguments']
 
 const run = <A, E>(program: Effect.Effect<A, E, Store>) => appRuntime().runPromise(program)
+
+const you = { actor: { kind: 'you' as const, via: null } }
 
 const text = (result: Awaited<ReturnType<Client['callTool']>>) => {
   const [block] = 'content' in result && Array.isArray(result.content) ? result.content : []
@@ -53,10 +56,18 @@ describe('MCP endpoint', () => {
           yield* store.deleteAgentToken(userId, token.id)
         }
         for (const app of yield* store.listApplications(userId)) {
-          yield* store.deleteApplication(userId, app.id)
+          yield* store.deleteApplication(userId, app.id, you)
         }
         const tokenHash = yield* Effect.promise(() => sha256(TOKEN))
-        yield* store.createAgentToken({ userId, name: 'test', hint: '6789', access: 'agent', tokenHash })
+        yield* store.setPreferences(userId, DEFAULT_PREFERENCES)
+        yield* store.createAgentToken({
+          userId,
+          name: 'test',
+          hint: '6789',
+          access: 'agent',
+          client: 'claude',
+          tokenHash,
+        })
       }),
     )
   })
@@ -120,10 +131,17 @@ describe('MCP endpoint', () => {
     const client = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'add_contact',
       'add_interview',
+      'add_prep_note',
+      'answer_question',
+      'ask_question',
       'create_application',
       'get_application',
+      'list_activity',
       'list_applications',
+      'list_questions',
+      'set_follow_up',
       'set_status',
       'update_application',
       'update_interview',
@@ -165,7 +183,11 @@ describe('MCP endpoint', () => {
         { round: 1, kind: 'recruiter_screen', outcome: 'completed', scheduledAt: '2026-12-12T15:00:00.000Z' },
       ],
     })
-    expect(app.statusHistory).toMatchObject([{ to: 'rejected' }, { to: 'interviewing' }, { to: 'applied' }])
+    expect(app.statusHistory).toMatchObject([
+      { to: 'rejected', by: 'Claude' },
+      { to: 'interviewing', by: 'Claude' },
+      { to: 'applied', by: 'Claude' },
+    ])
 
     expect(await data(client, 'list_applications', { status: ['rejected'], search: 'acme' })).toMatchObject({
       count: 1,
@@ -192,6 +214,102 @@ describe('MCP endpoint', () => {
     expect((await call(client, 'update_interview', { id: unknown })).body).toMatch(/Nothing to change/)
     expect((await call(client, 'create_application', { company: 'A', role: 'B', appliedAt: '12' })).isError).toBe(true)
     expect((await call(client, 'create_application', { company: 'A', role: 'B', salary: 1 })).isError).toBe(true)
+    await client.close()
+  })
+
+  it('asks the person instead of acting when it isn’t sure enough, and learns the answer', async () => {
+    const client = await connect()
+    const { id } = await data(client, 'create_application', { company: 'Linear', role: 'Engineer' })
+    const asked = await data(client, 'set_status', {
+      id,
+      status: 'interviewing',
+      confidence: 0.6,
+      evidence: 'Would you be free for a chat next week?',
+    })
+    expect(asked).toMatchObject({
+      asked: { text: 'Are you interviewing with Linear?' },
+      reason: expect.stringMatching(/90%/),
+      alsoAskInYourChat: true,
+    })
+    expect((await data(client, 'get_application', { id })).status).toBe('applied')
+    // Asking again doesn't pile up questions.
+    expect(await data(client, 'set_status', { id, status: 'interviewing', confidence: 0.6 })).toMatchObject({
+      asked: { alreadyOpen: true },
+    })
+
+    const [open] = await run(Effect.flatMap(Store, (s) => s.listQuestions(userId)))
+    expect(open).toMatchObject({
+      askedBy: { kind: 'agent', name: 'Claude', client: 'claude' },
+      confidence: 0.6,
+      evidence: { hit: 'Would you be free for a chat next week?' },
+      alsoInChat: true,
+    })
+    await run(Effect.flatMap(Store, (s) => s.answerQuestion(userId, open?.id ?? '', 'yes', you.actor)))
+    expect((await data(client, 'get_application', { id })).status).toBe('interviewing')
+    expect(await data(client, 'list_questions', {})).toMatchObject({
+      questions: [{ id: open?.id, answer: 'yes', answeredBy: 'the person' }],
+    })
+    await client.close()
+  })
+
+  it('asks before an offer, and refuses to withdraw', async () => {
+    const client = await connect()
+    const { id } = await data(client, 'create_application', { company: 'Arc', role: 'Engineer' })
+    expect(await data(client, 'set_status', { id, status: 'offer', confidence: 0.99 })).toMatchObject({
+      asked: { text: 'Did Arc make you an offer?' },
+    })
+    expect(await call(client, 'set_status', { id, status: 'withdrawn' })).toEqual({
+      isError: true,
+      body: 'Only you can withdraw an application.',
+    })
+    expect((await data(client, 'get_application', { id })).status).toBe('applied')
+    await client.close()
+  })
+
+  it('never shows the person’s private note lines, and keeps them when it edits notes', async () => {
+    const client = await connect()
+    const app = await run(
+      Effect.flatMap(Store, (s) =>
+        s.createApplication(
+          userId,
+          {
+            company: 'Figma',
+            role: 'Engineer',
+            status: 'applied',
+            appliedAt: new Date(),
+            notes: 'Great team\n// floor is 150k',
+          },
+          you,
+        ),
+      ),
+    )
+    expect((await data(client, 'get_application', { id: app.id })).notes).toBe('Great team')
+    await data(client, 'update_application', { id: app.id, notes: 'Great team, ask about on-call' })
+    const stored = await run(Effect.flatMap(Store, (s) => s.getApplication(userId, app.id)))
+    expect(stored.notes).toBe('Great team, ask about on-call\n// floor is 150k')
+    await client.close()
+  })
+
+  it('adds prep notes, contacts and follow-ups, and sees when the person undid its change', async () => {
+    const client = await connect()
+    const { id } = await data(client, 'create_application', { company: 'Plaid', role: 'Engineer' })
+    await data(client, 'add_prep_note', { applicationId: id, title: 'Prep', body: 'Read the API docs' })
+    await data(client, 'add_contact', { applicationId: id, name: 'Sam', role: 'Recruiter' })
+    await data(client, 'set_follow_up', { applicationId: id, at: '2026-12-19', label: 'Chase if no reply' })
+    expect(await data(client, 'get_application', { id })).toMatchObject({
+      prepNotes: [{ title: 'Prep', by: 'Claude' }],
+      contacts: [{ name: 'Sam' }],
+      followUp: { label: 'Chase if no reply' },
+    })
+
+    const { entries } = await data(client, 'list_activity', { applicationId: id })
+    expect(entries[0]).toMatchObject({ by: 'Claude', change: { kind: 'follow_up' }, undone: false })
+    await run(Effect.flatMap(Store, (s) => s.undoActivity(userId, String(entries[0].id), you, new Date())))
+    // The reversal is the person's own entry; the agent's is marked undone.
+    expect((await data(client, 'list_activity', { applicationId: id, limit: 2 })).entries).toMatchObject([
+      { by: 'the person', change: { kind: 'follow_up', at: null } },
+      { id: entries[0].id, by: 'Claude', undone: true },
+    ])
     await client.close()
   })
 })

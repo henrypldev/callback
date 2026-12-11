@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { inboxQuestion, possessive } from './questions'
+import { agentQuestion, inboxQuestion, possessive } from './questions'
 
 describe('inboxQuestion', () => {
   it('asks about a status change in plain words', () => {
@@ -25,5 +25,28 @@ describe('inboxQuestion', () => {
   it('writes the possessive of names ending in s', () => {
     expect(possessive('Plaids')).toBe("Plaids'")
     expect(possessive('Figma')).toBe("Figma's")
+  })
+})
+
+describe('agentQuestion', () => {
+  it('asks about the status an agent wanted to set', () => {
+    expect(agentQuestion({ kind: 'status', to: 'rejected', interviewKind: null }, 'Stripe', 'applied')).toEqual({
+      text: 'Did Stripe turn you down?',
+      yesLabel: 'Yes',
+      noLabel: 'No',
+    })
+    expect(
+      agentQuestion(
+        { kind: 'create', company: 'Vercel', role: 'x', companyDomain: null, status: 'applied' },
+        'Vercel',
+        null,
+      ),
+    ).toMatchObject({ text: 'Did you apply to Vercel?', yesLabel: 'Add it' })
+  })
+
+  it('asks about the round when the status wouldn’t change', () => {
+    expect(
+      agentQuestion({ kind: 'status', to: 'interviewing', interviewKind: 'onsite' }, 'Shopify', 'interviewing').text,
+    ).toBe('Add an onsite round at Shopify?')
   })
 })

@@ -129,7 +129,13 @@ describe('mailbox sync', () => {
     expect(app).toMatchObject({ company: 'Acme', status: 'rejected', source: 'email' })
     expect(app?.appliedAt.toISOString()).toBe(day('2026-09-15').toISOString())
     const detail = await store((s) => s.getApplication(userId, app?.id ?? ''))
-    expect(detail.statusEvents.map((e) => e.toStatus)).toEqual(['rejected', 'interviewing', 'applied'])
+    expect(detail.activity.map((e) => [e.change.kind, e.actor.kind])).toEqual([
+      ['status', 'inbox'],
+      ['interview_added', 'inbox'],
+      ['status', 'inbox'],
+      ['created', 'inbox'],
+    ])
+    expect(detail.activity[0]?.change).toEqual({ kind: 'status', from: 'interviewing', to: 'rejected' })
     expect(detail.interviews).toMatchObject([{ round: 1, kind: 'recruiter_screen' }])
 
     expect(await store((s) => s.getMailbox(userId))).toMatchObject({
