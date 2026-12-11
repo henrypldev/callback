@@ -288,7 +288,7 @@ apps/
 packages/
   contracts/               @job-tracker/contracts: the HTTP API, its models (Effect Schemas) and errors
   domain/                  @job-tracker/domain: pure types + rules (status machine, email → plan,
-                           job-mail filter, MIME parsing), no I/O; shared by server and clients
+                           job-mail filter, MIME and .mbox parsing), no I/O; shared by server and clients
 tools/serve.sh             build, run under launchd (Mac) or Docker, publish with Tailscale
 ```
 

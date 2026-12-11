@@ -26,10 +26,17 @@ interface ChangesState {
 
 const Context = createContext<ChangesState | null>(null)
 
+const SILENCE_MS = 60_000
+
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => {
     setTimeout(resolve, ms)
   })
+
+function readOrGiveUp<T>(reader: ReadableStreamDefaultReader<T>, giveUp: () => void) {
+  const timer = setTimeout(giveUp, SILENCE_MS)
+  return reader.read().finally(() => clearTimeout(timer))
+}
 
 async function readEvents(
   { serverUrl, token }: Connection,
@@ -37,9 +44,10 @@ async function readEvents(
   onOpen: () => void,
   onTopic: (topic: ChangeTopic) => void,
 ): Promise<'rejected' | 'closed'> {
+  const silent = new AbortController()
   const response = await streamingFetch(`${serverUrl}/api/v1/events`, {
     headers: { authorization: `Bearer ${token}`, accept: 'text/event-stream' },
-    signal,
+    signal: AbortSignal.any([signal, silent.signal]),
   })
   if (response.status === 401) {
     return 'rejected'
@@ -52,7 +60,7 @@ async function readEvents(
   const parser = createSseParser()
   const reader = response.body.getReader()
   for (;;) {
-    const { done, value } = await reader.read()
+    const { done, value } = await readOrGiveUp(reader, () => silent.abort())
     if (done) {
       return 'closed'
     }

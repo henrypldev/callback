@@ -100,7 +100,7 @@ export function Row({
           {title}
         </Text>
         {meta ? (
-          <Text variant="meta" tone="secondary" numberOfLines={2}>
+          <Text variant="meta" tone="secondary" numberOfLines={4}>
             {meta}
           </Text>
         ) : null}
