@@ -14,6 +14,10 @@ export const daysBetween = (a: Date, b: Date) => Math.round((startOfDay(b) - sta
 /** "just now", "12 min ago", "6h ago", "Yesterday", "3 days ago", then "21 Nov". */
 export function ago(at: Date, now: Date): string {
   const ms = now.getTime() - at.getTime()
+  if (ms < -60_000) {
+    // Later than this browser's clock (another device's clock ran ahead): say when, not "ago".
+    return daysBetween(now, at) === 0 ? clock(at) : weekdayDate(at)
+  }
   if (ms < 60_000) {
     return 'just now'
   }
@@ -35,11 +39,11 @@ export function ago(at: Date, now: Date): string {
 
 /** "21 Nov", with the year when it isn't this year. */
 export function shortDate(at: Date, now: Date): string {
-  return at.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  })
+  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
+  if (at.getFullYear() !== now.getFullYear()) {
+    options.year = 'numeric'
+  }
+  return at.toLocaleDateString(undefined, options)
 }
 
 /** "Thu 11 Dec". */
@@ -47,7 +51,7 @@ export const weekdayDate = (at: Date) =>
   at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** "15:00" or "3:00 PM", as the browser's locale writes times. */
-export const clock = (at: Date) => at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+export const clock = (at: Date) => at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
 /** "Thu 11 Dec, 15:00". */
 export const when = (at: Date) => `${weekdayDate(at)}, ${clock(at)}`

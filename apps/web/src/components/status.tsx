@@ -97,9 +97,18 @@ export function StatusPicker<T extends string>({
 }
 
 /** White page-a-day tile: weekday band over the day of the month. */
-export function CalendarTile({ when, size = 'md' }: { when: Date; size?: 'md' | 'lg' }) {
+export function CalendarTile({
+  when,
+  size = 'md',
+  tone = 'interview',
+}: {
+  when: Date
+  size?: 'md' | 'lg'
+  /** The band's colour: blue for rounds, purple for applied follow-ups, green for offers. */
+  tone?: 'interview' | 'applied' | 'offer'
+}) {
   return (
-    <span className={`cb-cal ${size === 'lg' ? 'cb-cal--lg' : ''}`} aria-hidden="true">
+    <span className={`cb-cal cb-cal--${tone} ${size === 'lg' ? 'cb-cal--lg' : ''}`} aria-hidden="true">
       <span className="cb-cal__wd">{when.toLocaleDateString(undefined, { weekday: 'short' })}</span>
       <span className="cb-cal__d">{when.getDate()}</span>
     </span>

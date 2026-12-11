@@ -1,39 +1,42 @@
 import type { MergeTarget } from '@job-tracker/contracts/api'
-import type { ApplicationDetail as ApplicationDetailModel } from '@job-tracker/contracts/models'
-import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
+import type { ApplicationDetail as ApplicationDetailModel, Note } from '@job-tracker/contracts/models'
+import { INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { EmailIntent } from '@job-tracker/contracts/types'
-import { statusHistory } from '@job-tracker/domain/activity'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@ui-sdk/react/alert-dialog'
 import { Button } from '@ui-sdk/react/button'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
+import { Schema } from 'effect'
 import { useState } from 'react'
 
+import { ActivityItem } from '~/components/ActivityItem'
+import { AgentMark } from '~/components/Actor'
+import { AgentJobs } from '~/components/AgentJobs'
+import { ApplicationAside } from '~/components/ApplicationAside'
 import { ApplicationForm } from '~/components/ApplicationForm'
 import { Interviews } from '~/components/Interviews'
 import { MergeDialog } from '~/components/MergeDialog'
-import { Page, useNow } from '~/components/Shell'
-import { CalendarTile, StatusPicker, StatusPill, StatusTile, formatDay } from '~/components/status'
-import { CheckIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
+import { Page, useNowDate } from '~/components/Shell'
+import { CalendarTile } from '~/components/status'
+import { CopyButton } from '~/components/ui/CopyButton'
+import { CalendarIcon, CheckIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
 import { api } from '~/lib/api'
-import { errorMessage } from '~/lib/form'
+import { applicationAsText, download, nextRound } from '~/lib/applications'
+import { actorName, ago, clock, shortDate, weekdayDate } from '~/lib/format'
+import { interviewIcs } from '~/lib/ics'
+import { useRootData } from '~/lib/root'
+
+const TABS = ['overview', 'emails', 'activity'] as const
 
 export const Route = createFileRoute('/applications/$id')({
+  validateSearch: Schema.toStandardSchemaV1(Schema.Struct({ tab: Schema.optional(Schema.Literals(TABS)) })),
   loader: async ({ params }) => {
-    const [app, mergeTargets] = await Promise.all([
+    const [app, mergeTargets, runs] = await Promise.all([
       api((c) => c.applications.get({ params })),
       api((c) => c.applications.mergeTargets({ params })),
+      api((c) => c.agent.runs({ query: { applicationId: params.id } })),
     ])
-    return { app, mergeTargets }
+    return { app, mergeTargets, runs }
   },
   component: ApplicationDetail,
 })
@@ -41,23 +44,16 @@ export const Route = createFileRoute('/applications/$id')({
 type App = ApplicationDetailModel
 type MergeTargets = ReadonlyArray<typeof MergeTarget.Type>
 
-const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value], status: value }))
-
 function ApplicationDetail() {
-  const { app, mergeTargets } = Route.useLoaderData()
+  const { app, mergeTargets, runs } = Route.useLoaderData()
+  const { agent } = useRootData()
+  const { tab = 'overview' } = Route.useSearch()
   const router = useRouter()
-  const navigate = useNavigate()
+  const navigate = useNavigate({ from: '/applications/$id' })
   const [editing, setEditing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const now = useNow()
-  const next =
-    now === null
-      ? undefined
-      : app.interviews.find(
-          (i) => i.outcome === 'scheduled' && i.scheduledAt && new Date(i.scheduledAt).getTime() >= now * 60_000,
-        )
+  const now = useNowDate()
+  const next = now ? nextRound(app.interviews, now) : undefined
 
-  // After any write, re-run this route's loader so the UI reflects the DB.
   const refresh = () => router.invalidate()
   const mergeInto = async (targetId: string) => {
     await api((c) => c.applications.merge({ params: { id: app.id }, payload: { targetId } }))
@@ -67,33 +63,33 @@ function ApplicationDetail() {
 
   return (
     <Page
-      wide
-      crumbs={[{ label: 'Applications', to: '/' }, { label: app.company }]}
+      width="full"
+      crumbs={[{ label: 'Applications', to: '/applications' }, { label: app.company }]}
       actions={
         !editing && (
-          <Button className="cb-btn cb-btn--secondary" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
+          <>
+            <CopyButton text={() => applicationAsText(app)} label="Copy for an agent" visible="Copy for an agent" />
+            <Button className="cb-btn cb-btn--secondary" onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+          </>
         )
       }
     >
       <div className="cb-detail">
         <div className="cb-detail__main space-y-8">
-          {error && (
-            <p role="alert" className="cb-alert">
-              {error}
-            </p>
-          )}
           <DuplicateHint company={app.company} targets={mergeTargets} onMerge={mergeInto} />
 
           <header className="flex items-center gap-4">
-            <StatusTile status={app.status} size="xl" />
+            <span className="cb-tile cb-tile--xl cb-tile--ink cb-mark" aria-hidden="true">
+              {app.company.slice(0, 1).toUpperCase()}
+            </span>
             <div className="min-w-0 flex-1">
               <h1 className="text-detail-title">{knownRole ? app.role : app.company}</h1>
               <p className="text-body text-secondary mt-1">
                 {knownRole && `${app.company} · `}
                 {app.location && `${app.location} · `}
-                applied {formatShort(app.appliedAt)}
+                applied {now ? shortDate(app.appliedAt, now) : ''}
               </p>
             </div>
           </header>
@@ -110,7 +106,13 @@ function ApplicationDetail() {
               }}
             />
           ) : (
-            <Tabs defaultValue="overview">
+            <Tabs
+              value={tab}
+              onValueChange={(value) => {
+                const next = TABS.find((t) => t === value)
+                void navigate({ search: next && next !== 'overview' ? { tab: next } : {}, replace: true })
+              }}
+            >
               <TabsList aria-label="Sections" className="cb-tabs">
                 <TabsTab value="overview" className="cb-tabs__tab">
                   Overview
@@ -118,51 +120,50 @@ function ApplicationDetail() {
                 <TabsTab value="emails" className="cb-tabs__tab">
                   Emails <span className="cb-tabs__count">{app.emails.length}</span>
                 </TabsTab>
-                <TabsTab value="history" className="cb-tabs__tab">
-                  History <span className="cb-tabs__count">{statusEvents(app).length}</span>
+                <TabsTab value="activity" className="cb-tabs__tab">
+                  Activity <span className="cb-tabs__count">{app.activity.length}</span>
                 </TabsTab>
               </TabsList>
               <TabsPanel value="overview" className="cb-tabs__panel space-y-10">
-                {next?.scheduledAt && (
+                {next && now && (
                   <section aria-labelledby="next-round" className="cb-next">
-                    <CalendarTile when={new Date(next.scheduledAt)} size="lg" />
+                    <CalendarTile when={next.at} size="lg" />
                     <div className="min-w-0 flex-1">
                       <h2 id="next-round" className="text-card-title">
-                        Next: {INTERVIEW_KIND_LABELS[next.kind].toLowerCase()} round
+                        {INTERVIEW_KIND_LABELS[next.kind]} interview
                       </h2>
                       <p className="text-body text-body-2">
-                        {new Date(next.scheduledAt).toLocaleString(undefined, {
-                          weekday: 'short',
-                          month: 'short',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
+                        {weekdayDate(next.at)}, {clock(next.at)} · round {next.round}
                         {next.notes && ` · ${next.notes}`}
                       </p>
                     </div>
+                    <Button
+                      className="cb-btn cb-btn--primary"
+                      onClick={() =>
+                        download(
+                          `${app.company}-round-${next.round}.ics`,
+                          interviewIcs({
+                            uid: next.id,
+                            title: `${app.company}: ${INTERVIEW_KIND_LABELS[next.kind]} interview`,
+                            start: next.at,
+                            description: [app.role, next.notes].filter(Boolean).join('\n'),
+                            url: app.jobUrl,
+                            now: new Date(),
+                          }),
+                          'text/calendar',
+                        )
+                      }
+                    >
+                      <CalendarIcon />
+                      Add to calendar
+                    </Button>
                   </section>
                 )}
-                <section>
-                  <h2 className="cb-section">Status</h2>
-                  <div className="-mx-1 overflow-x-auto px-1 pb-1">
-                    <StatusPicker
-                      label="Status"
-                      options={STATUS_OPTIONS}
-                      value={app.status}
-                      onValueChange={async (status) => {
-                        setError(null)
-                        try {
-                          await api((c) => c.applications.setStatus({ params: { id: app.id }, payload: { status } }))
-                        } catch (error_) {
-                          setError(errorMessage(error_))
-                          throw error_
-                        }
-                        await refresh()
-                      }}
-                    />
-                  </div>
-                </section>
+
+                <PrepNotes notes={app.prepNotes} now={now} />
+
+                {agent.available && <AgentJobs app={app} runs={runs} running={agent.running} />}
+
                 <Interviews
                   interviews={app.interviews}
                   onAdd={async (round) => {
@@ -190,120 +191,98 @@ function ApplicationDetail() {
                 />
               </TabsPanel>
               <TabsPanel value="emails" className="cb-tabs__panel">
-                <Emails app={app} />
+                <Emails app={app} now={now} />
               </TabsPanel>
-              <TabsPanel value="history" className="cb-tabs__panel">
-                <Timeline app={app} />
+              <TabsPanel value="activity" className="cb-tabs__panel">
+                {app.activity.length === 0 ? (
+                  <p className="text-meta text-secondary">Nothing has changed yet.</p>
+                ) : (
+                  <ul className="cb-feed cb-feed--full" aria-label="Activity">
+                    {app.activity.map((entry, i) => (
+                      <ActivityItem
+                        key={entry.id}
+                        entry={entry}
+                        now={now}
+                        unread={false}
+                        full
+                        index={i}
+                        linkToApplication={false}
+                      />
+                    ))}
+                  </ul>
+                )}
               </TabsPanel>
             </Tabs>
           )}
         </div>
 
-        {!editing && <Details app={app} mergeTargets={mergeTargets} onMerge={mergeInto} />}
+        {!editing && <ApplicationAside app={app} mergeTargets={mergeTargets} onMerge={mergeInto} now={now} />}
       </div>
     </Page>
   )
 }
 
-/** The side column: facts at a glance, notes, and the actions that remove this application. */
-function Details({
-  app,
-  mergeTargets,
-  onMerge,
-}: {
-  app: App
-  mergeTargets: MergeTargets
-  onMerge: (targetId: string) => Promise<void>
-}) {
-  const navigate = useNavigate()
+/** Notes an agent (or you, over the API) wrote for the next round, with who wrote them. */
+function PrepNotes({ notes, now }: { notes: ReadonlyArray<Note>; now: Date | null }) {
   return (
-    <aside aria-label="Details" className="cb-detail__aside">
-      <dl className="cb-facts">
-        <div>
-          <dt>Status</dt>
-          <dd>
-            <StatusPill status={app.status} />
-          </dd>
+    <section aria-labelledby="prep-notes-heading" id="prep-notes" className="scroll-mt-6">
+      <h2 id="prep-notes-heading" className="cb-section">
+        Prep notes
+      </h2>
+      {notes.length === 0 ? (
+        <p className="text-meta text-secondary">
+          None yet. An agent can write them before your next round, from the job post and the company.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {notes.map((note) => (
+            <article key={note.id} className="cb-prep">
+              {note.title && <h3 className="cb-prep__title">{note.title}</h3>}
+              <NoteBody body={note.body} />
+              <p className="cb-prep__by">
+                {note.author.kind === 'agent' && <AgentMark client={note.author.client} />}
+                Written by {note.author.kind === 'you' ? 'you' : actorName(note.author)}
+                {now && ` · ${ago(note.createdAt, now)}`}
+              </p>
+            </article>
+          ))}
         </div>
-        <div>
-          <dt>Applied</dt>
-          <dd>
-            {formatDay(app.appliedAt)}
-            {app.source === 'email' ? ' · found in your inbox' : ' · added by you'}
-          </dd>
-        </div>
-        {app.location && (
-          <div>
-            <dt>Location</dt>
-            <dd>{app.location}</dd>
-          </div>
-        )}
-        {app.jobUrl && (
-          <div>
-            <dt>Job post</dt>
-            <dd>
-              <a href={app.jobUrl} target="_blank" rel="noreferrer" className="cb-link">
-                {app.jobUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}
-              </a>
-            </dd>
-          </div>
-        )}
-        {app.companyDomain && (
-          <div>
-            <dt>Emails from</dt>
-            <dd>{app.companyDomain}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Notes</dt>
-          <dd className={app.notes ? 'whitespace-pre-wrap' : 'text-secondary'}>
-            {app.notes ?? 'None yet. Use Edit to add some.'}
-          </dd>
-        </div>
-      </dl>
+      )}
+    </section>
+  )
+}
 
-      <div className="cb-detail__danger">
-        <MergeDialog
-          company={app.company}
-          targets={mergeTargets}
-          trigger={{ label: 'Merge into…', className: 'cb-btn cb-btn--ghost' }}
-          onMerge={onMerge}
-        />
-        <AlertDialog pendingAnnouncement="Deleting application">
-          <AlertDialogTrigger className="cb-btn cb-btn--ghost">Delete application</AlertDialogTrigger>
-          <AlertDialogBackdrop className="cb-backdrop" />
-          <AlertDialogContent className="cb-dialog cb-dialog--sm">
-            <AlertDialogTitle className="cb-dialog__title">Delete {app.company}?</AlertDialogTitle>
-            <AlertDialogDescription className="cb-dialog__body">
-              This removes the application, its interview rounds and its history. It can’t be undone.
-            </AlertDialogDescription>
-            <AlertDialogClose
-              value="confirm"
-              data-agent-confirm={`Deletes ${app.company} with its interviews and history`}
-              action={async () => {
-                await api((c) => c.applications.delete({ params: { id: app.id } }))
-                await navigate({ to: '/' })
-              }}
-              render={(props, state) => (
-                <div className="mt-6 space-y-3">
-                  {state.error !== undefined && state.error !== null && (
-                    <p role="alert" className="cb-alert">
-                      {errorMessage(state.error)}
-                    </p>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <AlertDialogClose className="cb-btn cb-btn--secondary">Keep it</AlertDialogClose>
-                    <button type="button" {...props} className="cb-btn cb-btn--final">
-                      {state.pending ? 'Deleting…' : 'Delete forever'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            />
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
-    </aside>
+/** Lines starting with "- " or "• " become a list; the rest are paragraphs. */
+function NoteBody({ body }: { body: string }) {
+  const blocks: Array<{ list: boolean; lines: Array<string> }> = []
+  for (const raw of body.split('\n')) {
+    const line = raw.trim()
+    if (line === '') {
+      continue
+    }
+    const item = /^[-•*]\s+/.test(line)
+    const text = line.replace(/^[-•*]\s+/, '').replace(/^#+\s*/, '')
+    const last = blocks.at(-1)
+    if (last && last.list === item && item) {
+      last.lines.push(text)
+    } else {
+      blocks.push({ list: item, lines: [text] })
+    }
+  }
+  return (
+    <div className="cb-prep__body">
+      {blocks.map((block, i) =>
+        block.list ? (
+          <ul key={i}>
+            {block.lines.map((line, j) => (
+              <li key={j}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p key={i}>{block.lines[0]}</p>
+        ),
+      )}
+    </div>
   )
 }
 
@@ -352,74 +331,36 @@ const INTENT_LOOK: Record<EmailIntent, { tile: string; label: string; Icon: type
   other: { tile: 'closed', label: 'Other', Icon: MailIcon },
 }
 
-function Emails({ app }: { app: App }) {
-  return (
-    <section aria-label="Emails">
-      {app.emails.length === 0 ? (
-        <p className="text-meta text-secondary">
-          No emails matched yet. Emails from {app.companyDomain ?? 'this company'} show up here once your mailbox is
-          connected.
-        </p>
-      ) : (
-        <ul className="cb-group">
-          {app.emails.map((e) => {
-            const look = INTENT_LOOK[e.intent ?? 'other']
-            return (
-              <li key={e.id} className="cb-row">
-                <span className={`cb-tile cb-tile--md cb-tile--${look.tile}`}>
-                  <look.Icon />
-                </span>
-                <div className="cb-row__main">
-                  <p className="text-body truncate font-medium">{e.subject}</p>
-                  <p className="cb-row__meta truncate">
-                    {e.fromName ?? e.fromAddress}
-                    {e.intent && e.intent !== 'other' && ` · ${look.label}`}
-                  </p>
-                </div>
-                <span className="cb-row__time">{formatShort(e.receivedAt)}</span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-const statusEvents = (app: App) => statusHistory(app.activity)
-
-const byWhom = (actor: App['activity'][number]['actor']) =>
-  actor.kind === 'inbox' ? 'From your inbox' : actor.kind === 'agent' ? `By ${actor.name}` : 'By you'
-
-function Timeline({ app }: { app: App }) {
-  const events = statusEvents(app)
-  if (events.length === 0) {
-    return <p className="text-meta text-secondary">No status changes yet.</p>
+function Emails({ app, now }: { app: App; now: Date | null }) {
+  if (app.emails.length === 0) {
+    return (
+      <p className="text-meta text-secondary">
+        No emails matched yet. Emails from {app.companyDomain ?? 'this company'} show up here once your mailbox is
+        connected.
+      </p>
+    )
   }
   return (
-    <section aria-label="History">
-      <ol className="cb-group">
-        {events.map((ev, i) => (
-          <li key={ev.id} className="cb-row py-3">
-            <StatusTile status={ev.toStatus} size="md" />
+    <ul className="cb-group" aria-label="Emails">
+      {app.emails.map((e) => {
+        const look = INTENT_LOOK[e.intent ?? 'other']
+        return (
+          <li key={e.id} className="cb-row">
+            <span className={`cb-tile cb-tile--md cb-tile--${look.tile}`}>
+              <look.Icon />
+            </span>
             <div className="cb-row__main">
-              <p className="text-body">
-                {/* Newest first, so only the last event is the real "added". Others came in with a merged duplicate. */}
-                {ev.fromStatus || i < events.length - 1
-                  ? `Moved to ${STATUS_LABELS[ev.toStatus]}`
-                  : `Added as ${STATUS_LABELS[ev.toStatus]}`}
-              </p>
-              <p className="cb-row__meta">
-                {byWhom(ev.actor)}
-                {ev.fromStatus && ` · was ${STATUS_LABELS[ev.fromStatus]}`}
+              <p className="text-body truncate font-medium">{e.subject}</p>
+              <p className="cb-row__meta truncate">
+                {e.fromName ?? e.fromAddress}
+                {e.intent && e.intent !== 'other' && ` · ${look.label}`}
+                {e.snippet && ` · ${e.snippet}`}
               </p>
             </div>
-            <span className="cb-row__time">{formatShort(ev.at)}</span>
+            <span className="cb-row__time">{now ? shortDate(e.receivedAt, now) : ''}</span>
           </li>
-        ))}
-      </ol>
-    </section>
+        )
+      })}
+    </ul>
   )
 }
-
-const formatShort = (d: Date | string) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })

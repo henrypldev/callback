@@ -20,7 +20,17 @@ import { HttpApiClient } from 'effect/http-api'
 type Client = HttpApiClient.ForApi<typeof Api>
 
 /** The contract's errors have messages written for people; anything else (a 500, a network error) doesn't. */
-const USER_FACING = new Set(['ApplicationNotFound', 'InterviewNotFound', 'NotSignedIn', 'WrongPassword', 'Forbidden'])
+const USER_FACING = new Set([
+  'ApplicationNotFound',
+  'InterviewNotFound',
+  'NotSignedIn',
+  'WrongPassword',
+  'Forbidden',
+  'QuestionNotFound',
+  'ActivityNotFound',
+  'CannotUndo',
+  'AgentUnavailable',
+])
 
 export class ApiError extends Error {
   constructor(

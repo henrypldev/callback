@@ -100,9 +100,23 @@ test('Coming up mixes rounds and follow-ups by date and skips closed ones', () =
   ])
 })
 
+const round = (
+  n: number,
+  outcome: 'scheduled' | 'completed' | 'cancelled',
+): ApplicationDetail['interviews'][number] => ({
+  id: `i${n}`,
+  applicationId: 'a1',
+  round: n,
+  kind: 'technical',
+  outcome,
+  scheduledAt: null,
+  notes: null,
+  sourceEmailId: null,
+  createdAt: now,
+  updatedAt: now,
+})
+
 test('round N of M counts live rounds and points at the next scheduled one', () => {
-  const round = (n: number, outcome: 'scheduled' | 'completed' | 'cancelled') =>
-    ({ round: n, outcome }) as ApplicationDetail['interviews'][number]
   expect(roundOf([round(1, 'completed'), round(2, 'scheduled'), round(3, 'cancelled'), round(4, 'scheduled')])).toEqual(
     { round: 2, of: 3 },
   )
@@ -118,7 +132,7 @@ test('the CSV quotes cells with commas and quotes', () => {
 })
 
 test('the copy for an agent leaves out private // note lines', () => {
-  const detail = {
+  const detail: ApplicationDetail = {
     ...app({ notes: 'Ask about the team size.\n// my number is £135k' }),
     interviews: [],
     emails: [],
@@ -126,7 +140,7 @@ test('the copy for an agent leaves out private // note lines', () => {
     prepNotes: [],
     activity: [],
     questions: [],
-  } as unknown as ApplicationDetail
+  }
   const text = applicationAsText(detail)
   expect(text).toContain('Ask about the team size.')
   expect(text).not.toContain('135k')

@@ -85,9 +85,7 @@ export function describe(entry: ActivityEntry): Described {
       return base(`${change.name} added to ${c}`, 'Added', 'offer', change.role ? [change.role] : [])
     case 'follow_up':
       return change.at
-        ? base(`Follow-up set for ${c}`, 'Set', 'offer', [
-            [change.label, when(change.at)].filter((part) => part).join(' '),
-          ])
+        ? base(`Follow-up set for ${c}`, 'Set', 'offer', [[change.label, when(change.at)].filter(Boolean).join(' ')])
         : base(`Follow-up cleared for ${c}`, 'Cleared', 'closed')
     case 'edited':
       return base(`${c} details updated`, 'Changed', 'offer', [change.fields.join(', ')])

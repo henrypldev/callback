@@ -8,7 +8,11 @@ const stamp = (d: Date) =>
 
 /** RFC 5545 text: backslash, comma, semicolon and newlines escaped. */
 const text = (value: string) =>
-  value.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replaceAll('\n', '\\n')
+  value
+    .replaceAll('\\', String.raw`\\`)
+    .replaceAll(';', String.raw`\;`)
+    .replaceAll(',', String.raw`\,`)
+    .replaceAll('\n', String.raw`\n`)
 
 export function interviewIcs(event: {
   uid: string

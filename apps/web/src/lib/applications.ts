@@ -39,14 +39,12 @@ export function nextStep(app: ApplicationSummary, now: Date): Next {
   if (app.question) {
     return { kind: 'question', text: `${app.question.text} Answer on Home`, tone: 'needs' }
   }
-  const round = app.interviews
-    .filter((i) => i.outcome === 'scheduled' && i.scheduledAt && i.scheduledAt >= now)
-    .toSorted((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime())[0]
-  if (round?.scheduledAt) {
+  const round = nextRound(app.interviews, now)
+  if (round) {
     return {
       kind: 'interview',
-      text: `${INTERVIEW_KIND_LABELS[round.kind]} · ${when(round.scheduledAt)}`,
-      at: round.scheduledAt,
+      text: `${INTERVIEW_KIND_LABELS[round.kind]} · ${when(round.at)}`,
+      at: round.at,
       tone: 'plain',
     }
   }
@@ -68,6 +66,18 @@ export function nextStep(app: ApplicationSummary, now: Date): Next {
   return { kind: 'none', text: app.status === 'offer' ? 'Decide' : STATUS_LABELS[app.status], tone: 'muted' }
 }
 
+/** The soonest scheduled round that hasn't started, with its date. */
+export function nextRound<I extends { outcome: string; scheduledAt: Date | null }>(
+  interviews: ReadonlyArray<I>,
+  now: Date,
+): (I & { at: Date }) | undefined {
+  return interviews
+    .flatMap((i) =>
+      i.outcome === 'scheduled' && i.scheduledAt && i.scheduledAt >= now ? [{ ...i, at: i.scheduledAt }] : [],
+    )
+    .toSorted((a, b) => a.at.getTime() - b.at.getTime())[0]
+}
+
 const startOfToday = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
 /** The Applications page's filter chips. */
@@ -81,12 +91,12 @@ export const GROUP_ORDER: ReadonlyArray<PipelineGroup> = ['talking', 'offer', 'a
 
 /** Applications split by pipeline group, newest change first within each, empty groups left out. */
 export function grouped(apps: ReadonlyArray<ApplicationSummary>) {
-  return GROUP_ORDER.map((group) => ({
-    group,
-    apps: apps
+  return GROUP_ORDER.flatMap((group) => {
+    const inGroup = apps
       .filter((a) => PIPELINE_GROUP_OF[a.status] === group)
-      .toSorted((a, b) => changedAt(b).getTime() - changedAt(a).getTime()),
-  })).filter((g) => g.apps.length > 0)
+      .toSorted((a, b) => changedAt(b).getTime() - changedAt(a).getTime())
+    return inGroup.length > 0 ? [{ group, apps: inGroup }] : []
+  })
 }
 
 export const changedAt = (app: ApplicationSummary) => app.lastChange?.at ?? app.lastActivityAt
@@ -118,16 +128,22 @@ export function comingUp(apps: ReadonlyArray<ApplicationSummary>, now: Date): Ar
     meta: `${when(interview.scheduledAt)} · round ${interview.round}`,
     tile: 'interview',
   }))
-  const followUps = apps
-    .filter((a) => a.followUpAt && a.followUpAt >= startOfToday(now) && PIPELINE_GROUP_OF[a.status] !== 'closed')
-    .map((a): Upcoming => ({
-      key: `follow-up:${a.id}`,
-      applicationId: a.id,
-      at: a.followUpAt!,
-      title: `${a.company} · ${a.followUpLabel ?? 'Follow up'}`,
-      meta: weekdayDate(a.followUpAt!),
-      tile: a.status === 'offer' ? 'offer' : 'applied',
-    }))
+  const followUps = apps.flatMap((a): Array<Upcoming> => {
+    const at = a.followUpAt
+    if (!at || at < startOfToday(now) || PIPELINE_GROUP_OF[a.status] === 'closed') {
+      return []
+    }
+    return [
+      {
+        key: `follow-up:${a.id}`,
+        applicationId: a.id,
+        at,
+        title: `${a.company} · ${a.followUpLabel ?? 'Follow up'}`,
+        meta: weekdayDate(at),
+        tile: a.status === 'offer' ? 'offer' : 'applied',
+      },
+    ]
+  })
   return [...rounds, ...followUps].toSorted((a, b) => a.at.getTime() - b.at.getTime())
 }
 
@@ -137,15 +153,19 @@ export function roundOf(interviews: ApplicationDetail['interviews']): { round: n
   if (live.length === 0) {
     return null
   }
-  const current = live.find((i) => i.outcome === 'scheduled') ?? live.at(-1)!
+  const current = live.find((i) => i.outcome === 'scheduled') ?? live.at(-1)
+  if (!current) {
+    return null
+  }
   return { round: live.indexOf(current) + 1, of: live.length }
 }
+
+const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : '')
 
 const csvCell = (value: string) => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value)
 
 /** Every application as CSV, one row each, for "Export CSV". Dates as YYYY-MM-DD. */
 export function toCsv(apps: ReadonlyArray<ApplicationSummary>, now: Date): string {
-  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : '')
   const header = [
     'Company',
     'Role',
