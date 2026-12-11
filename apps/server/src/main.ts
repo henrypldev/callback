@@ -43,6 +43,10 @@ const server = Bun.serve({
     if (pathname === '/healthz') {
       return new Response('ok')
     }
+    // Bun closes a request after 10 idle seconds; the change feed is quiet until something changes.
+    if (pathname === '/api/v1/events') {
+      server.timeout(request, 0)
+    }
     if (request.method === 'GET' && pathname !== '/') {
       const file = await staticFile(pathname)
       if (file) {
