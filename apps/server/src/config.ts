@@ -79,31 +79,6 @@ export const syncIntervalMinutes = () => Math.max(1, Number(read('SYNC_INTERVAL_
 /** The built-in agent's model. */
 export const agentModel = () => read('CALLBACK_AGENT_MODEL') ?? 'claude-opus-5-5'
 
-export type AgentConfig =
-  | { available: true; model: string; credential: 'ANTHROPIC_API_KEY' | 'CLAUDE_CODE_OAUTH_TOKEN' }
-  | { available: false; model: string; reason: string }
-
-/**
- * The built-in agent (./agent) runs Claude Code through the Agent SDK, which
- * needs a credential: ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (from
- * `claude setup-token`). Without one the agent is off: nothing is queued
- * automatically and starting a job is refused.
- */
-export function agentConfig(): AgentConfig {
-  const model = agentModel()
-  if (read('ANTHROPIC_API_KEY')) {
-    return { available: true, model, credential: 'ANTHROPIC_API_KEY' }
-  }
-  if (read('CLAUDE_CODE_OAUTH_TOKEN')) {
-    return { available: true, model, credential: 'CLAUDE_CODE_OAUTH_TOKEN' }
-  }
-  return {
-    available: false,
-    model,
-    reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
-  }
-}
-
 /**
  * Where the built-in agent reaches this server's own MCP endpoint. It goes
  * through /mcp like any outside agent, so the same rules and Activity apply.

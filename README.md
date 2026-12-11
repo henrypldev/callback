@@ -139,13 +139,16 @@ software on your computer that can open the port.
 Callback has an agent of its own that runs inside the server, so it can do
 work for you without any outside AI app. It uses the
 [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk).
-Set `ANTHROPIC_API_KEY` in `.env` to turn it on. Without a key,
-`GET /api/v1/agent` reports it as off, nothing starts on its own, and starting
-a job is refused.
+It needs no API key: it runs as Claude Code signed in on the computer that
+runs the server, with your Claude account. To set it up, run `claude` once
+and sign in with /login, as the same user that runs the server (with
+`bun run serve` on a Mac, that's you). Until then, `GET /api/v1/agent` and
+Settings › Agents say Claude isn't signed in, nothing starts on its own, and
+starting a job is refused. The server checks again every minute, so signing
+in later needs no restart.
 
 | Variable                 | Default                      | What it does                                                                       |
 | ------------------------ | ---------------------------- | ---------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`      | none                         | Turns the agent on. `CLAUDE_CODE_OAUTH_TOKEN` is accepted in its place.            |
 | `CALLBACK_AGENT_MODEL`   | `claude-opus-5-5`            | The model it uses.                                                                 |
 | `CALLBACK_AGENT_MCP_URL` | `http://127.0.0.1:$PORT/mcp` | Where it reaches the tracker. Change it only if the server listens somewhere else. |
 
@@ -172,8 +175,8 @@ web, and it can use the tracker's own tools. It uses them through `/mcp` with
 a token the server makes for it, so your agent rules apply, and its changes
 show in Activity as "Callback". You can undo them there.
 
-**Cost.** Each job is billed to your Anthropic account. A job stops at 30
-turns or $1, whichever comes first. Most prep notes cost much less. Each run
+**Cost.** Each job counts toward your Claude account's usage. A job stops at
+30 turns or $1 of usage (as Claude Code prices it), whichever comes first. Most prep notes cost much less. Each run
 records its cost (`GET /api/v1/agent/runs`).
 
 The agent does not need MCP set up. The `/mcp` endpoint below is optional:

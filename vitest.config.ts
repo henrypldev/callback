@@ -7,6 +7,6 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     include: ['{apps,packages}/*/src/**/*.test.{ts,tsx}'],
-    setupFiles: ['./apps/web/src/test/setup.ts'],
+    setupFiles: ['./apps/web/src/test/setup.ts', './apps/server/src/test/setup.ts'],
   },
 })

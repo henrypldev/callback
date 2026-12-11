@@ -5,11 +5,12 @@ import { Effect, Exit, PubSub } from 'effect'
 
 import { ensureOwner } from '../auth/owner'
 import { Changes } from '../changes'
-import { agentConfig } from '../config'
+import { agentModel } from '../config'
 import { appRuntime } from '../runtime'
 import { Store } from '../store'
 import { promptFor, staleApplications } from './jobs'
 import { AgentRunner, AgentRunnerLive } from './runner'
+import { claudeSignIn } from './signin'
 
 // The built-in agent: a queue of jobs (the agent_runs table) and one worker
 // per server process that runs them one at a time with the Claude Agent SDK
@@ -20,21 +21,21 @@ import { AgentRunner, AgentRunnerLive } from './runner'
 /** GET /agent: whether it can run, and what it's doing. */
 export const agentStatus = Effect.fn('agentStatus')(function* (userId: string) {
   const store = yield* Store
-  const config = agentConfig()
+  const signIn = yield* claudeSignIn
   const [running] = yield* store.listAgentRuns(userId, { status: 'running', limit: 1 })
   return {
-    available: config.available,
-    reason: config.available ? null : config.reason,
-    model: config.model,
+    available: signIn.signedIn,
+    reason: signIn.signedIn ? null : signIn.reason,
+    model: agentModel(),
     running: running ?? null,
   }
 })
 
 /** POST /agent/runs: queues a job, or returns the identical one already waiting. */
 export const startAgentJob = Effect.fn('startAgentJob')(function* (userId: string, request: AgentRunRequest) {
-  const config = agentConfig()
-  if (!config.available) {
-    return yield* new AgentUnavailable({ reason: config.reason })
+  const signIn = yield* claudeSignIn
+  if (!signIn.signedIn) {
+    return yield* new AgentUnavailable({ reason: signIn.reason })
   }
   const store = yield* Store
   const { run } = yield* store.queueAgentRun(userId, { ...request, trigger: 'manual', subjectKey: null }, new Date())
@@ -55,7 +56,7 @@ const IDLE_MS = 60 * 60 * 1000
 
 /** Queues a follow-up draft for each application that has gone quiet, if the person turned that on. */
 const queueFollowUps = Effect.gen(function* () {
-  if (!agentConfig().available) {
+  if (!(yield* claudeSignIn).signedIn) {
     return
   }
   const store = yield* Store

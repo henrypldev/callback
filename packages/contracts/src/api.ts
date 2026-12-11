@@ -207,7 +207,7 @@ export const SearchResults = Schema.Struct({
 
 /** Whether the built-in agent can run, and what it is doing. */
 export const AgentStatus = Schema.Struct({
-  /** ANTHROPIC_API_KEY is set and the Agent SDK loaded. */
+  /** Claude Code is signed in on the server's computer. */
   available: Schema.Boolean,
   /** Why not, when it isn't. */
   reason: OptionalText,

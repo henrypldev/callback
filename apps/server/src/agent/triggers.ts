@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 
-import { agentConfig } from '../config'
 import type { By, StoreShape } from '../store/Store'
 import { dueJobs } from './jobs'
+import { claudeSignIn } from './signin'
 
 // When the built-in agent starts a job on its own. Like the change feed
 // (../changes.ts), this decorates the Store: every way a round gets added or
@@ -22,7 +22,7 @@ const byCallback = (by: By) => by.actor.kind === 'agent' && by.actor.client === 
 export const withAgentTriggers = (store: StoreShape): StoreShape => {
   const consider = (userId: string, applicationId: string | null, change: { rejectedNow: boolean }) =>
     Effect.gen(function* () {
-      if (applicationId === null || !agentConfig().available) {
+      if (applicationId === null || !(yield* claudeSignIn).signedIn) {
         return
       }
       const { builtinAgent } = yield* store.getPreferences(userId)
