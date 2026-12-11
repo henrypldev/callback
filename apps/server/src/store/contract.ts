@@ -54,6 +54,9 @@ const plan = (overrides: Partial<RecordPlan>): RecordPlan => ({
   ...overrides,
 })
 
+const manual = (applicationId: string | null) =>
+  ({ job: 'prep_notes', applicationId, trigger: 'manual', subjectKey: null }) as const
+
 /**
  * Behaviour every storage adapter must have. A new adapter (Postgres, MySQL,
  * …) gets correctness for free by calling this from its own test file with
@@ -547,6 +550,100 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       expect(await run((s) => s.useAgentToken('t1', now))).toBeNull()
       expect(await run((s) => s.listAgentTokens(me))).toHaveLength(0)
     })
+    it('keeps the built-in agent’s token out of the list, revoke and erase, and rotates it in place', async () => {
+      await run((s) => s.setBuiltinAgentToken(me, { tokenHash: 'b1', hint: 'aaaa' }))
+      const first = await run((s) => s.useAgentToken('b1', new Date()))
+      expect(first).toMatchObject({ token: { name: 'Callback', access: 'agent', client: 'callback' } })
+      expect(await run((s) => s.listAgentTokens(me))).toHaveLength(0)
+
+      await run((s) => s.setBuiltinAgentToken(me, { tokenHash: 'b2', hint: 'bbbb' }))
+      expect(await run((s) => s.useAgentToken('b1', new Date()))).toBeNull()
+      const second = await run((s) => s.useAgentToken('b2', new Date()))
+      expect(second?.token.id).toBe(first?.token.id)
+
+      await run((s) => s.deleteAgentToken(me, second?.token.id ?? ''))
+      await run((s) => s.deleteEverything(me))
+      expect(await run((s) => s.useAgentToken('b2', new Date()))).not.toBeNull()
+    })
+
+    describe('agent runs', () => {
+      const now = new Date('2026-12-10T12:00:00Z')
+
+      it('queues a job once while it waits or runs, then again once it’s done', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        const queued = await run((s) => s.queueAgentRun(me, manual(app.id), now))
+        expect(queued).toMatchObject({ created: true, run: { status: 'queued', company: 'Acme', trigger: 'manual' } })
+        const again = await run((s) => s.queueAgentRun(me, manual(app.id), now))
+        expect(again).toEqual({ run: queued.run, created: false })
+
+        const claimed = await run((s) => s.claimAgentRun(now))
+        expect(claimed).toMatchObject({ userId: me, run: { id: queued.run.id, status: 'running', startedAt: now } })
+        expect(await run((s) => s.claimAgentRun(now))).toBeNull()
+        expect((await run((s) => s.queueAgentRun(me, manual(app.id), now))).created).toBe(false)
+
+        await run((s) =>
+          s.finishAgentRun(queued.run.id, {
+            status: 'done',
+            summary: 'Added prep notes.',
+            error: null,
+            costUsd: 0.12,
+            finishedAt: now,
+          }),
+        )
+        const [done] = await run((s) => s.listAgentRuns(me, { applicationId: app.id, limit: 5 }))
+        expect(done).toMatchObject({ status: 'done', summary: 'Added prep notes.', costUsd: 0.12, finishedAt: now })
+        expect((await run((s) => s.queueAgentRun(me, manual(app.id), now))).created).toBe(true)
+      })
+
+      it('never queues an automatic job twice for the same subject', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        const auto = { job: 'prep_notes', applicationId: app.id, trigger: 'auto', subjectKey: 'prep_notes:r1' } as const
+        const first = await run((s) => s.queueAgentRun(me, auto, now))
+        await run((s) => s.claimAgentRun(now))
+        await run((s) =>
+          s.finishAgentRun(first.run.id, {
+            status: 'failed',
+            summary: null,
+            error: 'x',
+            costUsd: null,
+            finishedAt: now,
+          }),
+        )
+        expect(await run((s) => s.queueAgentRun(me, auto, now))).toMatchObject({
+          created: false,
+          run: { id: first.run.id },
+        })
+        expect((await run((s) => s.queueAgentRun(me, { ...auto, subjectKey: 'prep_notes:r2' }, now))).created).toBe(
+          true,
+        )
+      })
+
+      it('refuses an application that isn’t yours, and claims the oldest first', async () => {
+        const other = (await run((s) => s.upsertUser(profile('other')))).id
+        const theirs = await run((s) => s.createApplication(other, base, you))
+        await expect(run((s) => s.queueAgentRun(me, manual(theirs.id), now))).rejects.toMatchObject({
+          _tag: 'ApplicationNotFound',
+        })
+        const tidy = await run((s) =>
+          s.queueAgentRun(me, { job: 'tidy', applicationId: null, trigger: 'manual', subjectKey: null }, now),
+        )
+        await run((s) => s.queueAgentRun(other, manual(theirs.id), new Date(now.getTime() + 1000)))
+        expect((await run((s) => s.claimAgentRun(now)))?.run.id).toBe(tidy.run.id)
+        expect((await run((s) => s.claimAgentRun(now)))?.userId).toBe(other)
+      })
+
+      it('fails runs a stopped server left running', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.queueAgentRun(me, manual(app.id), now))
+        await run((s) => s.claimAgentRun(now))
+        await run((s) => s.failInterruptedAgentRuns(now))
+        expect(await run((s) => s.listAgentRuns(me, { limit: 5 }))).toMatchObject([
+          { status: 'failed', error: 'The server stopped while this ran.', finishedAt: now },
+        ])
+        expect(await run((s) => s.listAgentRuns(me, { status: 'running', limit: 5 }))).toEqual([])
+      })
+    })
+
     describe('activity', () => {
       it('logs each change with who made it, how sure and why, and skips edits that change nothing', async () => {
         const app = await run((s) => s.createApplication(me, base, you))

@@ -8,6 +8,7 @@ import type {
 } from '@job-tracker/contracts/errors'
 import type {
   Actor,
+  AgentRun,
   AgentToken,
   Application,
   ApplicationDetail,
@@ -23,7 +24,7 @@ import type {
   Question,
   User,
 } from '@job-tracker/contracts/models'
-import type { ApplicationStatus, QuestionAnswer } from '@job-tracker/contracts/types'
+import type { AgentJob, AgentRunStatus, ApplicationStatus, QuestionAnswer } from '@job-tracker/contracts/types'
 import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import { Context } from 'effect'
 import type { Effect } from 'effect'
@@ -146,6 +147,22 @@ export interface SyncProgress {
   matchedDelta: number
 }
 
+export interface NewAgentRun {
+  job: AgentJob
+  applicationId: string | null
+  trigger: AgentRun['trigger']
+  /** What an automatic job is for, e.g. "prep_notes:<round id>". A run with this key never queues again. Null for jobs you start. */
+  subjectKey: string | null
+}
+
+export interface AgentRunOutcome {
+  status: Extract<AgentRunStatus, 'done' | 'failed'>
+  summary: string | null
+  error: string | null
+  costUsd: number | null
+  finishedAt: Date
+}
+
 type Op<A, E = never> = Effect.Effect<A, DatabaseError | E>
 
 export interface StoreShape {
@@ -169,6 +186,13 @@ export interface StoreShape {
   ): Op<{ user: User; token: Pick<AgentToken, 'id' | 'name' | 'access' | 'client'> } | null>
   /** Revokes the token. Someone else's id is a no-op. */
   deleteAgentToken(userId: string, id: string): Op<void>
+  /**
+   * The built-in agent's own token (client `callback`): replaces its hash,
+   * creating it the first time, and keeps its id so Activity still links to
+   * it. listAgentTokens, deleteAgentToken and deleteEverything leave it out:
+   * it isn't one you made, and the server makes a new secret on each start.
+   */
+  setBuiltinAgentToken(userId: string, token: { tokenHash: string; hint: string }): Op<void>
 
   /** Records that onboarding is done. Keeps the first timestamp if called again. */
   markOnboarded(userId: string, at: Date): Op<void>
@@ -298,6 +322,29 @@ export interface StoreShape {
     answer: QuestionAnswer,
     by: Actor,
   ): Op<Question, QuestionNotFound | ApplicationNotFound>
+
+  // Built-in agent jobs
+  /**
+   * Queues a job, unless it's already waiting: a queued or running run of
+   * the same job for the same application is returned instead (`created`
+   * false), and so is any earlier run with the same subjectKey, so an
+   * automatic job happens once per subject.
+   */
+  queueAgentRun(
+    userId: string,
+    run: NewAgentRun,
+    now: Date,
+  ): Op<{ run: AgentRun; created: boolean }, ApplicationNotFound>
+  /** Newest first. */
+  listAgentRuns(
+    userId: string,
+    query: { applicationId?: string; status?: AgentRunStatus; limit: number },
+  ): Op<Array<AgentRun>>
+  /** Moves the oldest queued run (anyone's) to running and returns it with its owner. Null when nothing is waiting. */
+  claimAgentRun(now: Date): Op<{ userId: string; run: AgentRun } | null>
+  finishAgentRun(id: string, outcome: AgentRunOutcome): Op<void>
+  /** On start: a run still marked running was cut off when the server stopped, so it failed. */
+  failInterruptedAgentRuns(now: Date): Op<void>
 
   // Emails
   /** Which of these provider message ids are already stored for the user. */

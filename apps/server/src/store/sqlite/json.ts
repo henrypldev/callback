@@ -1,4 +1,5 @@
 import { ActivityChange, Actor, Evidence, Preferences, QuestionProposal } from '@job-tracker/contracts/models'
+import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { Schema } from 'effect'
 
 // JSON columns, checked against their contract Schema both ways. Writing a
@@ -33,3 +34,14 @@ export const changeColumn = column(ActivityChange)
 export const evidenceColumn = column(Evidence)
 export const proposalColumn = column(QuestionProposal)
 export const preferencesColumn = column(Preferences)
+
+/**
+ * Preferences saved before a section existed (the built-in agent's, say)
+ * read with that section's defaults, so adding one needs no data migration.
+ */
+export function readPreferences(json: string): Preferences {
+  const saved: unknown = JSON.parse(json)
+  return preferencesColumn.read(
+    JSON.stringify(typeof saved === 'object' && saved !== null ? { ...DEFAULT_PREFERENCES, ...saved } : saved),
+  )
+}
