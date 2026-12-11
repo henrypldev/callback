@@ -41,34 +41,38 @@ async function open() {
   page.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 200)));
   await page.goto(URL);
   const t = (id) => `[data-testid="${id}"]`;
+  // Tabs keep their stacks mounted, so a testId can also match a hidden screen: act on the shown one.
+  const visible = (id) => page.locator(t(id)).filter({ visible: true }).first();
   const ui = {
     page,
+    visible,
+    count: (selector) => page.locator(selector).filter({ visible: true }).count(),
     back: async () => {
       await page.getByText('Back', { exact: true }).filter({ visible: true }).last().click();
       await sleep(300);
     },
     t,
     tap: async (id) => {
-      await page.locator(t(id)).first().click({ timeout: 8000 });
+      await visible(id).click({ timeout: 8000 });
       await sleep(250);
     },
     type: async (id, value) => {
-      await page.locator(t(id)).first().fill(value, { timeout: 8000 });
+      await visible(id).fill(value, { timeout: 8000 });
       await sleep(150);
     },
     choose: async (id, value) => {
-      await page.locator(t(id)).first().selectOption(value, { timeout: 8000 });
+      await visible(id).selectOption(value, { timeout: 8000 });
       await sleep(200);
     },
-    text: async (id) => (await page.locator(t(id)).first().innerText({ timeout: 8000 })).trim(),
-    has: async (id) => (await page.locator(t(id)).count()) > 0,
-    waitFor: async (id, ms = 8000) => page.locator(t(id)).first().waitFor({ timeout: ms }),
-    waitGone: async (id, ms = 8000) => page.locator(t(id)).first().waitFor({ state: 'detached', timeout: ms }),
+    text: async (id) => (await visible(id).innerText({ timeout: 8000 })).trim(),
+    has: async (id) => (await page.locator(t(id)).filter({ visible: true }).count()) > 0,
+    waitFor: async (id, ms = 8000) => visible(id).waitFor({ timeout: ms }),
+    waitGone: async (id, ms = 8000) => page.locator(t(id)).filter({ visible: true }).first().waitFor({ state: 'detached', timeout: ms }),
     waitText: async (id, want, ms = 8000) => {
       const end = Date.now() + ms;
       let got = '';
       while (Date.now() < end) {
-        got = (await page.locator(t(id)).first().innerText().catch(() => '')).trim();
+        got = (await visible(id).innerText({ timeout: 500 }).catch(() => '')).trim();
         if (typeof want === 'string' ? got === want : want.test(got)) return got;
         await sleep(150);
       }
@@ -80,7 +84,7 @@ async function open() {
   return { browser, ui };
 }
 
-// The gear opens Settings; its Server row opens the connect sheet. Back out to the list afterwards.
+// From Home: the gear opens Settings, whose Server row opens the connect sheet. Back out to Home afterwards.
 async function connect(ui, token = TOKEN) {
   const viaSettings = await ui.has('open-settings');
   if (viaSettings) await ui.tap('open-settings');
