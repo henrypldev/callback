@@ -450,7 +450,7 @@ component App
   action openConnect
     draftServer = conn.server
     draftToken = ""
-    nav = open(nav, "/connect")
+    nav = push(nav, "/connect")
   action editServer(v: string)
     draftServer = v
   action editToken(v: string)
@@ -528,7 +528,7 @@ component App
   action openTokens
     nav = open(nav, "/agents/tokens")
   action openStart
-    nav = open(nav, "/settings/start")
+    nav = push(nav, "/settings/start")
   action skipOnboarding
     send onboarded = finishOnboarding(conn.server)
   action startScan(day: string)
@@ -693,7 +693,7 @@ component App
                             DateTile(ms=s.ms, offset=offset)
                             column flex=1 min-width=0 gap=2
                               text `${s.company} · ${s.what}`
-                              text (s.round > 0 ? `${formatTime(s.ms, offset, "short")} · round ${s.round}` : `Due ${formatTime(s.ms, offset, "short")} · ${formatDay(s.ms, clock, offset, "day")}`) font="-exact-subheadline" color="-exact-secondary-label"
+                              text (s.round > 0 ? `${formatTime(s.ms, offset, "short")} · round ${s.round}` : `Due ${formatTime(s.ms, offset, "short")} · ${inDays(s.ms, clock, offset)}`) font="-exact-subheadline" color="-exact-secondary-label"
                             image "symbol:forward-chevron"
                       section
                         header
@@ -730,7 +730,7 @@ component App
                           row
                             column flex=1 min-width=0 gap=6 padding-top=6 padding-bottom=6
                               text (x.company == "" ? x.asker : `${x.company}${x.role == "" ? "" : ` · ${x.role}`}`) font="-exact-subheadline" color="-exact-secondary-label" testId="review-subject"
-                              text x.text font="-exact-title2" testId="review-text"
+                              text x.text font="-exact-title2" color="-exact-label" testId="review-text"
                         if x.hasQuote
                           section
                             header
@@ -752,7 +752,7 @@ component App
                     for x in questions.filter(x => x.id == e.params.qid) key=x.id
                       column gap=8 padding="12px 16px 16px" testId="answers"
                         if answerError != "" and not pending(answered)
-                          text answerError font="-exact-footnote" color="-exact-system-orange" testId="answer-error"
+                          text answerError font="-exact-footnote" color="waits" testId="answer-error"
                         button press=answer(x.id, true) buttonStyle="filled" disabled=pending(answered) testId="answer-yes"
                           text yesText(x)
                         button press=answer(x.id, false) buttonStyle="bordered" disabled=pending(answered) testId="answer-no"
@@ -778,9 +778,9 @@ component App
                   else
                     list id="apps-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
                       section
-                        row role="radiogroup" aria-label="Show" testId="segments"
+                        row flex-wrap="wrap" gap=8 padding-top=4 padding-bottom=4 aria-label="Show" testId="segments"
                           for g in ["all", "talking", "offer", "applied", "closed"] key=g
-                            button role="radio" aria-checked=(segment == g) press=setSegment(g) testId=`segment-${g}` flex=1
+                            button press=setSegment(g) aria-pressed=(segment == g) buttonStyle=(segment == g ? "filled" : "bordered") testId=`segment-${g}`
                               text `${groupLabel(g)} ${g == "all" ? searched.length : searched.filter(a => groupOf(a.status) == g).length}`
                       if shown.length == 0
                         section
@@ -823,12 +823,12 @@ component App
                           Tile(kind=(detail.status == "offer" ? "offer" : detail.status == "interviewing" ? "interview" : detail.status == "applied" ? "created" : "closed"))
                           column flex=1 min-width=0 gap=2 padding-top=4 padding-bottom=4
                             text detail.role font="-exact-headline" testId="detail-role"
-                            text `${detail.company}${detail.location == "" ? "" : ` · ${detail.location}`}` font="-exact-subheadline" color="-exact-secondary-label"
+                            text `${detail.company}${detail.location == "" ? "" : ` · ${detail.location}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="detail-where"
                           Badge(label=groupLabel(groupOf(detail.status)), tint=some(statusTint(detail.status)))
                       if statusError != "" or removeError != ""
                         section
                           row
-                            text (statusError != "" ? statusError : removeError) font="-exact-footnote" color="-exact-system-orange" testId="detail-error"
+                            text (statusError != "" ? statusError : removeError) font="-exact-footnote" color="waits" testId="detail-error"
                       if appQuestions.length > 0
                         section
                           header
@@ -885,7 +885,7 @@ component App
                             column flex=1 min-width=0 gap=4 padding-top=6 padding-bottom=6
                               text (n.title == "" ? "Prep notes" : n.title) font="-exact-headline"
                               text `by ${n.author} · ${formatDate(n.ms, offset, "month-day")}` font="-exact-footnote" color="-exact-secondary-label"
-                              text n.body white-space="pre-wrap" font="-exact-subheadline"
+                              text n.body white-space="pre-wrap" font="-exact-subheadline" color="-exact-label"
                       if detail.contacts.length > 0
                         section
                           header
@@ -988,7 +988,7 @@ component App
                               text m.subject font="-exact-headline"
                               text `${m.sender}${intentLabel(m.intent) == "" ? "" : ` · ${intentLabel(m.intent)}`} · ${formatDate(m.ms, offset, "month-day")}` font="-exact-subheadline" color="-exact-secondary-label"
                               if m.snippet != ""
-                                text m.snippet font="-exact-subheadline" user-select="text"
+                                text m.snippet font="-exact-subheadline" color="-exact-label" user-select="text"
                         footer
                           text "Callback keeps a short excerpt of each job email. Open the full message in your mail app."
               if e.name == "status"
@@ -1009,7 +1009,7 @@ component App
                             if detail.status == s
                               image "symbol:checkmark" testId="status-current"
                         footer
-                          text (pending(statusSaved) ? "" : statusError) color="-exact-system-orange"
+                          text (pending(statusSaved) ? "" : statusError) color="waits"
               if e.name == "followUp"
                 if current(detail)
                   FollowUpSheet(route=e.id, initialLabel=detail.followUpLabel, initialWhen=(detail.followUpMs == 0 ? "" : `${formatDate(detail.followUpMs, offset, "iso")}T${formatTime(detail.followUpMs, offset, "iso")}`), save=saveFollowUp, clear=clearFollowUp, cancel=back, error=followUpError, busy=pending(followUpSaved))
@@ -1037,12 +1037,12 @@ component App
                   else
                     list id="activity-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
                       section
-                        row role="radiogroup" aria-label="Changes by" testId="who"
+                        row flex-wrap="wrap" gap=8 padding-top=4 padding-bottom=4 aria-label="Changes by" testId="who"
                           for c in chips key=c
-                            button role="radio" aria-checked=(who == c) press=setWho(c) testId=`who-${c}` flex=1
+                            button press=setWho(c) aria-pressed=(who == c) buttonStyle=(who == c ? "filled" : "bordered") testId=`who-${c}`
                               text (c == "everyone" ? "Everyone" : c == "inbox" ? "Inbox" : c == "you" ? "You" : c)
                         footer
-                          text (pending(undid) ? "" : undoError) color="-exact-system-orange" testId="undo-error"
+                          text (pending(undid) ? "" : undoError) color="waits" testId="undo-error"
                       if days.length == 0
                         section
                           row
@@ -1144,7 +1144,7 @@ component App
                             row testId=`run-${r.id}`
                               column flex=1 min-width=0 gap=2
                                 text `${jobTitle(r.job)}${r.company == "" ? "" : ` · ${r.company}`}`
-                                text runState(r) font="-exact-subheadline" color=(r.status == "failed" ? "-exact-system-orange" : "-exact-secondary-label")
+                                text runState(r) font="-exact-subheadline" color=(r.status == "failed" ? "waits" : "-exact-secondary-label")
                               text ago(r.ms, clock) font="-exact-footnote" color="-exact-secondary-label"
                       section
                         header
@@ -1156,7 +1156,7 @@ component App
                           row testId=`agent-${t.id}`
                             Tile(kind="contact")
                             column flex=1 min-width=0 gap=2
-                              row align-items="center" gap=6
+                              row align-items="center" gap=6 flex-wrap="wrap"
                                 text clientLabel(t.client)
                                 if t.usedMs > 0 and clock - t.usedMs < 600000
                                   row align-items="center" gap=4 testId=`live-${t.id}`
@@ -1168,7 +1168,7 @@ component App
                             button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
                               text "Revoke"
                         footer
-                          text revokeError color="-exact-system-orange"
+                          text revokeError color="waits"
                       section
                         header
                           text "What agents can do"
@@ -1198,7 +1198,7 @@ component App
                             for n in [50, 60, 70, 80, 90, 95] key=n
                               option `${n}% sure` value=`${n}`
                         footer
-                          text (ruleError != "" and not pending(ruleSaved) ? ruleError : "Below that, a change becomes a question for you.")
+                          text (ruleError != "" and not pending(ruleSaved) ? ruleError : "Below that, a change becomes a question for you.") testId="rule-note"
                       section
                         header
                           text "When unsure"
@@ -1250,7 +1250,7 @@ component App
                           Badge(label=mailboxStatus(viewer), tint=some(viewer.status == "login_failed" ? "-exact-system-orange" : viewer.caughtUp ? "-exact-system-green" : "-exact-system-blue"))
                         if viewer.status == "login_failed"
                           row
-                            text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="mailbox-login-failed"
+                            text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="waits" flex=1 min-width=0 testId="mailbox-login-failed"
                         else
                           row
                             text `${plural(viewer.scanned, "email", "emails")} checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
@@ -1347,7 +1347,7 @@ component App
                         text (pending(minted) ? "Creating…" : "Create Token") flex=1
                       if mintError != "" and not pending(minted)
                         row
-                          text mintError font="-exact-footnote" color="-exact-system-orange" testId="token-error"
+                          text mintError font="-exact-footnote" color="waits" testId="token-error"
                       footer
                         text "An agent token can list and edit applications, change statuses and add rounds, but can’t delete anything. A device token, for your own phone app or scripts, can do everything the web app can."
                     if shownToken != ""
@@ -1374,7 +1374,7 @@ component App
                               text "Revoke"
                       if revokeError != ""
                         row
-                          text revokeError font="-exact-footnote" color="-exact-system-orange" testId="revoke-error"
+                          text revokeError font="-exact-footnote" color="waits" testId="revoke-error"
               if e.name == "import"
                 column navigationKey=`${e.id}` navigationScroll="import" position="absolute" inset=0
                   display="flex" flex-direction="column"
@@ -1405,7 +1405,7 @@ component App
                     else if importResult.error != ""
                       section
                         row
-                          text importResult.error font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="import-error"
+                          text importResult.error font="-exact-footnote" color="waits" flex=1 min-width=0 testId="import-error"
                     else if importResult.read > 0
                       section
                         row
@@ -1439,8 +1439,8 @@ component App
           image "symbol:home"
           text "Home"
           if questions.length > 0
-            row background-color="waits" border-radius=12
-              text `${questions.length}` font-variant-numeric="tabular-nums"
+            row background-color="badge.waits" border-radius=12
+              text `${questions.length}` font-variant-numeric="tabular-nums" color="ink.on-tile"
         button role="tab" aria-controls="panel-applications" aria-selected=(nav.tab == "applications") press=pick("applications") testId="tab-applications" flex=1
           image "symbol:list"
           text "Applications"
@@ -1448,8 +1448,8 @@ component App
           image "symbol:history"
           text "Activity"
           if unread > 0
-            row background-color="-exact-system-blue" border-radius=12
-              text `${unread}` font-variant-numeric="tabular-nums"
+            row background-color="badge.new" border-radius=12
+              text `${unread}` font-variant-numeric="tabular-nums" color="ink.on-tile"
         button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents") testId="tab-agents" flex=1
           image "symbol:sparkles"
           text "Agents"
@@ -1558,7 +1558,7 @@ component ApplicationForm
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId=`${prefix}-error`
+              text error font="-exact-footnote" color="waits" testId=`${prefix}-error`
 
 // One interview round: kind, outcome, when and notes. An existing round can be removed.
 component RoundForm
@@ -1621,7 +1621,7 @@ component RoundForm
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="round-error"
+              text error font="-exact-footnote" color="waits" testId="round-error"
         if canDelete and initial.id != ""
           section
             button press=askRemove destructive=true testId="round-delete"
@@ -1671,7 +1671,7 @@ component MergeSheet
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="merge-error"
+              text error font="-exact-footnote" color="waits" testId="merge-error"
 
 // When the job search started: the server reads the mailbox from this day on.
 component StartSheet
@@ -1721,7 +1721,7 @@ component StartSheet
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="start-error"
+              text error font="-exact-footnote" color="waits" testId="start-error"
 
 // The welcome before this phone is connected: the design's three promises and one way in.
 component Welcome
@@ -1732,7 +1732,7 @@ component Welcome
       column gap=24 padding="24px 24px 48px" max-width="30rem" margin="0 auto"
         row width="3.5rem" height="3.5rem" border-radius=14 background-color="tile.created" align-items="center" justify-content="center"
           text "C" font="-exact-title1" font-weight=700 color="ink.on-tile"
-        text "Your job search, kept by your inbox." role="heading" aria-level=2 font="-exact-large-title" font-weight=700 testId="welcome-title"
+        text "Your job search, kept by your inbox." role="heading" aria-level=2 font="-exact-title1" font-weight=700 testId="welcome-title"
         column gap=18
           Promise(symbol="symbol:mail", title="Tracks itself", body="Applications, interviews and rejections are read from your inbox.")
           Promise(symbol="symbol:info", title="Asks when unsure", body="One tap to answer. Nothing changes behind your back.")
@@ -1747,10 +1747,10 @@ component Promise
     title: string
     body: string
   view
-    row gap=14 align-items="flex-start"
+    row gap=14 align-items="flex-start" flex-wrap="wrap"
       row width="2.25rem" height="2.25rem" border-radius=9 background-color="-exact-secondary-background" align-items="center" justify-content="center"
         image symbol aria-hidden=true color="-exact-system-blue"
-      column flex=1 min-width=0 gap=2
+      column flex=1 flex-basis="14rem" min-width=0 gap=2
         text title font="-exact-headline"
         text body color="-exact-secondary-label"
 
@@ -1779,7 +1779,7 @@ component Quote
     hit: string
     after: string
   view
-    text font="-exact-subheadline" testId="quote"
+    text font="-exact-subheadline" color="-exact-label" testId="quote"
       text `“${before}`
       text hit font-weight=600 background-color="hit" testId="quote-hit"
       text `${after}”`
@@ -1828,4 +1828,4 @@ component FollowUpSheet
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="follow-up-error"
+              text error font="-exact-footnote" color="waits" testId="follow-up-error"

@@ -1,0 +1,98 @@
+// The v0.5 screens against answered sources: no server, so these run anywhere
+// `bun exact.mjs test` does. tools/design.cjs drives the same screens against a
+// real seeded tracker.
+epoch "2026-12-11T09:00:00Z"
+time-zone "UTC"
+answer source loadConnection with {"server": "http://127.0.0.1:4798", "connected": true}
+answer source watchChanges with {"count": 1, "down": false}
+answer source loadAccess with {"full": true}
+answer source loadViewer with {"onboarded": true, "hasMailbox": false, "user": "", "host": "", "folder": "", "status": "", "startDay": "", "scanned": 0, "matched": 0, "lastSyncedMs": 0, "lastError": "", "progress": 0, "caughtUp": false, "cursorMs": 0, "classifier": "heuristic", "fallback": ""}
+answer source loadTokens with [{"id": "t1", "name": "Claude on my Mac", "hint": "abcd", "access": "agent", "client": "claude", "createdMs": 1795176000000, "usedMs": 1796979300000, "current": false}, {"id": "t2", "name": "Phone", "hint": "wxyz", "access": "full", "client": "other", "createdMs": 1795176000000, "usedMs": 1796979600000, "current": true}]
+answer source loadMergeTargets with []
+answer source loadAgent with {"available": false, "reason": "Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.", "model": "claude-opus-5-5", "runs": []}
+answer source loadPreferences with {"minConfidence": 90, "logApplications": true, "markRejections": true, "addInterviews": true, "markOffers": false, "askInChat": true, "askHere": true, "inboxApplications": true, "inboxInterviews": true, "inboxRejections": true, "inboxOffers": true, "builtinEnabled": true, "builtinPrepNotes": true, "builtinFeedbackRequests": true, "builtinFollowUps": false}
+answer source loadApplications with [{"id": "a1", "company": "Linear", "role": "Senior Product Engineer", "status": "applied", "source": "email", "appliedDay": "2026-12-10", "lastMs": 1796972400000, "followUpMs": 0, "followUpLabel": "", "questionId": "q1", "rounds": []}, {"id": "a2", "company": "Figma", "role": "Product Engineer", "status": "interviewing", "source": "manual", "appliedDay": "2026-11-20", "lastMs": 1796976000000, "followUpMs": 0, "followUpLabel": "", "questionId": "", "rounds": [{"id": "r1", "round": 2, "kind": "technical", "outcome": "scheduled", "ms": 1797087600000}]}, {"id": "a3", "company": "Plaid", "role": "Product Designer", "status": "applied", "source": "manual", "appliedDay": "2026-11-20", "lastMs": 1795176000000, "followUpMs": 0, "followUpLabel": "", "questionId": "", "rounds": []}, {"id": "a4", "company": "Stripe", "role": "Mobile Engineer", "status": "rejected", "source": "email", "appliedDay": "2026-11-20", "lastMs": 1796976000000, "followUpMs": 0, "followUpLabel": "", "questionId": "", "rounds": []}]
+answer source loadQuestions with [{"id": "q1", "appId": "a1", "company": "Linear", "role": "Senior Product Engineer", "askerKind": "inbox", "asker": "Your inbox", "text": "Is Linear's email an interview invite?", "yesLabel": "Yes", "noLabel": "No", "proposalKind": "status", "proposalTo": "interviewing", "sure": 68, "hasQuote": true, "from": "Karri at Linear", "before": "Could you share your ", "hit": "availability", "after": " next week?", "emailId": "m1", "alsoInChat": false, "ms": 1796972400000}, {"id": "q2", "appId": "", "company": "Vercel", "role": "Design Engineer", "askerKind": "agent", "asker": "Claude", "text": "Did you apply to Vercel?", "yesLabel": "Add it", "noLabel": "Ignore", "proposalKind": "create", "proposalTo": "applied", "sure": 71, "hasQuote": false, "from": "", "before": "", "hit": "", "after": "", "emailId": "", "alsoInChat": true, "ms": 1796972400000}]
+answer source loadActivity with {"agents": ["Claude"], "days": [{"day": "2026-12-11", "ms": 1796976000000, "entries": [{"id": "e1", "appId": "a4", "company": "Stripe", "title": "Stripe closed your application", "why": "Why Stripe was closed", "tile": "closed", "actorKind": "agent", "actor": "Claude", "note": "98% sure", "sure": 98, "hasQuote": true, "from": "Stripe Recruiting", "before": "we’ve decided to ", "hit": "move forward with other candidates", "after": " for the role.", "emailId": "", "undoable": true, "undone": false, "unread": true, "ms": 1796976000000}, {"id": "e2", "appId": "a1", "company": "Linear", "title": "Applied to Linear", "why": "Why Linear was added", "tile": "created", "actorKind": "inbox", "actor": "Inbox", "note": "96% sure", "sure": 96, "hasQuote": false, "from": "", "before": "", "hit": "", "after": "", "emailId": "", "undoable": true, "undone": false, "unread": false, "ms": 1796972400000}]}]}
+
+test "Home says what needs you, and Review answers in the proposal's words"
+  clock data
+  expect text "needs-you" == "Two things need you"
+  expect text "greeting" == "Good morning"
+  tap "review-q1"
+  clock settle
+  expect text "review-text" == "Is Linear's email an interview invite?"
+  expect text "quote-hit" == "availability"
+  expect text "review-sure" == "Your inbox is 68% sure."
+  expect text "answer-yes" == "Yes, move to Talking"
+  expect text "answer-no" == "No, keep as Applied"
+  answer source answerQuestion with {"ok": true, "error": ""}
+  tap "answer-yes"
+  clock data
+  clock settle
+  expect tree missing "answer-yes"
+  answer source loadQuestions with []
+  clock data
+  expect tree missing "needs-you"
+
+test "an agent's question names its chat, and a refusal stays on the sheet"
+  clock data
+  tap "review-q2"
+  clock settle
+  expect text "review-sure" == "Claude is 71% sure. It asked in your Claude chat too; answering here clears it there."
+  expect text "answer-yes" == "Add it"
+  answer source answerQuestion with {"ok": false, "error": "That is gone from the tracker."}
+  tap "answer-yes"
+  clock data
+  expect text "answer-error" == "That is gone from the tracker."
+
+test "Applications groups the pipeline and says each next step"
+  clock data
+  tap "tab-applications"
+  clock data
+  expect text "group-talking" == "Talking · 1"
+  expect text "next-a1" == "needs you"
+  expect text "next-a2" == "technical Sat 12, 3:00 PM"
+  expect text "next-a3" == "no reply in 20 days"
+  tap "segment-closed"
+  expect text "group-closed" == "Closed · 1"
+  expect tree missing "group-talking"
+
+test "Activity filters by who, opens the why, and Undo reports a refusal"
+  clock data
+  tap "tab-activity"
+  clock data
+  expect tree has "entry-e2"
+  tap "who-Claude"
+  expect tree missing "entry-e2"
+  tap "entry-e1"
+  expect text "why-title" == "Why Stripe was closed"
+  expect text "quote-hit" == "move forward with other candidates"
+  answer source undoChange with {"ok": false, "error": "Stripe has changed again since, so this can’t be undone."}
+  tap "undo-e1"
+  clock data
+  expect text "undo-error" == "Stripe has changed again since, so this can’t be undone."
+  tap "who-inbox"
+  expect tree missing "entry-e1"
+  expect tree has "entry-e2"
+
+test "Agents lists the built-in agent and the connected ones, and a refused rule says why"
+  clock data
+  tap "tab-agents"
+  clock data
+  expect text "callback-status" == "Set ANTHROPIC_API_KEY on the server to turn on the built-in agent."
+  expect tree has "live-t1"
+  expect tree missing "agent-t2"
+  expect text "mcp-url" == "http://127.0.0.1:4798/mcp"
+  answer source setRule with {"ok": false, "error": "This needs a device token with full access."}
+  type "rule-confidence" "80"
+  clock data
+  expect text "rule-note" == "This needs a device token with full access."
+
+test "before connecting, the welcome offers to connect"
+  answer source loadConnection with {"server": "", "connected": false}
+  clock data
+  expect text "welcome-title" == "Your job search, kept by your inbox."
+  tap "connect-first"
+  clock settle
+  expect tree has "server"
