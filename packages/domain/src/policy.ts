@@ -16,6 +16,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     askHere: true,
   },
   inbox: { applications: true, interviews: true, rejections: true, offers: true },
+  builtinAgent: { enabled: true, prepNotes: true, feedbackRequests: true, followUps: false },
 }
 
 /** The changes a rule can cover. Anything else (details, notes, contacts, follow-ups) an agent may always do. */

@@ -14,6 +14,8 @@ import {
 import type { Actor } from './models'
 import {
   ActivityEntry,
+  AgentJob,
+  AgentRun,
   AgentClient,
   AgentToken,
   Application,
@@ -204,7 +206,18 @@ export const SearchResults = Schema.Struct({
   ),
 })
 
+/** Whether the built-in agent can run, and what it is doing. */
+export const AgentStatus = Schema.Struct({
+  /** ANTHROPIC_API_KEY is set and the Agent SDK loaded. */
+  available: Schema.Boolean,
+  /** Why not, when it isn't. */
+  reason: OptionalText,
+  model: Schema.String,
+  running: Schema.NullOr(AgentRun),
+})
+
 export const ChangeTopic = Schema.Literals([
+  'agent',
   'applications',
   'activity',
   'questions',
@@ -348,6 +361,25 @@ export class InterviewsGroup extends HttpApiGroup.make('interviews')
   .middleware(Authenticated)
   .prefix('/interviews') {}
 
+export class AgentGroup extends HttpApiGroup.make('agent')
+  .add(
+    HttpApiEndpoint.get('status', '/', { success: AgentStatus }),
+    /** Newest first. */
+    HttpApiEndpoint.get('runs', '/runs', {
+      query: { applicationId: Schema.optional(Id) },
+      success: Schema.Array(AgentRun),
+    }),
+    /** Queues a job. One runs at a time; an identical queued or running job is returned instead of a second one. */
+    HttpApiEndpoint.post('run', '/runs', {
+      payload: Schema.Struct({ job: AgentJob, applicationId: Schema.NullOr(Id) }),
+      success: AgentRun,
+      error: ApplicationNotFound,
+    }),
+  )
+  .middleware(FullAccess)
+  .middleware(Authenticated)
+  .prefix('/agent') {}
+
 export class MailboxGroup extends HttpApiGroup.make('mailbox')
   .add(
     HttpApiEndpoint.post('start', '/start', {
@@ -412,6 +444,7 @@ export class Api extends HttpApi.make('job-tracker')
     ContactsGroup,
     ActivityGroup,
     QuestionsGroup,
+    AgentGroup,
     MailboxGroup,
     TokensGroup,
     EventsGroup,
