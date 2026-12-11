@@ -212,11 +212,16 @@ export type Note = typeof Note.Type
 export const ActivityChange = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('created'), status: ApplicationStatus }),
   Schema.Struct({ kind: Schema.Literal('status'), from: ApplicationStatus, to: ApplicationStatus }),
-  /** `before` holds the old values (dates as ISO strings), so the edit can be undone. */
+  /**
+   * `before` and `after` hold the changed fields' values (dates as ISO
+   * strings): `before` to undo the edit, `after` to tell whether it still
+   * stands. Agents are shown the field names only (notes can hold private lines).
+   */
   Schema.Struct({
     kind: Schema.Literal('edited'),
     fields: Schema.Array(Schema.String),
     before: Schema.Record(Schema.String, NullableString),
+    after: Schema.Record(Schema.String, NullableString),
   }),
   Schema.Struct({
     kind: Schema.Literal('interview_added'),
