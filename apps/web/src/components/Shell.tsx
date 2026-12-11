@@ -1,35 +1,25 @@
-import type { Viewer } from '@job-tracker/contracts/api'
-import type { ApplicationSummary } from '@job-tracker/contracts/models'
-import { STATUS_LABELS } from '@job-tracker/contracts/types'
-import type { ApplicationStatus } from '@job-tracker/contracts/types'
-import { Link, useNavigate } from '@tanstack/react-router'
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandGroupLabel,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@ui-sdk/react/command'
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
+import type { AgentRun } from '@job-tracker/contracts/models'
+import { AGENT_JOB_LABELS, PIPELINE_GROUP_LABELS } from '@job-tracker/contracts/types'
+import type { PipelineGroup } from '@job-tracker/contracts/types'
+import { Link } from '@tanstack/react-router'
+import { Fragment, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_NAME } from '~/brand'
+import { groupCounts } from '~/lib/applications'
+import { connectedAgents } from '~/lib/root'
+import type { RootData } from '~/lib/root'
 
-import { STATUS_LOOK, StatusTile } from './status'
-import { GearIcon, HomeIcon, MailIcon, PlugIcon, PlusIcon, SearchIcon } from './ui/icons'
-
-/** Most advanced first, the order the sidebar lists them in. */
-const PIPELINE: ReadonlyArray<ApplicationStatus> = ['offer', 'interviewing', 'applied', 'rejected', 'withdrawn']
+import { AgentMark } from './Actor'
+import { SearchDialog } from './Search'
+import { GearIcon, GridIcon, HomeIcon, PlugIcon, PulseIcon, SearchIcon } from './ui/icons'
 
 const noSubscription = () => () => {}
 
 /**
- * The browser's clock, or null while rendering on the server. The server may
- * run in another time zone (Docker defaults to UTC), so anything that says
- * "today" or "good morning" waits for the browser.
+ * The browser's clock, in whole minutes, or null while rendering on the
+ * server. The server may run in another time zone (Docker defaults to UTC),
+ * so anything that says "today" or "good morning" waits for the browser.
  */
 export function useNow() {
   return useSyncExternalStore(
@@ -39,16 +29,27 @@ export function useNow() {
   )
 }
 
-export function Sidebar({
-  apps,
-  mailbox,
-  onSearch,
-}: {
-  apps: ReadonlyArray<ApplicationSummary>
-  mailbox: Viewer['mailbox']
-  onSearch: () => void
-}) {
-  const count = (s: ApplicationStatus) => apps.filter((a) => a.status === s).length
+/** useNow() as a Date. */
+export function useNowDate(): Date | null {
+  const minute = useNow()
+  return minute === null ? null : new Date(minute * 60_000)
+}
+
+/** The pipeline swatch colours, by group. */
+export const GROUP_DOT: Record<PipelineGroup, string> = {
+  offer: 'var(--live)',
+  talking: 'var(--accent)',
+  applied: 'var(--purple)',
+  closed: 'var(--tile-closed-bottom)',
+}
+
+/** How many agents are connected: one per app with a token, plus the built-in one when it can run. */
+export const agentCount = (root: RootData) => connectedAgents(root.tokens).length + (root.agent.available ? 1 : 0)
+
+export function Sidebar({ root, onSearch }: { root: RootData; onSearch: () => void }) {
+  const { apps, tokens, agent } = root
+  const counts = groupCounts(apps)
+  const agents = connectedAgents(tokens)
   return (
     <aside className="app-sidebar">
       <Link to="/" className="cb-workspace">
@@ -71,58 +72,104 @@ export function Sidebar({
       </button>
 
       <nav className="cb-nav" aria-label="Main">
-        <Link to="/" activeOptions={{ exact: true, includeSearch: true }} className="cb-nav__item">
+        <Link to="/" activeOptions={{ exact: true }} className="cb-nav__item">
           <HomeIcon />
           Home
         </Link>
-        <Link to="/applications/new" className="cb-nav__item">
-          <PlusIcon />
-          Add application
+        <Link to="/applications" activeOptions={{ exact: false, includeSearch: false }} className="cb-nav__item">
+          <GridIcon />
+          Applications
+          <span className="cb-nav__end">{apps.length}</span>
+        </Link>
+        <Link to="/activity" className="cb-nav__item">
+          <PulseIcon />
+          Activity
         </Link>
         <Link to="/agents" className="cb-nav__item">
           <PlugIcon />
           Agents
-        </Link>
-        <Link to="/settings" className="cb-nav__item">
-          <GearIcon />
-          Settings
+          <span className="cb-nav__end">{agentCount(root)}</span>
         </Link>
       </nav>
 
       <nav className="cb-nav" aria-label="Pipeline">
         <div className="cb-nav__label">Pipeline</div>
-        {PIPELINE.map((s) => (
+        {PIPELINE_ORDER.map((group) => (
           <Link
-            key={s}
-            to="/"
-            search={{ status: s }}
-            activeOptions={{ exact: true, includeSearch: true }}
+            key={group}
+            to="/applications"
+            search={{ filter: group }}
+            activeOptions={{ includeSearch: true }}
             className="cb-nav__item cb-nav__item--sm"
           >
-            <span className="cb-nav__swatch" style={{ borderColor: STATUS_LOOK[s].dot }} aria-hidden="true" />
-            {STATUS_LABELS[s]}
-            <span className="cb-nav__end">{count(s)}</span>
+            <span className="cb-nav__swatch" style={{ borderColor: GROUP_DOT[group] }} aria-hidden="true" />
+            {PIPELINE_GROUP_LABELS[group]}
+            <span className="cb-nav__end">{counts[group]}</span>
           </Link>
         ))}
       </nav>
 
-      <div className="cb-nav mt-auto">
-        <div className="cb-nav__label">Connected</div>
-        <Link to="/settings" className="cb-nav__item cb-nav__item--sm">
-          <span className="cb-tile cb-tile--sm cb-tile--closed">
-            <MailIcon />
-          </span>
-          Mailbox
-          {mailbox?.status === 'login_failed' ? (
-            <span className="cb-nav__end text-warning">Login failed</span>
-          ) : mailbox?.startDate ? (
-            <span className="cb-dot cb-dot--live cb-nav__end" role="img" aria-label="Syncing" />
-          ) : (
-            <span className="cb-nav__end">Not set up</span>
-          )}
-        </Link>
+      <div className="mt-auto flex flex-col gap-4">
+        {agent.running && <AgentAtWork run={agent.running} />}
+        {(agents.length > 0 || agent.available) && (
+          <nav className="cb-nav" aria-label="Connected agents">
+            <div className="cb-nav__label">Connected agents</div>
+            {agents.map((a) => (
+              <Link
+                key={a.client}
+                to="/agents"
+                hash={a.client}
+                activeOptions={{ includeHash: true }}
+                className="cb-nav__item cb-nav__item--sm"
+              >
+                <AgentMark client={a.client} />
+                {a.name}
+                <span className="cb-dot cb-dot--live cb-nav__end" role="img" aria-label="Connected" />
+              </Link>
+            ))}
+            {agent.available && (
+              <Link
+                to="/agents"
+                hash="builtin"
+                activeOptions={{ includeHash: true }}
+                className="cb-nav__item cb-nav__item--sm"
+              >
+                <AgentMark client="callback" />
+                {APP_NAME}
+                <span
+                  className={`cb-dot cb-nav__end ${agent.running ? 'cb-dot--live cb-dot--pulse' : 'cb-dot--live'}`}
+                  role="img"
+                  aria-label={agent.running ? 'Working' : 'Ready'}
+                />
+              </Link>
+            )}
+          </nav>
+        )}
+        <nav className="cb-nav" aria-label="More">
+          <Link to="/settings" className="cb-nav__item">
+            <GearIcon />
+            Settings
+          </Link>
+        </nav>
       </div>
     </aside>
+  )
+}
+
+/** The sidebar lists the pipeline most advanced first. */
+const PIPELINE_ORDER: ReadonlyArray<PipelineGroup> = ['offer', 'talking', 'applied', 'closed']
+
+/** "Callback is updating Figma…": shown only while the built-in agent runs, with a light passing over it. */
+export function AgentAtWork({ run }: { run: AgentRun }) {
+  const job = AGENT_JOB_LABELS[run.job].title.toLowerCase()
+  return (
+    <p className="cb-presence" role="status">
+      <AgentMark client="callback" />
+      <span className="min-w-0 truncate">
+        {APP_NAME} is {run.status === 'queued' ? 'about to' : 'working:'} {job}
+        {run.company ? ` for ${run.company}` : ''}…
+      </span>
+    </p>
   )
 }
 
@@ -130,7 +177,8 @@ export function Sidebar({
 export function TabBar() {
   const tabs = [
     { to: '/', label: 'Home', Icon: HomeIcon },
-    { to: '/applications/new', label: 'Add', Icon: PlusIcon },
+    { to: '/applications', label: 'Applications', Icon: GridIcon },
+    { to: '/activity', label: 'Activity', Icon: PulseIcon },
     { to: '/agents', label: 'Agents', Icon: PlugIcon },
     { to: '/settings', label: 'Settings', Icon: GearIcon },
   ] as const
@@ -152,7 +200,7 @@ export function TabBar() {
   )
 }
 
-export type Crumb = { label: string; to?: '/' | '/settings' | '/agents' }
+export type Crumb = { label: string; to?: '/' | '/settings' | '/agents' | '/applications' }
 
 /**
  * Top of the sheet: where you are, and the page's own actions. Each page
@@ -162,12 +210,17 @@ export function SheetBar({ crumbs, actions }: { crumbs: ReadonlyArray<Crumb>; ac
   return (
     <header className="cb-sheetbar">
       <nav aria-label="Breadcrumb" className="cb-crumbs">
-        <Link to="/" className="cb-crumbs__root">
-          {APP_NAME}
-        </Link>
+        {crumbs[0]?.to ? null : (
+          <>
+            <Link to="/" className="cb-crumbs__root">
+              {APP_NAME}
+            </Link>
+            <span aria-hidden="true">/</span>
+          </>
+        )}
         {crumbs.map((c, i) => (
           <Fragment key={c.label}>
-            <span aria-hidden="true">/</span>
+            {i > 0 && <span aria-hidden="true">/</span>}
             {c.to && i < crumbs.length - 1 ? (
               <Link to={c.to}>{c.label}</Link>
             ) : (
@@ -187,129 +240,39 @@ export function SheetBar({ crumbs, actions }: { crumbs: ReadonlyArray<Crumb>; ac
 export function Page({
   crumbs,
   actions,
-  wide = false,
+  width = 'reading',
   children,
 }: {
   crumbs: ReadonlyArray<Crumb>
   actions?: ReactNode
-  /** The detail page lays out its own columns. */
-  wide?: boolean
+  /** `table` for the Applications page; `full` for the detail page, which lays out its own columns. */
+  width?: 'reading' | 'table' | 'full'
   children: ReactNode
 }) {
   return (
     <>
       <SheetBar crumbs={crumbs} actions={actions} />
-      <div className={wide ? 'app-content app-content--wide' : 'app-content'}>{children}</div>
+      <div className={`app-content app-content--${width}`}>{children}</div>
     </>
   )
 }
 
-const PAGES = [
-  { value: 'page:home', label: 'Home', to: '/', Icon: HomeIcon },
-  { value: 'page:new', label: 'Add application', to: '/applications/new', Icon: PlusIcon },
-  { value: 'page:agents', label: 'Agents', to: '/agents', Icon: PlugIcon },
-  { value: 'page:settings', label: 'Settings', to: '/settings', Icon: GearIcon },
-  { value: 'page:import', label: 'Import past emails', to: '/import', Icon: MailIcon },
-] as const
-
-/** ⌘K: jump to an application or a page. */
-export function SearchDialog({
-  apps,
-  open,
-  onOpenChange,
-}: {
-  apps: ReadonlyArray<ApplicationSummary>
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onOpenChange])
-
-  function run(value: string) {
-    onOpenChange(false)
-    const page = PAGES.find((p) => p.value === value)
-    if (page) {
-      void navigate({ to: page.to })
-    } else {
-      void navigate({ to: '/applications/$id', params: { id: value } })
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="cb-backdrop" />
-      <DialogContent className="cb-dialog cb-palette">
-        <DialogTitle className="sr-only">Search</DialogTitle>
-        <Command onAction={run} filter="contains" className="cb-command">
-          <div className="cb-command__field">
-            <SearchIcon aria-hidden="true" />
-            <CommandInput aria-label="Search applications and pages" placeholder="Search applications…" />
-          </div>
-          <CommandEmpty className="cb-command__empty">Nothing matches.</CommandEmpty>
-          <CommandList className="cb-command__list">
-            {apps.length > 0 && (
-              <CommandGroup>
-                <CommandGroupLabel className="cb-command__label">Applications</CommandGroupLabel>
-                {apps.map((a) => (
-                  <CommandItem
-                    key={a.id}
-                    value={a.id}
-                    keywords={[a.company, a.role, STATUS_LABELS[a.status]]}
-                    className="cb-command__item"
-                  >
-                    <StatusTile status={a.status} size="sm" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {a.company} <span className="text-secondary">· {a.role}</span>
-                    </span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-            <CommandGroup>
-              <CommandGroupLabel className="cb-command__label">Go to</CommandGroupLabel>
-              {PAGES.map((p) => (
-                <CommandItem key={p.value} value={p.value} keywords={[p.label]} className="cb-command__item">
-                  <span className="cb-command__glyph">
-                    <p.Icon />
-                  </span>
-                  {p.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** Sidebar + sheet + mobile tab bar, with the search palette they share. */
-export function AppFrame({
-  apps,
-  mailbox,
-  children,
-}: {
-  apps: ReadonlyArray<ApplicationSummary>
-  mailbox: Viewer['mailbox']
-  children: ReactNode
-}) {
+export function AppFrame({ root, children }: { root: RootData; children: ReactNode }) {
   const [searching, setSearching] = useState(false)
   return (
     <div className="app">
-      <Sidebar apps={apps} mailbox={mailbox} onSearch={() => setSearching(true)} />
-      <main className="app-sheet">{children}</main>
+      <Sidebar root={root} onSearch={() => setSearching(true)} />
+      <main className="app-sheet">
+        {root.agent.running && (
+          <div className="app-presence">
+            <AgentAtWork run={root.agent.running} />
+          </div>
+        )}
+        {children}
+      </main>
       <TabBar />
-      <SearchDialog apps={apps} open={searching} onOpenChange={setSearching} />
+      <SearchDialog apps={root.apps} open={searching} onOpenChange={setSearching} />
     </div>
   )
 }
