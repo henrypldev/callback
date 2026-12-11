@@ -5,6 +5,7 @@ import { HttpClient, HttpClientResponse } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { NOT_SIGNED_IN } from '../agent/signin'
 import { createToken } from '../operations'
 import { appRuntime } from '../runtime'
 import { Store } from '../store'
@@ -377,12 +378,10 @@ describe('HTTP API', () => {
     expect(call.headers.get('access-control-allow-origin')).toBe('*')
   })
 
-  it('reports the built-in agent off without a credential, and refuses to start a job', async () => {
-    delete process.env.ANTHROPIC_API_KEY
-    delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+  it("reports the built-in agent off while Claude isn't signed in, and refuses to start a job", async () => {
     expect(await (await browser('/agent')).json()).toEqual({
       available: false,
-      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+      reason: NOT_SIGNED_IN,
       model: 'claude-opus-5-5',
       running: null,
     })
@@ -393,7 +392,7 @@ describe('HTTP API', () => {
     expect(started.status).toBe(503)
     expect(await started.json()).toMatchObject({
       _tag: 'AgentUnavailable',
-      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+      reason: NOT_SIGNED_IN,
     })
     // A job about an application must name one.
     const missing = await browser('/agent/runs', {
