@@ -19,10 +19,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 }
 
 /** The changes a rule can cover. Anything else (details, notes, contacts, follow-ups) an agent may always do. */
-export type GuardedChange =
-  | { kind: 'create' }
-  | { kind: 'status'; to: ApplicationStatus }
-  | { kind: 'interview' }
+export type GuardedChange = { kind: 'create' } | { kind: 'status'; to: ApplicationStatus } | { kind: 'interview' }
 
 /**
  * - `apply`: go ahead.
