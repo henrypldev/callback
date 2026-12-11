@@ -2,7 +2,8 @@ import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { CheckIcon, CopyIcon, PlugIcon } from './ui/icons'
+import { CopyButton } from './ui/CopyButton'
+import { PlugIcon } from './ui/icons'
 
 type Client = 'claude-code' | 'claude-desktop' | 'codex' | 'cursor' | 'general'
 
@@ -165,37 +166,5 @@ function Step({ title, lead, snippet, after }: Setup) {
       </div>
       {after && <p className="text-meta text-secondary">{after}</p>}
     </div>
-  )
-}
-
-function CopyButton({
-  text,
-  label,
-  className = '',
-  visible,
-}: {
-  text: string
-  label: string
-  className?: string
-  /** Shows this text beside the icon instead of an icon-only button. */
-  visible?: string
-}) {
-  const [copied, setCopied] = useState<string | null>(null)
-
-  async function copy() {
-    await navigator.clipboard.writeText(text)
-    setCopied(text)
-  }
-
-  return (
-    <Button
-      className={`cb-btn cb-btn--secondary ${visible ? '' : 'cb-btn--icon'} ${className}`}
-      aria-label={copied === text ? 'Copied' : label}
-      title={copied === text ? 'Copied' : label}
-      onClick={() => void copy()}
-    >
-      {copied === text ? <CheckIcon /> : <CopyIcon />}
-      {visible && (copied === text ? 'Copied' : visible)}
-    </Button>
   )
 }

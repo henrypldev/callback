@@ -123,3 +123,58 @@ export const NoteIcon = (p: P) => (
     <path d="M6 4h9l3 3v13H6zM9 11h6M9 15h4" />
   </Glyph>
 )
+export const GridIcon = (p: P) => (
+  <Glyph {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+  </Glyph>
+)
+export const PulseIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M3 12h4l3-7 4 14 3-7h4" />
+  </Glyph>
+)
+export const DownloadIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M12 4v11" />
+    <path d="M7 10l5 5 5-5" />
+    <path d="M5 20h14" />
+  </Glyph>
+)
+export const ArrowRightIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M5 12h14" />
+    <path d="M13 6l6 6-6 6" />
+  </Glyph>
+)
+export const ClockIcon = (p: P) => (
+  <Glyph {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </Glyph>
+)
+export const StarIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
+  </Glyph>
+)
+export const TerminalIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M5 8l4 4-4 4" />
+    <path d="M12 17h7" />
+  </Glyph>
+)
+export const SparkleIcon = (p: P) => (
+  <Glyph {...p}>
+    <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    <path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z" />
+  </Glyph>
+)
+export const PersonIcon = (p: P) => (
+  <Glyph {...p}>
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5" />
+  </Glyph>
+)

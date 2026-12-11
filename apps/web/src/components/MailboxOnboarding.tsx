@@ -1,5 +1,5 @@
 import type { MailboxView } from '@job-tracker/contracts/api'
-import { Link, useNavigate, useRouter } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -12,12 +12,6 @@ import { errorMessage, formText } from '~/lib/form'
 // Onboarding: the mailbox comes from .env, so all that's left is to pick a
 // start date and watch the first scan. Without IMAP settings, explain where
 // they go and offer to add jobs by hand.
-
-export const STEP_TITLES = [
-  'Let your inbox do the tracking.',
-  'How far back should we look?',
-  'Finding your applications…',
-]
 
 export function onboardingStep(mailbox: MailboxView | null) {
   return !mailbox || mailbox.status === 'login_failed' ? 1 : mailbox.startDate ? 3 : 2
@@ -201,7 +195,7 @@ export function Syncing({ initial }: { initial: MailboxView }) {
 
   const pct = Math.round(mailbox.progress * 100)
   return (
-    <div className="cb-group cb-group__body space-y-4">
+    <div className="space-y-3">
       <div
         className="cb-progress"
         role="progressbar"
@@ -221,9 +215,6 @@ export function Syncing({ initial }: { initial: MailboxView }) {
         {mailbox.scanned} emails checked, {mailbox.matched} matched to applications.
       </p>
       {problem && <p className="cb-help">Retrying: {problem}</p>}
-      <Button render={<Link to="/" />} className="cb-btn cb-btn--primary w-full">
-        {mailbox.caughtUp ? 'See your applications' : 'Go to your tracker (we’ll keep going)'}
-      </Button>
     </div>
   )
 }

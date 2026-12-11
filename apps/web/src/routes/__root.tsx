@@ -6,6 +6,7 @@ import {
   redirect,
   useLoaderData,
   useRouteContext,
+  useRouterState,
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
@@ -14,6 +15,9 @@ import { APP_NAME } from '~/brand'
 import { AppFrame } from '~/components/Shell'
 import { connectBrowserAgent } from '~/lib/agent'
 import { api, isSignedOut } from '~/lib/api'
+import { useLiveUpdates } from '~/lib/live'
+import { loadRoot } from '~/lib/root'
+import { THEME_SCRIPT } from '~/lib/theme'
 
 import css from '~/styles.css?url'
 
@@ -46,9 +50,9 @@ export const Route = createRootRoute({
     return { viewer }
   },
   // oxlint-enable typescript/only-throw-error
-  // Every signed-in page shows the pipeline counts and search, so the
-  // application list loads here once; Home reads it from this route too.
-  loader: ({ context }) => (context.viewer?.user.onboardedAt ? api((c) => c.applications.list()) : null),
+  // Every signed-in page shows the pipeline counts, connected agents and
+  // search, so their data loads here once; pages read it from this route.
+  loader: ({ context }) => (context.viewer?.user.onboardedAt ? loadRoot() : null),
   head: () => ({
     meta: [
       { charSet: 'utf8' },
@@ -58,6 +62,8 @@ export const Route = createRootRoute({
       { title: APP_NAME },
     ],
     links: [{ rel: 'stylesheet', href: css }],
+    // Before first paint, so a dark theme never flashes light (lib/theme.ts).
+    scripts: [{ children: THEME_SCRIPT }],
   }),
   component: () => (
     <RootDocument>
@@ -69,17 +75,17 @@ export const Route = createRootRoute({
 function RootDocument({ children }: { children: ReactNode }) {
   useEffect(connectBrowserAgent, [])
   const { viewer } = useRouteContext({ from: '__root__' })
-  const apps = useLoaderData({ from: '__root__' })
+  const root = useLoaderData({ from: '__root__' })
+  const solo = useRouterState({ select: (s) => s.location.pathname === '/onboarding' })
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        {apps && viewer ? (
-          <AppFrame apps={apps} mailbox={viewer.mailbox}>
-            {children}
-          </AppFrame>
+        {viewer && <Live />}
+        {root && viewer && !solo ? (
+          <AppFrame root={root}>{children}</AppFrame>
         ) : (
           <main className="app-solo">
             <div className="app-solo__sheet">{children}</div>
@@ -89,4 +95,10 @@ function RootDocument({ children }: { children: ReactNode }) {
       </body>
     </html>
   )
+}
+
+/** Refetches whatever the server says changed, while signed in. */
+function Live() {
+  useLiveUpdates()
+  return null
 }
