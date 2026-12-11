@@ -329,6 +329,10 @@ html {
       padding: 14px var(--space-4) 6px;
       min-height: 0;
     }
+    /* With actions beside it, the trail keeps only its first link; the page's title says where you are. */
+    .cb-sheetbar:has(.cb-sheetbar__actions) .cb-crumbs > :not(:first-child) {
+      display: none;
+    }
   }
 
   /* Sidebar head: the workspace, then search. */
