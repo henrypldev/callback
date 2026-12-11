@@ -206,6 +206,15 @@ cookie instead (`POST /api/v1/session` with the password), or nothing when
 `data: {"topic":"applications"}` (or `mailbox`, `tokens`) per write, from
 any client or the background sync. Events carry no data; refetch on them.
 
+### The phone app
+
+`apps/mobile` is an [Expo](https://expo.dev) app for iPhone and Android that
+connects to this server over the HTTP API. In the web app, make a token under
+**Settings → Agents** with access **Device: everything**, then enter the
+server address and that token in the phone app. See
+[`apps/mobile/README.md`](apps/mobile/README.md) to run it on a simulator
+(`bunx expo start`).
+
 ## Develop
 
 You need Bun 1.4.5+.
@@ -274,6 +283,8 @@ apps/
     src/lib/api.ts         the typed API client every page uses (in-process during server rendering)
     src/routes/            pages (file-based routing)
     src/components/
+  mobile/                  @job-tracker/mobile: the Expo app (iPhone, Android), a client of the HTTP API
+    src/app/               screens (Expo Router); src/lib the API client and live events; src/ui the kit
 packages/
   contracts/               @job-tracker/contracts: the HTTP API, its models (Effect Schemas) and errors
   domain/                  @job-tracker/domain: pure types + rules (status machine, email → plan,

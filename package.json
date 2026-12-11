@@ -14,7 +14,7 @@
     "serve": "tools/serve.sh",
     "serve:logs": "tools/serve.sh logs",
     "serve:stop": "tools/serve.sh stop",
-    "typecheck": "bun check --no-script -p packages/contracts && bun check --no-script -p packages/domain && bun check --no-script -p apps/server && bun check --no-script -p apps/web && bun check --no-script -p .",
+    "typecheck": "bun check --no-script -p packages/contracts && bun check --no-script -p packages/domain && bun check --no-script -p apps/server && bun check --no-script -p apps/web && bun check --no-script -p apps/mobile && bun check --no-script -p .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate --config apps/server/drizzle.config.ts",
     "db:migrate": "bun apps/server/src/migrate.ts",

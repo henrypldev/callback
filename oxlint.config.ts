@@ -11,6 +11,8 @@ export default defineConfig({
     '**/routeTree.gen.ts',
     '**/migrations/**',
     '**/dist/**',
+    '**/.expo/**',
+    '**/metro.config.js',
     'prototypes/**',
   ],
 })
