@@ -1,5 +1,7 @@
 import type { MailboxView, Viewer } from '@job-tracker/contracts/api'
 import type { InboxRules } from '@job-tracker/contracts/models'
+import { toCsv } from '@job-tracker/domain/applications'
+import { ago, daysBetween, shortDate } from '@job-tracker/domain/format'
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   AlertDialog,
@@ -20,9 +22,8 @@ import { StatusPicker } from '~/components/status'
 import { DownloadIcon, MailIcon } from '~/components/ui/icons'
 import { SwitchRow } from '~/components/ui/SwitchRow'
 import { api } from '~/lib/api'
-import { download, toCsv } from '~/lib/applications'
+import { download } from '~/lib/download'
 import { errorMessage } from '~/lib/form'
-import { ago, daysBetween, shortDate } from '~/lib/format'
 import { usePreferences } from '~/lib/preferences'
 import { useRootData } from '~/lib/root'
 import { setTheme, useTheme } from '~/lib/theme'

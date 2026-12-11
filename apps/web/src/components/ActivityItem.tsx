@@ -1,12 +1,12 @@
 import type { ActivityEntry, Evidence } from '@job-tracker/contracts/models'
+import { describe } from '@job-tracker/domain/describe'
+import { actorName, ago, clock, sure } from '@job-tracker/domain/format'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useEffect, useState } from 'react'
 
 import { api } from '~/lib/api'
-import { describe } from '~/lib/describe'
 import { errorMessage } from '~/lib/form'
-import { actorName, ago, clock, sure } from '~/lib/format'
 
 import { EventTile } from './EventTile'
 import { UndoIcon } from './ui/icons'

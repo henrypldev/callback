@@ -1,12 +1,12 @@
 import type { AgentRun } from '@job-tracker/contracts/models'
 import { AGENT_JOB_LABELS, PIPELINE_GROUP_LABELS } from '@job-tracker/contracts/types'
 import type { PipelineGroup } from '@job-tracker/contracts/types'
+import { groupCounts } from '@job-tracker/domain/applications'
 import { Link } from '@tanstack/react-router'
 import { Fragment, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_NAME } from '~/brand'
-import { groupCounts } from '~/lib/applications'
 import { connectedAgents } from '~/lib/root'
 import type { RootData } from '~/lib/root'
 

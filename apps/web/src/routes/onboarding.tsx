@@ -1,4 +1,6 @@
 import { PIPELINE_GROUP_LABELS, PIPELINE_GROUP_OF } from '@job-tracker/contracts/types'
+import { nextStep } from '@job-tracker/domain/applications'
+import { plural } from '@job-tracker/domain/format'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
@@ -9,8 +11,6 @@ import { ConfigureMailbox, PickStartDate, Syncing, onboardingStep } from '~/comp
 import { useNowDate } from '~/components/Shell'
 import { StatusTile } from '~/components/status'
 import { ArrowRightIcon, CheckIcon, PlugIcon } from '~/components/ui/icons'
-import { nextStep } from '~/lib/applications'
-import { plural } from '~/lib/format'
 import { useMaybeRootData } from '~/lib/root'
 import { useViewer } from '~/lib/viewer'
 
