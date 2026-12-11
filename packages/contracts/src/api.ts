@@ -1,8 +1,20 @@
 import { Context, Schema } from 'effect'
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, OpenApi } from 'effect/http-api'
 
-import { ApplicationNotFound, Forbidden, InterviewNotFound, NotSignedIn, WrongPassword } from './errors'
 import {
+  ActivityNotFound,
+  ApplicationNotFound,
+  CannotUndo,
+  Forbidden,
+  InterviewNotFound,
+  NotSignedIn,
+  QuestionNotFound,
+  WrongPassword,
+} from './errors'
+import {
+  ActivityEntry,
+  Actor,
+  AgentClient,
   AgentToken,
   Application,
   ApplicationDetail,
@@ -11,7 +23,13 @@ import {
   Interview,
   InterviewKind,
   InterviewOutcome,
+  Contact,
+  Email,
   Mailbox,
+  Note,
+  Preferences,
+  Question,
+  QuestionAnswer,
   TokenAccess,
   User,
 } from './models'
@@ -38,7 +56,11 @@ const OptionalText = Schema.NullOr(Schema.String)
 
 // Auth
 
-export class CurrentUser extends Context.Service<CurrentUser, { user: User; access: typeof TokenAccess.Type }>()(
+/** Who is calling: the user, what the credential may do, and who to name in Activity for what it changes. */
+export class CurrentUser extends Context.Service<
+  CurrentUser,
+  { user: User; access: typeof TokenAccess.Type; actor: typeof Actor.Type }
+>()(
   'job-tracker/contracts/api/CurrentUser',
 ) {}
 
@@ -64,6 +86,7 @@ export const ApplicationInput = Schema.Struct({
   jobUrl: OptionalText,
   companyDomain: OptionalText,
   notes: OptionalText,
+  salary: OptionalText,
   appliedAt: Schema.Date,
 })
 export type ApplicationInput = typeof ApplicationInput.Type
@@ -83,6 +106,22 @@ export const MergeTarget = Schema.Struct({
   status: ApplicationStatus,
   /** Looks like the same job (company name or alias). Likely ones come first. */
   likely: Schema.Boolean,
+})
+
+export const FollowUpInput = Schema.Struct({
+  at: Schema.NullOr(Schema.Date),
+  label: OptionalText,
+})
+
+export const NoteInput = Schema.Struct({
+  title: OptionalText,
+  body: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),
+})
+
+export const ContactInput = Schema.Struct({
+  name: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+  role: OptionalText,
+  email: OptionalText,
 })
 
 /** One email from a Google Takeout .mbox, parsed in the browser. */
@@ -150,7 +189,24 @@ export const SyncStep = Schema.Union([
 /** The plain-text token is in this response only; the server keeps its hash. */
 export const CreatedToken = Schema.Struct({ ...AgentToken.fields, token: Schema.String })
 
-export const ChangeTopic = Schema.Literals(['applications', 'mailbox', 'tokens'])
+/** A page of the activity log, newest first. */
+export const ActivityPage = Schema.Struct({
+  entries: Schema.Array(ActivityEntry),
+  /** Pass as `before` for the next page. Null on the last page. */
+  nextBefore: Schema.NullOr(Schema.Date),
+})
+
+export const SearchResults = Schema.Struct({
+  applications: Schema.Array(ApplicationSummary),
+  emails: Schema.Array(
+    Schema.Struct({
+      ...Email.fields,
+      company: OptionalText,
+    }),
+  ),
+})
+
+export const ChangeTopic = Schema.Literals(['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens'])
 export type ChangeTopic = typeof ChangeTopic.Type
 
 // Endpoints
@@ -174,6 +230,17 @@ export class AccountGroup extends HttpApiGroup.make('account')
   .add(
     HttpApiEndpoint.get('viewer', '/viewer', { success: Viewer }),
     HttpApiEndpoint.post('finishOnboarding', '/onboarding/finish'),
+    /** Erases every application, email, change, question and token, and forgets the mailbox's progress. You stay signed in. */
+    HttpApiEndpoint.delete('deleteEverything', '/data').middleware(FullAccess),
+    HttpApiEndpoint.get('preferences', '/preferences', { success: Preferences }),
+    HttpApiEndpoint.put('setPreferences', '/preferences', { payload: Preferences, success: Preferences }).middleware(
+      FullAccess,
+    ),
+    /** Applications and emails whose company, role, sender, subject or snippet contain `q`. */
+    HttpApiEndpoint.get('search', '/search', {
+      query: { q: Schema.String.check(Schema.isMaxLength(200)) },
+      success: SearchResults,
+    }),
   )
   .middleware(Authenticated) {}
 
@@ -201,9 +268,70 @@ export class ApplicationsGroup extends HttpApiGroup.make('applications')
       success: Interview,
       error: ApplicationNotFound,
     }),
+    HttpApiEndpoint.put('setFollowUp', '/:id/follow-up', {
+      params: ById,
+      payload: FollowUpInput,
+      error: ApplicationNotFound,
+    }),
+    HttpApiEndpoint.post('addNote', '/:id/notes', {
+      params: ById,
+      payload: NoteInput,
+      success: Note,
+      error: ApplicationNotFound,
+    }),
+    HttpApiEndpoint.post('addContact', '/:id/contacts', {
+      params: ById,
+      payload: ContactInput,
+      success: Contact,
+      error: ApplicationNotFound,
+    }),
   )
   .middleware(Authenticated)
   .prefix('/applications') {}
+
+export class NotesGroup extends HttpApiGroup.make('notes')
+  .add(HttpApiEndpoint.delete('delete', '/:id', { params: ById }).middleware(FullAccess))
+  .middleware(Authenticated)
+  .prefix('/notes') {}
+
+export class ContactsGroup extends HttpApiGroup.make('contacts')
+  .add(HttpApiEndpoint.delete('delete', '/:id', { params: ById }).middleware(FullAccess))
+  .middleware(Authenticated)
+  .prefix('/contacts') {}
+
+export class ActivityGroup extends HttpApiGroup.make('activity')
+  .add(
+    HttpApiEndpoint.get('list', '/', {
+      query: {
+        before: Schema.optional(Schema.Date),
+        limit: Schema.optional(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 200 }))),
+        applicationId: Schema.optional(Id),
+      },
+      success: ActivityPage,
+    }),
+    /** Marks everything up to now as read (the unread dots). */
+    HttpApiEndpoint.post('markSeen', '/seen'),
+    HttpApiEndpoint.post('undo', '/:id/undo', {
+      params: ById,
+      error: [ActivityNotFound, CannotUndo],
+    }).middleware(FullAccess),
+  )
+  .middleware(Authenticated)
+  .prefix('/activity') {}
+
+export class QuestionsGroup extends HttpApiGroup.make('questions')
+  .add(
+    /** Open questions, oldest first. */
+    HttpApiEndpoint.get('list', '/', { success: Schema.Array(Question) }),
+    HttpApiEndpoint.post('answer', '/:id/answer', {
+      params: ById,
+      payload: Schema.Struct({ answer: QuestionAnswer }),
+      success: Question,
+      error: QuestionNotFound,
+    }),
+  )
+  .middleware(Authenticated)
+  .prefix('/questions') {}
 
 export class InterviewsGroup extends HttpApiGroup.make('interviews')
   .add(
@@ -232,6 +360,11 @@ export class MailboxGroup extends HttpApiGroup.make('mailbox')
       payload: Schema.Struct({ messages: Schema.Array(ImportedMessage).check(Schema.isMaxLength(IMPORT_BATCH)) }),
       success: Schema.Struct({ recorded: Schema.Number, matched: Schema.Number, skipped: Schema.Number }),
     }),
+    /** Pause stops the background sync until you resume. */
+    HttpApiEndpoint.post('setPaused', '/paused', {
+      payload: Schema.Struct({ paused: Schema.Boolean }),
+      success: Schema.NullOr(MailboxView),
+    }),
   )
   .middleware(FullAccess)
   .middleware(Authenticated)
@@ -244,6 +377,7 @@ export class TokensGroup extends HttpApiGroup.make('tokens')
       payload: Schema.Struct({
         name: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(80)),
         access: TokenAccess,
+        client: AgentClient,
       }),
       success: CreatedToken,
     }),
@@ -262,6 +396,18 @@ export class EventsGroup extends HttpApiGroup.make('events')
   .middleware(Authenticated) {}
 
 export class Api extends HttpApi.make('job-tracker')
-  .add(SessionGroup, AccountGroup, ApplicationsGroup, InterviewsGroup, MailboxGroup, TokensGroup, EventsGroup)
+  .add(
+    SessionGroup,
+    AccountGroup,
+    ApplicationsGroup,
+    InterviewsGroup,
+    NotesGroup,
+    ContactsGroup,
+    ActivityGroup,
+    QuestionsGroup,
+    MailboxGroup,
+    TokensGroup,
+    EventsGroup,
+  )
   .prefix('/api/v1')
   .annotateMerge(OpenApi.annotations({ title: 'Job Tracker API', version: '1' })) {}
