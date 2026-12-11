@@ -38,7 +38,7 @@ export default function Home() {
   const active = (counts.applied ?? 0) + (counts.interviewing ?? 0)
   const upcoming = upcomingRounds(list, now)
   const syncing = mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active'
-  const recent = list.toSorted((a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime()).slice(0, 5)
+  const recent = [...list].sort((a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime()).slice(0, 5)
 
   return (
     <Screen top testID="home-screen" refreshing={apps.refreshing} onRefresh={() => void apps.reload()}>
