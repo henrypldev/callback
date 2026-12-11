@@ -61,14 +61,36 @@ export const ACTOR_KINDS = ['you', 'inbox', 'agent'] as const
 export type ActorKind = (typeof ACTOR_KINDS)[number]
 
 /** Which app an agent token is for. Decides the agent's name in Activity ("Claude") and its row on the Agents page. */
-export const AGENT_CLIENTS = ['claude', 'chatgpt', 'other'] as const
+/** `callback` is the agent built into the server (apps/server/src/agent), not a token anyone creates. */
+export const AGENT_CLIENTS = ['claude', 'chatgpt', 'callback', 'other'] as const
 export type AgentClient = (typeof AGENT_CLIENTS)[number]
 
 export const AGENT_CLIENT_LABELS: Record<AgentClient, string> = {
   claude: 'Claude',
   chatgpt: 'ChatGPT',
+  callback: 'Callback',
   other: 'Other MCP client',
 }
+
+/**
+ * Jobs the built-in agent (Claude Agent SDK, running inside the server) can
+ * do. Each is a bounded task with a tracker-only tool set; none sends email.
+ */
+export const AGENT_JOBS = ['prep_notes', 'feedback_request', 'follow_up', 'tidy'] as const
+export type AgentJob = (typeof AGENT_JOBS)[number]
+
+export const AGENT_JOB_LABELS: Record<AgentJob, { title: string; note: string }> = {
+  prep_notes: { title: 'Write prep notes', note: 'Before each interview, from the job post and the company' },
+  feedback_request: {
+    title: 'Draft a feedback request',
+    note: 'After a rejection that followed two or more rounds',
+  },
+  follow_up: { title: 'Draft a follow-up', note: 'When an application has had no reply in 10+ days' },
+  tidy: { title: 'Tidy up', note: 'Fill in missing roles and domains, spot duplicates' },
+}
+
+export const AGENT_RUN_STATUSES = ['queued', 'running', 'done', 'failed'] as const
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number]
 
 /** What an activity entry records. The payload for each lives in models.ts (`ActivityChange`). */
 export const ACTIVITY_KINDS = [

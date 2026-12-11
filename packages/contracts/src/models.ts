@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 
 import {
   AGENT_CLIENTS,
+  AGENT_JOBS,
+  AGENT_RUN_STATUSES,
   APPLICATION_STATUSES,
   CHANGE_SOURCES,
   EMAIL_INTENTS,
@@ -362,7 +364,16 @@ export const InboxRules = Schema.Struct({
 })
 export type InboxRules = typeof InboxRules.Type
 
-export const Preferences = Schema.Struct({ agents: AgentRules, inbox: InboxRules })
+/** Which jobs the built-in agent starts on its own. You can always start one by hand. */
+export const BuiltinAgentRules = Schema.Struct({
+  enabled: Schema.Boolean,
+  prepNotes: Schema.Boolean,
+  feedbackRequests: Schema.Boolean,
+  followUps: Schema.Boolean,
+})
+export type BuiltinAgentRules = typeof BuiltinAgentRules.Type
+
+export const Preferences = Schema.Struct({ agents: AgentRules, inbox: InboxRules, builtinAgent: BuiltinAgentRules })
 export type Preferences = typeof Preferences.Type
 
 /**
@@ -407,3 +418,23 @@ export const ApplicationDetail = Schema.Struct({
   questions: Schema.Array(Question),
 })
 export type ApplicationDetail = typeof ApplicationDetail.Type
+
+export const AgentJob = Schema.Literals(AGENT_JOBS)
+
+/** One job the built-in agent ran (or will run). Its changes show in Activity by "Callback". */
+export const AgentRun = Schema.Struct({
+  id: Schema.String,
+  job: AgentJob,
+  applicationId: NullableString,
+  company: NullableString,
+  status: Schema.Literals(AGENT_RUN_STATUSES),
+  trigger: Schema.Literals(['auto', 'manual']),
+  /** The agent's own last line, e.g. "Added prep notes with 4 questions." */
+  summary: NullableString,
+  error: NullableString,
+  costUsd: Schema.NullOr(Schema.Number),
+  createdAt: Schema.Date,
+  startedAt: NullableDate,
+  finishedAt: NullableDate,
+})
+export type AgentRun = typeof AgentRun.Type
