@@ -19,10 +19,15 @@ const app = (
   jobUrl: null,
   companyDomain: null,
   notes: null,
+  salary: null,
+  followUpAt: null,
+  followUpLabel: null,
   appliedAt: now,
   lastActivityAt: now,
   createdAt: now,
   updatedAt: now,
+  lastChange: null,
+  question: null,
   interviews: rounds,
 })
 

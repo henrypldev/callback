@@ -1,37 +1,11 @@
-import type { EmailIntent } from '@job-tracker/contracts/types'
+import { intentFromPhrases } from '@job-tracker/domain/evidence'
 import { Effect, Layer } from 'effect'
 
 import { EmailClassifier } from './EmailClassifier'
 
-// Baseline classifier: keyword rules + sender-domain matching. Free, fast,
-// works offline, and gives us something to measure Jev against.
-
-const RULES: Array<{ intent: EmailIntent; patterns: Array<RegExp> }> = [
-  {
-    intent: 'rejection',
-    patterns: [
-      /unfortunately/i,
-      /not (?:to )?(?:move|moving) forward/i,
-      /decided to (?:pursue|proceed with) other candidates/i,
-      /no longer (?:being )?considered/i,
-      /position has been filled/i,
-    ],
-  },
-  { intent: 'offer', patterns: [/pleased to (?:extend|offer)/i, /offer letter/i, /formal offer/i] },
-  {
-    intent: 'interview_invite',
-    patterns: [
-      /schedule (?:a|an|your) (?:call|interview|chat)/i,
-      /next (?:step|round)/i,
-      /availability/i,
-      /calendly\.com|goodtime\.io/i,
-    ],
-  },
-  {
-    intent: 'application_confirmation',
-    patterns: [/thank you for (?:your )?appl/i, /application (?:has been )?received/i],
-  },
-]
+// Baseline classifier: keyword rules (domain/evidence.ts, shared with the
+// evidence finder) + sender-domain matching. Free, fast, works offline, and
+// gives us something to measure Jev against.
 
 export const HeuristicClassifierLayer = Layer.succeed(
   EmailClassifier,
@@ -40,7 +14,7 @@ export const HeuristicClassifierLayer = Layer.succeed(
     classify: (email, candidates) =>
       Effect.sync(() => {
         const haystack = `${email.subject}\n${email.text}`
-        const hit = RULES.find((r) => r.patterns.some((p) => p.test(haystack)))
+        const hit = intentFromPhrases(haystack)
         const senderDomain = email.fromAddress.split('@')[1]?.toLowerCase() ?? ''
         const match = candidates.find(
           (c) =>
@@ -48,7 +22,7 @@ export const HeuristicClassifierLayer = Layer.succeed(
             haystack.toLowerCase().includes(c.company.toLowerCase()),
         )
         return {
-          intent: hit?.intent ?? 'other',
+          intent: hit ?? 'other',
           // Keyword hits are a weak signal: deliberately below the auto-apply bar.
           confidence: hit ? 0.6 : 0.3,
           applicationId: match?.id ?? null,
