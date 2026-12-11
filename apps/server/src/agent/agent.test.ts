@@ -13,6 +13,8 @@ import { testDatabase } from '../store/sqlite/testing'
 import { dueJobs, staleApplications, summaryOf } from './jobs'
 import { AgentRunner } from './runner'
 import type { AgentTask } from './runner'
+import { NOT_SIGNED_IN, asksToSignIn, isSignedIn } from './signin'
+import { setSignInForTests } from './signin.testing'
 import { withAgentTriggers } from './triggers'
 
 // The built-in agent without the network: the real queue, triggers and
@@ -83,13 +85,13 @@ describe('built-in agent', () => {
     runtime = ManagedRuntime.make(Layer.provideMerge(FakeRunner, store))
   })
   beforeEach(async () => {
-    process.env.ANTHROPIC_API_KEY = 'sk-test'
+    setSignInForTests({ signedIn: true })
     tasks.length = 0
     await database.reset()
     me = (await run(Effect.flatMap(Store, (s) => s.upsertUser({ email: 'owner@localhost', name: null })))).id
   })
   afterEach(() => {
-    delete process.env.ANTHROPIC_API_KEY
+    setSignInForTests({ signedIn: false, reason: NOT_SIGNED_IN })
   })
   afterAll(async () => {
     await runtime.dispose()
@@ -187,12 +189,10 @@ describe('built-in agent', () => {
     expect(await runs()).toHaveLength(1)
   })
 
-  it('refuses to start, and starts nothing on its own, without a credential', async () => {
-    delete process.env.ANTHROPIC_API_KEY
+  it("refuses to start, and starts nothing on its own, while Claude isn't signed in", async () => {
+    setSignInForTests({ signedIn: false, reason: NOT_SIGNED_IN })
     const app = await newApp()
-    await expect(run(startAgentJob(me, { job: 'tidy', applicationId: null }))).rejects.toThrow(
-      'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
-    )
+    await expect(run(startAgentJob(me, { job: 'tidy', applicationId: null }))).rejects.toThrow(NOT_SIGNED_IN)
     await scheduleRound(app.id)
     expect(await runs()).toEqual([])
   })
@@ -272,5 +272,20 @@ describe('when jobs are due', () => {
     expect(summaryOf('  Added prep notes\n with 4 questions.  ')).toBe('Added prep notes with 4 questions.')
     expect(summaryOf('x'.repeat(400))).toHaveLength(300)
     expect(summaryOf('   ')).toBeNull()
+  })
+})
+
+describe('Claude sign-in', () => {
+  it('counts a /login account, a token or a cloud provider, and nothing else', () => {
+    expect(isSignedIn({ tokenSource: 'claude.ai', apiProvider: 'firstParty' })).toBe(true)
+    expect(isSignedIn({ tokenSource: 'CLAUDE_CODE_OAUTH_TOKEN', apiProvider: 'firstParty' })).toBe(true)
+    expect(isSignedIn({ tokenSource: 'none', apiProvider: 'bedrock' })).toBe(true)
+    expect(isSignedIn({ tokenSource: 'none', apiProvider: 'firstParty' })).toBe(false)
+    expect(isSignedIn({ tokenSource: 'none', apiKeySource: 'none', apiProvider: 'firstParty' })).toBe(false)
+  })
+
+  it("recognizes Claude Code's own not-signed-in error", () => {
+    expect(asksToSignIn('Claude Code returned an error result: Not logged in · Please run /login')).toBe(true)
+    expect(asksToSignIn('Stopped after 30 turns.')).toBe(false)
   })
 })
