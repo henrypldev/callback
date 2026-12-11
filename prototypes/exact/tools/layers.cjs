@@ -8,6 +8,7 @@ const app = (company, role, status, appliedAt, extra = {}) => ({
   jobUrl: null,
   companyDomain: null,
   notes: null,
+  salary: null,
   appliedAt,
   ...extra,
 });
@@ -49,6 +50,7 @@ module.exports = {
     });
     await step('a device token connects and the list shows every application', async () => {
       await connect(ui);
+      await ui.tap('tab-applications');
       await ui.waitFor('search');
       const server = (await api('/applications')).body;
       for (const a of server) await ui.waitFor(`app-${a.id}`);
@@ -56,25 +58,28 @@ module.exports = {
       await ui.shot('home');
     });
     await step('the greeting and summary say what is going on', async () => {
+      await ui.tap('tab-home');
       assert(/^Good (morning|afternoon|evening)$/.test(await ui.text('greeting')), 'greeting');
-      await ui.waitText('summary', 'One interview coming up, 3 applications in progress.');
+      await ui.waitText('summary', 'One thing coming up, 3 applications in progress.');
     });
     await step('Coming up lists the scheduled round', async () => {
-      await ui.waitFor(`soon-${ctx.ids['Globex/Senior Designer']}-1`);
+      const [round] = (await api(`/applications/${ctx.ids['Globex/Senior Designer']}`)).body.interviews.filter((r) => r.outcome === 'scheduled');
+      await ui.waitFor(`soon-${round.id}`);
     });
-    await step('the status filter narrows the list and keeps its counts', async () => {
-      await ui.choose('filter', 'applied');
-      eq(await ui.page.locator('[data-testid^="app-"]').count(), 2, 'applied rows');
-      await ui.choose('filter', 'rejected');
-      eq(await ui.page.locator('[data-testid^="app-"]').count(), 1, 'rejected rows');
-      await ui.choose('filter', 'all');
-      eq(await ui.page.locator('[data-testid^="app-"]').count(), 5, 'all rows');
+    await step('the pipeline segments narrow the list and keep their counts', async () => {
+      await ui.tap('tab-applications');
+      await ui.tap('segment-applied');
+      eq(await ui.count('[data-testid^="app-"]'), 2, 'applied rows');
+      await ui.tap('segment-closed');
+      eq(await ui.count('[data-testid^="app-"]'), 1, 'closed rows');
+      await ui.tap('segment-all');
+      eq(await ui.count('[data-testid^="app-"]'), 5, 'all rows');
     });
     await step('search matches company and role', async () => {
       await ui.type('search', 'acme');
-      eq(await ui.page.locator('[data-testid^="app-"]').count(), 2, 'acme rows');
+      eq(await ui.count('[data-testid^="app-"]'), 2, 'acme rows');
       await ui.type('search', 'designer');
-      eq(await ui.page.locator('[data-testid^="app-"]').count(), 1, 'designer rows');
+      eq(await ui.count('[data-testid^="app-"]'), 1, 'designer rows');
       await ui.type('search', 'zzz');
       await ui.waitFor('none');
       await ui.type('search', '');
@@ -82,7 +87,9 @@ module.exports = {
     await step('a status change made elsewhere shows up live', async () => {
       const id = ctx.ids['Acme Robotics/Staff Engineer'];
       await api(`/applications/${id}/status`, { method: 'PUT', body: { status: 'offer' } });
-      await ui.waitText('summary', 'One interview coming up, 2 applications in progress.');
+      await ui.tap('tab-home');
+      await ui.waitText('summary', 'One thing coming up, 2 applications in progress.');
+      await ui.tap('tab-applications');
     });
   },
 
@@ -101,7 +108,7 @@ module.exports = {
       await ui.waitText('detail-title', 'Acme Robotics');
       const server = (await api(`/applications/${staff}`)).body;
       eq(await ui.text('detail-role'), server.role, 'role');
-      eq(await ui.text('detail-location'), 'Remote', 'location');
+      eq(await ui.text('detail-where'), 'Acme Robotics · Remote', 'company and location');
       eq(await ui.text('detail-domain'), 'acme.com', 'domain');
       eq(await ui.text('detail-notes'), 'Referral from Sam', 'notes');
       eq(await ui.text('detail-applied'), 'Dec 1, 2026', 'applied day');
@@ -109,10 +116,13 @@ module.exports = {
       await ui.shot('detail');
     });
     await step('a status tap changes the status on the server and shows in History', async () => {
+      await ui.tap('change-status');
       await ui.tap('status-interviewing');
-      await ui.waitFor('status-current');
+      await ui.waitGone('status-cancel');
       eq((await api(`/applications/${staff}`)).body.status, 'interviewing', 'server status');
-      await ui.waitText('event-0', /Moved to Interviewing/);
+      const [latest] = (await api(`/applications/${staff}`)).body.activity;
+      await ui.waitText(`history-${latest.id}`, /Moved Acme Robotics to Talking/);
+      await ui.tap('change-status');
       await ui.tap('status-rejected');
       await sleep(600);
       eq((await api(`/applications/${staff}`)).body.status, 'rejected', 'server status');
@@ -120,10 +130,10 @@ module.exports = {
     await step('Edit fills the sheet from the application; Save is disabled until it is valid', async () => {
       await ui.tap('edit');
       await ui.waitFor('edit-company');
-      eq(await ui.page.locator(ui.t('edit-company')).inputValue(), 'Acme Robotics', 'company prefilled');
-      eq(await ui.page.locator(ui.t('edit-day')).inputValue(), '2026-12-01', 'day prefilled');
+      eq(await ui.visible('edit-company').inputValue(), 'Acme Robotics', 'company prefilled');
+      eq(await ui.visible('edit-day').inputValue(), '2026-12-01', 'day prefilled');
       await ui.type('edit-company', '');
-      assert(await ui.page.locator(ui.t('edit-save')).isDisabled(), 'save disabled with no company');
+      assert(await ui.visible('edit-save').isDisabled(), 'save disabled with no company');
       await ui.waitText('edit-hint', 'Enter the company to save.');
       await ui.shot('edit');
     });
@@ -158,8 +168,8 @@ module.exports = {
     });
     await step('a round opens filled; its outcome changes on the server', async () => {
       await ui.tap('round-1');
-      eq(await ui.page.locator(ui.t('round-when')).inputValue(), when, 'when prefilled');
-      eq(await ui.page.locator(ui.t('round-kind')).inputValue(), 'onsite', 'kind prefilled');
+      eq(await ui.visible('round-when').inputValue(), when, 'when prefilled');
+      eq(await ui.visible('round-kind').inputValue(), 'onsite', 'kind prefilled');
       await ui.choose('round-outcome', 'completed');
       await ui.tap('round-save');
       await ui.waitGone('round-save');
@@ -206,22 +216,29 @@ module.exports = {
       const mail = (await api(`/applications/${hooli}`)).body.emails;
       assert(mail.length > 0, 'the server lists the email');
       await ui.tap(`app-${hooli}`);
+      await ui.tap('open-emails');
       await ui.waitFor(`email-${mail[0].id}`);
       assert(/Hooli Recruiting · Interview invite/.test(await ui.text(`email-${mail[0].id}`)), 'sender and intent');
       await ui.shot('emails');
       await back();
+      await back();
     });
     await step('an agent token can edit but sees no Delete or Merge', async () => {
-      const agent = (await api('/tokens', { method: 'POST', body: { name: 'driver agent', access: 'agent' } })).body.token;
+      const agent = (await api('/tokens', { method: 'POST', body: { name: 'driver agent', access: 'agent', client: 'claude' } })).body.token;
+      await ui.tap('tab-home');
       await connect(ui, agent);
+      await ui.tap('tab-applications');
       await ui.tap(`app-${id('Hooli/Engineering Manager')}`);
       await ui.waitText('actions-note', 'Deleting and merging need a Device token.');
       assert(!(await ui.has('delete')) && !(await ui.has('merge')), 'no destructive buttons');
+      await ui.tap('change-status');
       await ui.tap('status-withdrawn');
       await sleep(500);
       eq((await api(`/applications/${id('Hooli/Engineering Manager')}`)).body.status, 'withdrawn', 'agent status change');
       await back();
+      await ui.tap('tab-home');
       await connect(ui, ctx.TOKEN);
+      await ui.tap('tab-applications');
     });
   },
 
@@ -232,12 +249,12 @@ module.exports = {
     await step('New Application starts disabled, says why, and defaults the day to today', async () => {
       await ui.tap('add-application');
       await ui.waitFor('add-company');
-      assert(await ui.page.locator(ui.t('add-save')).isDisabled(), 'save disabled');
+      assert(await ui.visible('add-save').isDisabled(), 'save disabled');
       await ui.waitText('add-hint', 'Enter the company to save.');
       await ui.type('add-company', 'Stark Industries');
       await ui.waitText('add-hint', 'Enter the role to save.');
       const today = new Intl.DateTimeFormat('en-CA').format(new Date());
-      eq(await ui.page.locator(ui.t('add-day')).inputValue(), today, 'default day');
+      eq(await ui.visible('add-day').inputValue(), today, 'default day');
       await ui.shot('add');
     });
     await step('saving creates it on the server and opens it', async () => {
@@ -289,6 +306,7 @@ module.exports = {
     const localMidnight = (iso) => new Date(`${iso}T00:00:00`).toISOString();
 
     await step('Home offers onboarding until a start date is chosen', async () => {
+      await ui.tap('tab-home');
       eq((await viewer()).user.onboardedAt, null, 'server starts not onboarded');
       await ui.waitFor('onboarding-text');
       assert(/Pick when your job search started/.test(await ui.text('onboarding-text')), 'mailbox text');
@@ -297,7 +315,7 @@ module.exports = {
     await step('Choosing "Last month" starts the mailbox sync from that day', async () => {
       await ui.tap('onboarding-start');
       await ui.tap('start-1');
-      eq(await ui.page.locator(ui.t('start-day')).inputValue(), day(30), 'quick pick day');
+      eq(await ui.visible('start-day').inputValue(), day(30), 'quick pick day');
       await ui.tap('start-save');
       await ui.waitGone('start-save');
       const v = await viewer();
@@ -343,14 +361,14 @@ module.exports = {
       eq((await api('/applications')).body.length, before, 'hand-added applications stay');
     });
     await step('a new agent token is listed once, works on the server, and is not shown again', async () => {
-      await ui.tap('open-tokens');
+      await ui.tap('settings-tokens');
       await ui.type('token-name', 'Claude on my laptop');
       await ui.tap('token-create');
       await ui.waitFor('token-value');
       const secret = await ui.text('token-value');
       assert(/^cbk_/.test(secret), 'a cbk_ secret is shown');
       const mine = (await api('/tokens')).body.find((t) => t.name === 'Claude on my laptop');
-      eq([mine.access, mine.hint], ['agent', secret.slice(-4)], 'server token');
+      eq([mine.access, mine.client, mine.hint], ['agent', 'claude', secret.slice(-4)], 'server token');
       eq((await api('/viewer', { token: secret })).status, 200, 'the secret authenticates');
       eq((await api('/tokens', { token: secret })).status, 403, 'an agent token cannot list tokens');
       await ui.shot('tokens');
@@ -385,15 +403,15 @@ module.exports = {
       eq((await api('/viewer', { token: ctx.spare.secret })).status, 401, 'the revoked token is refused');
     });
     await step('with an agent token, Settings explains what it can not do', async () => {
-      const agent = (await api('/tokens', { method: 'POST', body: { name: 'settings agent', access: 'agent' } })).body.token;
-      await ui.back();
+      const agent = (await api('/tokens', { method: 'POST', body: { name: 'settings agent', access: 'agent', client: 'claude' } })).body.token;
+      await ui.tap('tab-home');
       await ui.tap('open-connect');
       await ui.type('token', agent);
       await ui.tap('connect-save');
       await ui.waitGone('connect-save');
       await ui.waitFor('mailbox-needs-device');
       assert(!(await ui.has('mailbox-sync')), 'no mailbox actions for an agent token');
-      assert(await ui.page.locator(ui.t('open-tokens')).evaluate((e) => e.hasAttribute('disabled')), 'the tokens link is disabled');
+      assert(await ui.visible('settings-tokens').evaluate((e) => e.hasAttribute('disabled')), 'the tokens button is disabled');
       assert(/agent token: it can read and edit/.test(await ui.body()), 'the agent note is shown');
       await ui.shot('settings-agent');
       await ui.tap('open-connect');
@@ -407,7 +425,7 @@ module.exports = {
       await ui.waitFor('connect-first');
       assert(!(await ui.has('search')), 'no list without a connection');
       await connect(ui);
-      await ui.waitFor('search');
+      await ui.waitFor('greeting');
     });
   },
 
@@ -422,18 +440,19 @@ module.exports = {
         }).toString(),
       );
     await step('Import needs a file before it can run', async () => {
+      await ui.tap('tab-home');
       await ui.tap('open-settings');
       await ui.tap('open-import');
       await ui.waitFor('mbox');
-      assert(await ui.page.locator(ui.t('import-run')).evaluate((e) => e.hasAttribute('disabled') || e.getAttribute('aria-disabled') === 'true'), 'run disabled');
+      assert(await ui.visible('import-run').evaluate((e) => e.hasAttribute('disabled') || e.getAttribute('aria-disabled') === 'true'), 'run disabled');
       await ui.waitText('import-file', 'Choose the file from your Takeout download first.');
     });
     await step('a picked .mbox is read on the device and only job emails reach the server', async () => {
-      await ui.page.locator(ui.t('mbox')).setInputFiles(path.join(__dirname, 'fixtures', 'takeout.mbox'));
+      await ui.visible('mbox').setInputFiles(path.join(__dirname, 'fixtures', 'takeout.mbox'));
       await ui.waitText('import-file', 'takeout.mbox');
       await ui.shot('import');
       await ui.tap('import-run');
-      await ui.waitText('import-done', 'Done. Checked 7 emails, found 3 job emails, 0 matched to applications.', 20000);
+      await ui.waitText('import-done', 'Done. Checked 7 emails, found 3 job emails, 1 matched to applications.', 20000);
       const rows = stored();
       eq(rows.map((r) => r.id), ['fx-1@example', 'fx-2@example', 'fx-6@example'], 'emails the server stored');
       eq(rows.map((r) => r.f), ['no-reply@greenhouse.io', 'recruiter@globex.com', 'careers@wayne.example'], 'senders');
@@ -446,12 +465,12 @@ module.exports = {
     });
     await step('an agent token cannot import', async () => {
       await ui.back();
-      const agent = (await api('/tokens', { method: 'POST', body: { name: 'import agent', access: 'agent' } })).body.token;
+      const agent = (await api('/tokens', { method: 'POST', body: { name: 'import agent', access: 'agent', client: 'claude' } })).body.token;
       await ui.tap('open-connect');
       await ui.type('token', agent);
       await ui.tap('connect-save');
       await ui.waitGone('connect-save');
-      assert(await ui.page.locator(ui.t('open-import')).evaluate((e) => e.hasAttribute('disabled')), 'import button disabled');
+      assert(await ui.visible('open-import').evaluate((e) => e.hasAttribute('disabled')), 'import button disabled');
       await ui.tap('open-connect');
       await ui.type('token', ctx.TOKEN);
       await ui.tap('connect-save');

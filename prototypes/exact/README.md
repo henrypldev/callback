@@ -7,20 +7,24 @@ app does, laid out for a phone.
 
 ## What it does
 
-| Web | Exact app |
+Four tabs, laid out after the Callback v0.5 mobile design. Every screen reads
+the server's own data; nothing is made up on the phone.
+
+| Screen | What it shows and does |
 | --- | --- |
-| Home: greeting, summary, coming up, list, status filter | Home: the same, plus a search field |
-| New application, edit | A sheet with the same fields (company, role, status, day, location, URL, email domain, notes) |
-| Status change | Five rows on the detail, the current one checked |
-| Interview rounds: add, outcome, remove | A sheet for add and edit (kind, outcome, when, notes); Remove asks first |
-| Next round, emails, history | Sections on the detail |
-| Delete, Merge into…, duplicate hint | On the detail, for a Device token; Delete asks first |
-| Settings: mailbox, start date, check now, rescan from scratch | Settings, for a Device token; Rescan asks first |
-| Onboarding (start date, skip), inbox progress | Cards on Home until the first start date is chosen |
-| Agents: tokens (agent or device), create, revoke | Agents screen; a new token is shown once |
-| Import a Google Takeout `.mbox` | Settings, Import: pick the file, only job mail is sent |
-| Sign in with a password | Connect: the server address and a device token |
-| Live updates | The app follows `GET /api/v1/events`; every screen asks again when the server says something changed. If the feed ends (Wi-Fi, a server restart), a quiet “Reconnecting…” shows, the feed reopens after 1, 2, 4, 8 then every 10 s, and the screens ask again once it is back |
+| Home | Greeting and a one-line summary; "N things need you" (open questions, each with Review); onboarding and inbox-progress cards; Coming up (rounds and follow-ups); Today (the day's activity, unread ones dotted). Before connecting, a welcome screen with Connect |
+| Review | A sheet for one question: the email it came from, the quote with the deciding words highlighted, how sure the asker is, Open the application, and Yes / No (`POST /questions/:id/answer`) |
+| Applications | Search, filter chips with counts (All, Talking, Offer, Applied, Closed), the pipeline in groups, each row with its next step ("no reply in 20 days", "needs you") |
+| Application | Status, open questions, next interview, follow-up (set, change, clear), "Ask Callback" jobs and the last run, prep notes by author, people, history with actors, emails, rounds, details (salary), notes, and for a Device token Delete, Merge and the duplicate hint |
+| Activity | Who-filter chips (Everyone, Inbox, each agent, You), days as sections; a row opens to why (the quote, the sender) with Undo, Open email and Open application. A refused undo says why. Leaving the tab marks it seen |
+| Agents | Built in: Callback's status, its switches and "Tidy up now", recent runs. Connected agent tokens with a live dot and Revoke. What agents can do (switches, and the confidence below which they ask). Where to ask when unsure. The MCP address with Copy, and a link to make a token |
+| Settings | Mailbox, start date, check now, rescan, import a Takeout `.mbox`, what the inbox tracks, the server and token, and Tokens (agent or device, for Claude, ChatGPT or another client) |
+
+The tab bar shows the open question count on Home and the unread count on
+Activity. Live updates: the app follows `GET /api/v1/events`, and every screen
+asks again when the server says something changed. If the feed ends (Wi-Fi, a
+server restart), a quiet "Reconnecting…" shows, the feed reopens after 1, 2,
+4, 8 then every 10 s, and the screens ask again once it is back.
 
 An agent token can read and edit. Delete, merge, the mailbox and tokens need a
 Device token (`full`); the app finds out which it has by asking for the token
@@ -38,16 +42,20 @@ Differences from the web app, all on purpose:
   gigabytes) is better imported from the web app; pick an Inbox-only export
   here. The result shows when the import finishes, with no progress bar.
 - The look is the platform's: Exact draws grouped lists, controls and the
-  accent from the host. Statuses use one blue for interviewing, purple for
-  applied, green for an offer and a quiet gray for rejected and withdrawn; no
-  red. Inter, the neutral frame and the tile gradients of the web styles aren't
-  expressible in Contract, so they are left out.
+  accent from the host. `app.forma` sets the accent, the live green, the
+  "needs you" amber, the quote highlight and the solid tile colors. Inter and
+  the design's gradient tiles aren't expressible in Contract, so they are left
+  out. The filters are wrapping chips, not a segmented control, because a
+  segmented control spills at the largest text size.
+- The design's "Connect Gmail / Outlook" is the server address and a token:
+  the mailbox is configured on the server.
 
 ## Files
 
-- `app.contract`: the view, in Exact's own UI language. One `routes` tree:
-  Home, application detail with its sheets (edit, merge, rounds), New,
-  Settings with Agents, Start date and Import, and Connect.
+- `app.contract`: the view, in Exact's own UI language. One `routes` tree with
+  four tabs: Home (Connect, Review, Settings with Start date and Import),
+  Applications (New, the detail and its sheets), Activity, Agents (Tokens).
+- `app.forma`: the brand tokens.
 - `app.ts`: the data module. Plain `fetch` to the API; the token lives in
   Exact's secret store (the Keychain on iOS, Keystore-wrapped on Android,
   `localStorage` on the web build). It can't use `Date.now`, timers or
@@ -60,6 +68,12 @@ Differences from the web app, all on purpose:
 - `tools/reconnect.cjs`: the same, for the feed: kills and restarts the server under the
   open app and checks the app catches up. `app.test.contract` with `tools/feed-test.mjs`
   (`CHROME=… bun tools/feed-test.mjs`) tests the reopen against `tools/feed-peer.mjs`.
+- `screens.test.contract`: Exact tests for Home and Review, an agent's
+  question, Applications, Activity, Agents and the welcome screen, with every
+  source answered in the file.
+- `tools/design.cjs`: drives the v0.5 screens against a server seeded by
+  `tools/seed-demo.ts` (answer a question, undo a change, filter Activity,
+  flip a rule, open an application) and saves a screenshot of each screen.
 
 It is outside the Bun workspace on purpose: Exact apps carry their own
 toolchain and aren't an npm package.
@@ -98,7 +112,7 @@ DATABASE_PATH=/tmp/exact.db PORT=3921 IMAP_USER=me@example.com IMAP_PASSWORD=x \
   IMAP_HOST=127.0.0.1 IMAP_PORT=1 IMAP_SECURE=false bun apps/server/src/main.ts
 ```
 
-Make a Device token (`POST /api/v1/tokens` with `{"name":"driver","access":"full"}`
+Make a Device token (`POST /api/v1/tokens` with `{"name":"driver","access":"full","client":"other"}`
 from the same site, or the Agents page), start `bun exact.mjs web --port 8765`, and:
 
 ```sh
@@ -111,3 +125,10 @@ The layers are `home`, `detail`, `add`, `settings` and `import`. `DB` is read
 only to link a mail to an application, which needs the Jev classifier, and to
 count what an import stored. Native builds (`ios`, `android`) are not covered
 by this script.
+
+For the v0.5 screens, seed a demo database and run `tools/design.cjs`; its
+header has the commands. It changes the server's state, so seed again before
+each run.
+
+`bun exact.mjs verify` runs both test files and the screen checks; set `CHROME`
+if the pinned headless shell is missing.
