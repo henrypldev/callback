@@ -48,6 +48,8 @@ A simulator on the same computer reaches the server at `http://localhost:3000`
 - **Connect** with a server address and a device token.
 - **Home**: greeting, what's coming up, and the pipeline by status.
 - **Applications**: search, filter by status, and live updates.
+- **Application**: change status, edit, delete, merge into a duplicate,
+  add, edit and remove interview rounds, and read its emails and history.
 
 ## How it is built
 
