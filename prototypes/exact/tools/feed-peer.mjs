@@ -31,7 +31,16 @@ const server = Bun.serve({
         appliedAt: '2026-12-01T12:00:00.000Z', lastActivityAt: '2026-12-01T12:00:00.000Z', interviews: [],
       })));
     }
-    if (pathname === '/api/v1/tokens') return json([]);
+    if (pathname === '/api/v1/tokens' || pathname === '/api/v1/questions' || pathname === '/api/v1/agent/runs') return json([]);
+    if (pathname === '/api/v1/activity') return json({ entries: [], nextBefore: null });
+    if (pathname === '/api/v1/agent') return json({ available: false, reason: 'Not on this peer.', model: '', running: null });
+    if (pathname === '/api/v1/preferences') {
+      return json({
+        agents: { minConfidence: 0.9, logApplications: true, markRejections: true, addInterviews: true, markOffers: false, askInChat: true, askHere: true },
+        inbox: { applications: true, interviews: true, rejections: true, offers: true },
+        builtinAgent: { enabled: false, prepNotes: false, feedbackRequests: false, followUps: false },
+      });
+    }
     if (pathname === '/api/v1/viewer') return json({ user: { onboardedAt: '2026-12-01T00:00:00.000Z' }, mailbox: null, classifier: { kind: 'heuristic' } });
     return new Response('not found', { status: 404, headers: cors });
   },

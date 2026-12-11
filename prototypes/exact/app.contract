@@ -1,24 +1,33 @@
 // Callback on Exact: a phone client of the tracker's HTTP API (/api/v1).
-// app.ts answers every source; this file is the view. Home is the web's home:
-// a greeting, what is coming up, and the applications with a search and a
-// status filter. A server-sent event stream (/api/v1/events) bumps `changes`,
-// and every resource re-asks when it does, so edits from the web app or the
-// mailbox sync show up live.
+// app.ts answers every source; this file is the view. Four tabs, as the
+// design's tab bar has them: Home (what needs you, what's coming up, today),
+// Applications (the pipeline and each application's detail), Activity (every
+// change, who made it and why, with Undo) and Agents (the built-in agent, the
+// MCP agents you connected, and what they may do). A server-sent event stream
+// (/api/v1/events) bumps `changes`, and every resource re-asks when it does,
+// so edits from the web app, the inbox sync and agents show up live.
 use Badge, EmptyState from "exact:content"
 
 routes nav
-  list "/"
-    add "/add"
+  tab home "/"
+    connect "/connect"
+    review "/review/:qid"
+    settings "/settings"
+      start "/settings/start"
+      import "/settings/import"
+  tab applications "/applications"
+    add "/applications/new"
     detail "/application/:id"
       edit "/application/:id/edit"
       merge "/application/:id/merge"
+      status "/application/:id/status"
+      followUp "/application/:id/follow-up"
+      emails "/application/:id/emails"
       newRound "/application/:id/rounds/new"
       round "/application/:id/rounds/:rid"
-    settings "/settings"
-      tokens "/settings/agents"
-      start "/settings/start"
-      import "/settings/import"
-  connect "/connect"
+  tab activity "/activity"
+  tab agents "/agents"
+    tokens "/agents/tokens"
 
 shape Connection
   server: string
@@ -69,6 +78,7 @@ shape Token
   name: string
   hint: string
   access: string
+  client: string
   createdMs: number
   usedMs: number
   current: bool
@@ -102,13 +112,18 @@ shape Row
   source: string
   appliedDay: string
   lastMs: number
+  followUpMs: number
+  followUpLabel: string
+  questionId: string
   rounds: Slot[]
 
+// One thing on Home's "Coming up": an interview round or a follow-up.
 shape Soon
+  key: string
   appId: string
   company: string
+  what: string
   round: number
-  kind: string
   ms: number
 
 shape Round
@@ -124,14 +139,110 @@ shape Mail
   subject: string
   sender: string
   intent: string
+  snippet: string
   ms: number
 
-shape Event
+shape Person
   id: string
-  after: string
-  before: string
-  source: string
+  name: string
+  role: string
+  email: string
+
+shape Note
+  id: string
+  title: string
+  body: string
+  author: string
   ms: number
+
+// One activity entry. `title` and `why` are the data module's sentences; the quote is the
+// email (or chat line) behind it, split so `hit` can be highlighted.
+shape Change
+  id: string
+  appId: string
+  company: string
+  title: string
+  why: string
+  tile: string
+  actorKind: string
+  actor: string
+  note: string
+  sure: number
+  hasQuote: bool
+  from: string
+  before: string
+  hit: string
+  after: string
+  emailId: string
+  undoable: bool
+  undone: bool
+  unread: bool
+  ms: number
+
+shape Day
+  day: string
+  ms: number
+  entries: Change[]
+
+shape Activity
+  days: Day[]
+  agents: string[]
+
+shape Question
+  id: string
+  appId: string
+  company: string
+  role: string
+  askerKind: string
+  asker: string
+  text: string
+  yesLabel: string
+  noLabel: string
+  proposalKind: string
+  proposalTo: string
+  sure: number
+  hasQuote: bool
+  from: string
+  before: string
+  hit: string
+  after: string
+  emailId: string
+  alsoInChat: bool
+  ms: number
+
+shape Prefs
+  minConfidence: number
+  logApplications: bool
+  markRejections: bool
+  addInterviews: bool
+  markOffers: bool
+  askInChat: bool
+  askHere: bool
+  inboxApplications: bool
+  inboxInterviews: bool
+  inboxRejections: bool
+  inboxOffers: bool
+  builtinEnabled: bool
+  builtinPrepNotes: bool
+  builtinFeedbackRequests: bool
+  builtinFollowUps: bool
+
+shape Run
+  id: string
+  job: string
+  appId: string
+  company: string
+  status: string
+  trigger: string
+  summary: string
+  error: string
+  ms: number
+
+shape AgentInfo
+  available: bool
+  reason: string
+  model: string
+  runs: Run[]
 
 shape Detail
   id: string
@@ -143,10 +254,15 @@ shape Detail
   jobUrl: string
   companyDomain: string
   notes: string
+  salary: string
+  followUpMs: number
+  followUpLabel: string
   appliedDay: string
   interviews: Round[]
   emails: Mail[]
-  events: Event[]
+  contacts: Person[]
+  prepNotes: Note[]
+  history: Change[]
 
 shape Target
   id: string
@@ -166,39 +282,74 @@ shape Fields
   jobUrl: string
   companyDomain: string
   notes: string
+  salary: string
   appliedDay: string
 
 fn statusLabel(s: string): string = s == "applied" ? "Applied" : s == "interviewing" ? "Interviewing" : s == "offer" ? "Offer" : s == "rejected" ? "Rejected" : "Withdrawn"
+// The four groups the design shows: Talking is interviewing, Closed is rejected or withdrawn.
+fn groupOf(s: string): string = s == "interviewing" ? "talking" : s == "offer" ? "offer" : s == "applied" ? "applied" : "closed"
+fn groupLabel(g: string): string = g == "talking" ? "Talking" : g == "offer" ? "Offer" : g == "applied" ? "Applied" : g == "closed" ? "Closed" : "All"
 fn kindLabel(k: string): string = k == "recruiter_screen" ? "Recruiter screen" : k == "hiring_manager" ? "Hiring manager" : k == "technical" ? "Technical" : k == "take_home" ? "Take-home" : k == "onsite" ? "Onsite" : k == "final" ? "Final" : "Other"
-// One accent blue for interviewing, calm hues elsewhere, and no red: a rejection is a quiet gray.
+// One accent blue for talking, calm hues elsewhere, and no red: a rejection is a quiet gray.
 fn statusTint(s: string): string = s == "applied" ? "-exact-system-purple" : s == "interviewing" ? "-exact-system-blue" : s == "offer" ? "-exact-system-green" : "-exact-system-gray"
 fn intentLabel(i: string): string = i == "application_confirmation" ? "Confirmation" : i == "interview_invite" ? "Interview invite" : i == "rejection" ? "Rejection" : i == "offer" ? "Offer" : ""
 fn outcomeLabel(o: string): string = o == "scheduled" ? "Scheduled" : o == "completed" ? "Completed" : "Cancelled"
-fn mailboxStatus(v: Viewer): string = v.status == "login_failed" ? "Login failed" : v.startDay == "" ? "No start date yet" : v.caughtUp ? "Up to date" : `Catching up ${round(v.progress * 100)}%`
+fn mailboxStatus(v: Viewer): string = v.status == "login_failed" ? "Login failed" : v.status == "paused" ? "Paused" : v.startDay == "" ? "No start date yet" : v.caughtUp ? "Up to date" : `Catching up ${round(v.progress * 100)}%`
 fn plural(n: number, one: string, many: string): string = n == 1 ? `1 ${one}` : `${n} ${many}`
 fn greeting(hour: number): string = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+fn countWord(n: number): string = n == 1 ? "One thing needs" : n == 2 ? "Two things need" : n == 3 ? "Three things need" : n == 4 ? "Four things need" : n == 5 ? "Five things need" : `${n} things need`
 fn roundsOf(r: Row): number = r.rounds.filter(i => i.outcome != "cancelled").length
+fn dayNum(ms: number, offset: number): string = match parseNumber(formatDate(ms, offset, "iso").slice(8, 10)) { case some(n) => n.toString(), case none => "" }
+fn whenText(ms: number, offset: number): string = `${formatDate(ms, offset, "weekday-short")} ${dayNum(ms, offset)}, ${formatTime(ms, offset, "short")}`
+// "4m ago", "6h ago", "3d ago": how long since, on the app's ticking clock.
+fn ago(ms: number, now: number): string = now - ms < 60000 ? "just now" : now - ms < 3600000 ? `${floor((now - ms) / 60000)}m ago` : now - ms < 86400000 ? `${floor((now - ms) / 3600000)}h ago` : `${floor((now - ms) / 86400000)}d ago`
+fn inDays(ms: number, now: number, offset: number): string = formatDay(ms, now, offset, "day") == "Today" or formatDay(ms, now, offset, "day") == "Tomorrow" ? formatDay(ms, now, offset, "day") : `In ${plural(round((ms - now) / 86400000), "day", "days")}`
+fn staleDays(r: Row, now: number): number = floor((now - r.lastMs) / 86400000)
+fn nextRound(r: Row, now: number): option<Slot> = first(sortBy(r.rounds.filter(i => i.outcome == "scheduled" and i.ms >= now), i => i.ms))
+// The row's next step, as the design writes it: a round, a follow-up, a question, or how long it has been quiet.
+fn nextStep(r: Row, now: number, offset: number): string = r.questionId != "" ? "needs you" : match nextRound(r, now) {
+  case some(i) => `${kindLabel(i.kind).toLowerCase()} ${whenText(i.ms, offset)}`,
+  case none => r.followUpMs >= now ? `${r.followUpLabel == "" ? "follow up" : r.followUpLabel.toLowerCase()} ${whenText(r.followUpMs, offset)}` : r.status == "applied" and staleDays(r, now) >= 10 ? `no reply in ${plural(staleDays(r, now), "day", "days")}` : r.status == "applied" ? `applied ${formatDate(r.appliedDay, 0, "month-day")}` : statusLabel(r.status).toLowerCase()
+}
+fn tileSymbol(t: string): string = t == "created" ? "symbol:add" : t == "closed" ? "symbol:minus-circle" : t == "offer" ? "symbol:star" : t == "interview" ? "symbol:calendar" : t == "note" ? "symbol:document" : t == "contact" ? "symbol:person" : t == "followup" ? "symbol:timer" : t == "question" ? "symbol:info" : t == "status" ? "symbol:forward" : "symbol:pencil"
+fn tileColor(t: string): string = t == "created" ? "tile.created" : t == "closed" ? "tile.closed" : t == "offer" ? "tile.offer" : t == "interview" ? "tile.interview" : t == "note" ? "tile.note" : t == "question" ? "waits" : "tile.other"
+fn byLine(e: Change): string = e.note == "" ? e.actor : `${e.actor} · ${e.note}`
+fn matchesWho(e: Change, who: string): bool = who == "everyone" or (who == "inbox" and e.actorKind == "inbox") or (who == "you" and e.actorKind == "you") or (e.actorKind == "agent" and e.actor == who)
+fn statusOf(apps: Row[], id: string): string = match first(apps.filter(a => a.id == id)) { case some(a) => a.status, case none => "" }
+fn yesText(q: Question): string = q.proposalKind == "status" and q.yesLabel == "Yes" ? `Yes, move to ${groupLabel(groupOf(q.proposalTo))}` : q.yesLabel
+fn noText(q: Question, status: string): string = q.proposalKind == "status" and q.noLabel == "No" and status != "" ? `No, keep as ${groupLabel(groupOf(status))}` : q.noLabel
+fn sureText(q: Question): string = q.sure < 0 ? "" : `${q.askerKind == "inbox" ? "Your inbox is" : `${q.asker} is`} ${q.sure}% sure.${q.alsoInChat ? ` It asked in your ${q.asker} chat too; answering here clears it there.` : ""}`
+fn clientLabel(c: string): string = c == "claude" ? "Claude" : c == "chatgpt" ? "ChatGPT" : c == "callback" ? "Callback" : "Other MCP client"
+fn jobTitle(j: string): string = j == "prep_notes" ? "Write prep notes" : j == "feedback_request" ? "Draft a feedback request" : j == "follow_up" ? "Draft a follow-up" : "Tidy up"
+fn runState(r: Run): string = r.status == "queued" ? "Waiting to start" : r.status == "running" ? "Working on it…" : r.status == "failed" ? (r.error == "" ? "Didn’t finish" : r.error) : (r.summary == "" ? "Done" : r.summary)
 
 component App
   state draftServer = ""
   state draftToken = ""
   state query = ""
-  state filter = "all"
+  state segment = "all"
+  state who = "everyone"
+  state opened = ""
   state now = 0
   state pendingTarget = ""
   state tokenName = ""
   state tokenAccess = "agent"
+  state tokenClient = "claude"
   state shownToken = ""
   state shownTokenName = ""
   state aimed = ""
   state mboxName = ""
   state mboxPath = ""
   state mboxSince = ""
+  state copied = false
   resource time = exactTime() as shape Time
   resource conn = loadConnection() as shape Connection else empty()
   resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
   resource apps = loadApplications(conn.server, changes.count) when conn.connected as shape Row[] else empty()
   resource detail = loadApplication(conn.server, selected, changes.count) when conn.connected and selected != "" as shape Detail else empty()
+  resource questions = loadQuestions(conn.server, changes.count) when conn.connected as shape Question[] else empty()
+  resource activity = loadActivity(conn.server, offset, changes.count) when conn.connected as shape Activity else empty()
+  resource prefs = loadPreferences(conn.server, changes.count) when conn.connected as shape Prefs else empty()
   task ticker mount
     every(60000, tick)
   state feedDelay = 1000
@@ -211,6 +362,7 @@ component App
   resource targets = loadMergeTargets(conn.server, selected, changes.count) when conn.connected and selected != "" and access.full as shape Target[] else empty()
   resource viewer = loadViewer(conn.server, changes.count) when conn.connected as shape Viewer else empty()
   resource tokens = loadTokens(conn.server, changes.count) when conn.connected and access.full as shape Token[] else empty()
+  resource agent = loadAgent(conn.server, changes.count) when conn.connected and access.full as shape AgentInfo else empty()
   mutation onboarded as shape Reply refreshes viewer
   mutation mailboxStarted as shape Said refreshes viewer then afterStarted
   mutation mailboxRan as shape Said refreshes viewer
@@ -225,11 +377,18 @@ component App
   mutation roundRemoved as shape Reply queue refreshes apps, detail then afterRoundRemoved
   mutation connected as shape Reply refreshes conn, apps, access, viewer, tokens then afterConnect
   mutation disconnected as shape Reply refreshes conn
-  mutation statusSaved as shape Reply queue refreshes apps, detail
+  mutation statusSaved as shape Reply queue refreshes apps, detail, activity then afterStatusSaved
+  mutation answered as shape Reply refreshes questions, apps, detail, activity then afterAnswered
+  mutation undid as shape Reply refreshes activity, apps, detail, questions
+  mutation seen as shape Reply refreshes activity
+  mutation ruleSaved as shape Reply queue refreshes prefs
+  mutation ran as shape Reply refreshes agent
+  mutation followUpSaved as shape Reply refreshes apps, detail, activity then afterFollowUpSaved
   derive selected = match stack(nav).filter(e => e.name == "detail").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive reviewId = match stack(nav).filter(e => e.name == "review").at(-1) { case some(e) => e.params.qid, case none => "" }
   derive offset = time.utcOffset
   derive likely = targets.filter(t => t.likely)
-  derive nextRounds = current(detail) ? detail.interviews.filter(r => r.outcome == "scheduled" and r.ms >= clock) : []
+  derive nextRounds = current(detail) ? sortBy(detail.interviews.filter(r => r.outcome == "scheduled" and r.ms >= clock), r => r.ms) : []
   derive full = access.full
   derive startError = match mailboxStarted { case some(r) => r.error, case none => "" }
   derive ranError = match mailboxRan { case some(r) => r.error, case none => "" }
@@ -248,19 +407,46 @@ component App
   derive roundRemoveError = match roundRemoved { case some(r) => r.error, case none => "" }
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive connectError = match connected { case some(r) => r.error, case none => "" }
+  derive answerError = match answered { case some(r) => r.error, case none => "" }
+  derive undoError = match undid { case some(r) => r.error, case none => "" }
+  derive ruleError = match ruleSaved { case some(r) => r.error, case none => "" }
+  derive runError = match ran { case some(r) => r.error, case none => "" }
+  derive followUpError = match followUpSaved { case some(r) => r.error, case none => "" }
   derive clock = time.epochAtZero + now
   derive hour = match parseNumber(formatTime(clock, time.utcOffset, "iso").slice(0, 2)) { case some(h) => h, case none => 12 }
   derive q = query.trim().toLowerCase()
-  derive shown = apps.filter(a => (filter == "all" or a.status == filter) and (q == "" or a.company.toLowerCase().includes(q) or a.role.toLowerCase().includes(q)))
+  derive searched = apps.filter(a => q == "" or a.company.toLowerCase().includes(q) or a.role.toLowerCase().includes(q))
+  derive shown = searched.filter(a => segment == "all" or groupOf(a.status) == segment)
   derive active = apps.filter(a => a.status == "applied" or a.status == "interviewing").length
   derive offers = apps.filter(a => a.status == "offer").length
-  derive upcoming = sortBy(apps.filter(a => a.status == "applied" or a.status == "interviewing" or a.status == "offer").map(a => a.rounds.filter(r => r.outcome == "scheduled" and r.ms >= clock).map(r => Soon(appId=a.id, company=a.company, round=r.round, kind=r.kind, ms=r.ms))).flat(), s => s.ms)
-  derive summary = apps.length == 0 ? "Add the jobs you’ve applied to, or connect your mailbox in Settings." : upcoming.length > 0 ? `${upcoming.length == 1 ? "One interview" : `${upcoming.length} interviews`} coming up, ${plural(active, "application", "applications")} in progress.` : `${plural(active, "application", "applications")} in progress${offers > 0 ? `, ${plural(offers, "offer", "offers")}` : ""}.`
+  derive live = apps.filter(a => a.status == "applied" or a.status == "interviewing" or a.status == "offer")
+  derive upcoming = sortBy(live.map(a => a.rounds.filter(r => r.outcome == "scheduled" and r.ms >= clock).map(r => Soon(key=r.id, appId=a.id, company=a.company, what=kindLabel(r.kind), round=r.round, ms=r.ms))).flat().concat(live.filter(a => a.followUpMs >= clock).map(a => Soon(key=`follow-${a.id}`, appId=a.id, company=a.company, what=(a.followUpLabel == "" ? "Follow up" : a.followUpLabel), round=0, ms=a.followUpMs))), s => s.ms)
+  derive summary = apps.length == 0 ? "Add the jobs you’ve applied to, or connect your mailbox in Settings." : upcoming.length > 0 ? `${upcoming.length == 1 ? "One thing" : `${upcoming.length} things`} coming up, ${plural(active, "application", "applications")} in progress.` : `${plural(active, "application", "applications")} in progress${offers > 0 ? `, ${plural(offers, "offer", "offers")}` : ""}.`
+  derive today = match first(activity.days.filter(d => d.day == formatDate(clock, offset, "iso"))) { case some(d) => d.entries, case none => [] }
+  derive unread = activity.days.map(d => d.entries.filter(e => e.unread)).flat().length
+  derive days = activity.days.map(d => Day(d, entries=d.entries.filter(e => matchesWho(e, who)))).filter(d => d.entries.length > 0)
+  derive chips = ["everyone", "inbox"].concat(activity.agents).concat(["you"])
+  derive agentTokens = tokens.filter(t => t.access == "agent" and t.client != "callback")
+  derive working = agent.runs.filter(r => r.status == "running" or r.status == "queued")
+  derive appRuns = current(detail) ? agent.runs.filter(r => r.appId == detail.id) : []
+  derive appQuestions = current(detail) ? questions.filter(x => x.appId == detail.id) : []
+  derive mcpUrl = `${conn.server.replaceAll("/api/v1", "")}/mcp`
 
   action follow(url: string)
     nav = go(nav, url)
   action back
     nav = back(nav)
+  action pick(name: string)
+    if nav.tab == "activity" and name != "activity" and unread > 0
+      send seen = markSeen(conn.server)
+    opened = ""
+    nav = select(nav, name)
+  action openApp(id: string)
+    nav = open(nav, path("detail", id))
+  action openEmails(appId: string, emailId: string)
+    nav = open(nav, path("emails", appId) + (emailId == "" ? "" : `#email-${emailId}`))
+  action openReview(id: string)
+    nav = open(nav, path("review", id))
   action openConnect
     draftServer = conn.server
     draftToken = ""
@@ -271,8 +457,12 @@ component App
     draftToken = v
   action search(v: string)
     query = v
-  action setFilter(v: string)
-    filter = v
+  action setSegment(v: string)
+    segment = v
+  action setWho(v: string)
+    who = v
+  action toggleOpen(id: string)
+    opened = opened == id ? "" : id
   action tick
     now = performanceNow()
   action reopenNow
@@ -293,19 +483,50 @@ component App
       nav = back(nav)
   action setStatus(id: string, status: string)
     send statusSaved = saveStatus(conn.server, id, status)
+  action afterStatusSaved
+    if statusError == "" and top(nav).name == "status"
+      nav = back(nav)
+  action answer(id: string, yes: bool)
+    if not pending(answered)
+      send answered = answerQuestion(conn.server, id, yes ? "yes" : "no")
+  action afterAnswered
+    if answerError == ""
+      haptic("success")
+      if top(nav).name == "review"
+        nav = back(nav)
+  action undo(id: string)
+    if not pending(undid)
+      send undid = undoChange(conn.server, id)
+  action toggleRule(key: string, on: bool)
+    send ruleSaved = setRule(conn.server, key, on ? 1 : 0)
+  action setConfidence(v: string)
+    send ruleSaved = setRule(conn.server, "agents.minConfidence", match parseNumber(v) { case some(n) => n, case none => 90 })
+  action runJob(job: string, appId: string)
+    if not pending(ran)
+      send ran = runAgent(conn.server, job, appId)
+  action copyMcp
+    copyText(mcpUrl)
+    copied = true
+  action saveFollowUp(at: string, label: string)
+    send followUpSaved = saveFollowUp(conn.server, detail.id, at, label, offset)
+  action clearFollowUp
+    send followUpSaved = saveFollowUp(conn.server, detail.id, "", "", offset)
+  action afterFollowUpSaved
+    if followUpError == "" and top(nav).name == "followUp"
+      nav = back(nav)
   action reload
     refresh apps
   action openAdd
-    nav = push(nav, "/add")
-  action saveNew(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, day: string)
-    send added = createApplication(conn.server, company, role, status, location, jobUrl, domain, notes, day)
+    nav = push(nav, "/applications/new")
+  action saveNew(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, salary: string, day: string)
+    send added = createApplication(conn.server, company, role, status, location, jobUrl, domain, notes, salary, day)
   action afterAdded
     if addError == "" and addedId != "" and top(nav).name == "add"
       nav = push(back(nav), path("detail", addedId))
   action openSettings
     nav = push(nav, "/settings")
   action openTokens
-    nav = push(nav, "/settings/agents")
+    nav = open(nav, "/agents/tokens")
   action openStart
     nav = push(nav, "/settings/start")
   action skipOnboarding
@@ -338,9 +559,11 @@ component App
     tokenName = v
   action setTokenAccess(v: string)
     tokenAccess = v
+  action setTokenClient(v: string)
+    tokenClient = v
   action mint
     if tokenName.trim() != "" and not pending(minted)
-      send minted = createToken(conn.server, tokenName.trim(), tokenAccess)
+      send minted = createToken(conn.server, tokenName.trim(), tokenAccess, tokenClient)
   action afterMinted
     if mintError == ""
       shownToken = match minted { case some(r) => r.token, case none => "" }
@@ -358,12 +581,16 @@ component App
     nav = push(nav, path("edit", detail.id))
   action openMerge
     nav = push(nav, path("merge", detail.id))
+  action openStatus
+    nav = push(nav, path("status", detail.id))
+  action openFollowUp
+    nav = push(nav, path("followUp", detail.id))
   action openNewRound
     nav = push(nav, path("newRound", detail.id))
   action openRound(rid: string)
     nav = push(nav, path("round", detail.id, rid))
-  action saveEdit(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, day: string)
-    send appSaved = saveApplication(conn.server, detail.id, company, role, status, location, jobUrl, domain, notes, day)
+  action saveEdit(company: string, role: string, status: string, location: string, jobUrl: string, domain: string, notes: string, salary: string, day: string)
+    send appSaved = saveApplication(conn.server, detail.id, company, role, status, location, jobUrl, domain, notes, salary, day)
   action afterAppSaved
     if saveError == "" and top(nav).name == "edit"
       nav = back(nav)
@@ -393,426 +620,839 @@ component App
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
-      for e in stack(nav) key=e.id
-        if e.name == "list"
-          column navigationKey=`${e.id}` navigationSplit="split" navigationScroll="apps-list" position="absolute" inset=0
-            display="flex" flex-direction="column"
-            header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
-              text "Callback" role="heading" aria-level=1 flex=1
-              if conn.connected
-                button press=openAdd aria-label="Add Application" testId="add-application"
-                  image "symbol:add"
-              button press=openSettings aria-label="Settings" testId="open-settings"
-                image "symbol:settings"
-              if conn.connected
-                input type="search" value=query input=search placeholder="Search" aria-label="Search applications"
-                  testId="search" width="100%"
-            if changes.down
-              text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="reconnecting"
-            if not current(conn)
-              progress aria-label="Loading" testId="loading"
-            else if not conn.connected
-              EmptyState(symbol="symbol:link", title="Connect to Your Tracker", message="Add your server’s address and a device token from its Agents page.")
-                button press=openConnect buttonStyle="filled" testId="connect-first"
-                  text "Connect"
-            else if failed(apps)
-              EmptyState(symbol="symbol:alert", title="Can’t Reach the Server", message="Check that it’s running and you’re on your tailnet.")
-                button press=reload testId="retry"
-                  text "Try Again"
-            else if not current(apps)
-              progress aria-label="Loading" testId="loading"
-            else
-              list id="apps-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-                section
-                  row
-                    column flex=1 min-width=0 gap=4 padding-top=8 padding-bottom=8
-                      text formatDate(clock, time.utcOffset, "weekday") + ", " + formatDate(clock, time.utcOffset, "month-day") font="-exact-footnote" color="-exact-secondary-label" testId="today"
-                      text greeting(hour) font="-exact-title1" color="-exact-label" testId="greeting"
-                      text summary color="-exact-secondary-label" testId="summary"
-                if current(viewer) and not viewer.onboarded
-                  section
-                    header
-                      text "Let your inbox do the tracking"
-                    row
-                      text (viewer.hasMailbox and viewer.status == "active" ? "Pick when your job search started. The server reads your email from then on and keeps up with new mail on its own." : "Connect your mailbox in the server’s .env (IMAP_USER and IMAP_PASSWORD), then restart it. Settings has the details.") flex=1 min-width=0 testId="onboarding-text"
-                    if viewer.hasMailbox and viewer.status == "active" and full
-                      button press=openStart testId="onboarding-start"
-                        text "Choose a Start Date" flex=1
-                    button press=skipOnboarding testId="onboarding-skip"
-                      text "Skip for now, I’ll add jobs by hand" flex=1
-                if syncing
-                  section
-                    link href=path("settings") testId="syncing"
-                      column flex=1 min-width=0 gap=2
-                        text "Still reading your inbox"
-                        text "New finds show up here as they arrive." font="-exact-subheadline" color="-exact-secondary-label"
-                      text `${round(viewer.progress * 100)}%` testId="syncing-percent"
-                if upcoming.length > 0 and filter == "all" and q == ""
-                  section
-                    header
-                      text `Coming up · ${upcoming.length}`
-                    for s in upcoming.slice(0, 6) key=`${s.appId}-${s.round}`
-                      link href=path("detail", s.appId) testId=`soon-${s.appId}-${s.round}`
-                        column flex=1 min-width=0 gap=2
-                          text `${s.company} · ${kindLabel(s.kind)}`
-                          text `${formatDate(s.ms, time.utcOffset, "weekday-short")}, ${formatDate(s.ms, time.utcOffset, "month-day")} · ${formatTime(s.ms, time.utcOffset, "short")} · round ${s.round}` font="-exact-subheadline" color="-exact-secondary-label"
-                        image "symbol:forward-chevron"
-                if apps.length == 0
-                  section
-                    row
-                      column flex=1 min-width=0 gap=4 align-items="center" padding-top=16 padding-bottom=16 testId="nothing"
-                        text "Nothing here yet" font="-exact-headline"
-                        text "One application at a time. You’ll always know where each one stands." color="-exact-secondary-label" text-align="center"
-                        button press=openAdd buttonStyle="filled" testId="empty-add"
-                          text "Add Your First Application"
-                else
-                  section
-                    header
-                      text `${filter == "all" ? "Applications" : statusLabel(filter)} · ${shown.length}`
-                    row
-                      text "Status"
-                      select value=filter change=setFilter aria-label="Filter by status" testId="filter"
-                        for f in ["all", "applied", "interviewing", "offer", "rejected", "withdrawn"] key=f
-                          option `${f == "all" ? "All" : statusLabel(f)} (${f == "all" ? apps.length : apps.filter(a => a.status == f).length})` value=f
-                    if shown.length == 0
-                      row
-                        text (q != "" ? `No applications match “${query.trim()}”.` : `None in ${statusLabel(filter)} right now.`) color="-exact-secondary-label" testId="none"
-                    for a in shown key=a.id
-                      link href=path("detail", a.id) testId=`app-${a.id}`
-                        column flex=1 min-width=0 gap=2
-                          text a.company
-                          text `${a.role}${a.source == "email" ? " · from your inbox" : ""}${roundsOf(a) > 0 ? ` · ${plural(roundsOf(a), "round", "rounds")}` : ""}` line-clamp=1 font="-exact-subheadline" color="-exact-secondary-label"
-                        column gap=2 align-items="flex-end"
-                          Badge(label=statusLabel(a.status), tint=some(statusTint(a.status)))
-                          text formatDay(a.lastMs, clock, time.utcOffset, "day") font="-exact-footnote" color="-exact-secondary-label"
-                        image "symbol:forward-chevron"
-        if e.name == "detail"
-          column navigationKey=`${e.id}` navigationScroll="detail" position="absolute" inset=0
-            display="flex" flex-direction="column"
-            header display="flex" align-items="center" gap=8 padding="8px 16px"
-              text (current(detail) ? detail.company : "") role="heading" aria-level=2 flex=1 testId="detail-title"
-              if current(detail)
-                button press=openEdit aria-label="Edit" testId="edit"
-                  image "symbol:pencil"
-            if changes.down
-              text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="detail-reconnecting"
-            if failed(detail)
-              EmptyState(symbol="symbol:alert", title="Not Found", message="It may have been merged or deleted.")
-            else if not current(detail)
-              progress aria-label="Loading" testId="detail-loading"
-            else
-              list id="detail" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-                if statusError != "" or removeError != ""
-                  section
-                    row
-                      text (statusError != "" ? statusError : removeError) font="-exact-footnote" color="-exact-system-orange" testId="detail-error"
-                if access.full and likely.length > 0
-                  section
-                    header
-                      text "Looks like a duplicate"
-                    row
-                      text dupText flex=1 min-width=0 testId="duplicate"
-                    button press=openMerge testId="merge-duplicate"
-                      text "Merge duplicate" flex=1
-                section
-                  row
-                    text "Role"
-                    text detail.role flex=1 text-align="end" testId="detail-role"
-                  row
-                    text "Company"
-                    text detail.company flex=1 text-align="end" testId="detail-company"
-                  row
-                    text "Applied"
-                    text formatDate(detail.appliedDay, 0, "medium") flex=1 text-align="end" testId="detail-applied"
-                  row
-                    text "Added"
-                    text (detail.source == "email" ? "Found in your inbox" : "By you") flex=1 text-align="end" testId="detail-source"
-                  if detail.location != ""
-                    row
-                      text "Location"
-                      text detail.location flex=1 text-align="end" testId="detail-location"
-                  if detail.jobUrl != ""
-                    row
-                      text "Job post"
-                      text detail.jobUrl flex=1 min-width=0 text-align="end" line-clamp=1 testId="detail-url"
-                  if detail.companyDomain != ""
-                    row
-                      text "Emails from"
-                      text detail.companyDomain flex=1 text-align="end" testId="detail-domain"
-                section
-                  header
-                    text "Notes"
-                  row padding-top=10 padding-bottom=10
-                    text (detail.notes == "" ? "None yet. Use Edit to add some." : detail.notes) flex=1 min-width=0 color=(detail.notes == "" ? "-exact-secondary-label" : "-exact-label") testId="detail-notes"
-                for r in nextRounds.slice(0, 1) key=r.id
-                  section
-                    header
-                      text "Next"
-                    row
-                      column flex=1 min-width=0 gap=2
-                        text `${kindLabel(r.kind)} round` testId="next-title"
-                        text `${formatDate(r.ms, offset, "weekday-short")}, ${formatDate(r.ms, offset, "month-day")} · ${formatTime(r.ms, offset, "short")}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="next-when"
-                section
-                  header
-                    text "Status"
-                  for s in ["applied", "interviewing", "offer", "rejected", "withdrawn"] key=s
-                    button press=setStatus(detail.id, s) aria-label=statusLabel(s) testId=`status-${s}`
-                      text statusLabel(s) flex=1
-                      if detail.status == s
-                        image "symbol:checkmark" testId="status-current"
-                section
-                  header
-                    text `Interviews · ${detail.interviews.length}`
-                  if detail.interviews.length == 0
-                    row
-                      text "No rounds yet. Add one when it gets scheduled." color="-exact-secondary-label" testId="no-rounds"
-                  for r in detail.interviews key=r.id
-                    button press=openRound(r.id) testId=`round-${r.round}`
-                      column flex=1 min-width=0 gap=2
-                        text `Round ${r.round} · ${kindLabel(r.kind)}`
-                        text `${r.ms == 0 ? "Not scheduled" : `${formatDate(r.ms, offset, "weekday-short")}, ${formatDate(r.ms, offset, "month-day")} · ${formatTime(r.ms, offset, "short")}`}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label" line-clamp=1
-                      Badge(label=outcomeLabel(r.outcome), tint=none)
-                  button press=openNewRound testId="add-round"
-                    image "symbol:add"
-                    text "Add round" flex=1
-                section
-                  header
-                    text `Emails · ${detail.emails.length}`
-                  if detail.emails.length == 0
-                    row
-                      text `No emails matched yet.${detail.companyDomain == "" ? "" : ` Emails from ${detail.companyDomain} show up here once your mailbox is connected.`}` color="-exact-secondary-label" testId="no-emails"
-                  for m in detail.emails key=m.id
-                    row testId=`email-${m.id}`
-                      column flex=1 min-width=0 gap=2
-                        text m.subject line-clamp=2
-                        text `${m.sender}${intentLabel(m.intent) == "" ? "" : ` · ${intentLabel(m.intent)}`}` font="-exact-subheadline" color="-exact-secondary-label" line-clamp=1
-                      text formatDate(m.ms, offset, "month-day") font="-exact-footnote" color="-exact-secondary-label"
-                section
-                  header
-                    text `History · ${detail.events.length}`
-                  if detail.events.length == 0
-                    row
-                      text "No status changes yet." color="-exact-secondary-label"
-                  for ev, i in detail.events key=ev.id
-                    row testId=`event-${i}`
-                      column flex=1 min-width=0 gap=2
-                        text (ev.before != "" or i < detail.events.length - 1 ? `Moved to ${statusLabel(ev.after)}` : `Added as ${statusLabel(ev.after)}`)
-                        text `${ev.source == "email" ? "From your inbox" : "By you"}${ev.before == "" ? "" : ` · was ${statusLabel(ev.before)}`}` font="-exact-subheadline" color="-exact-secondary-label"
-                      text formatDate(ev.ms, offset, "month-day") font="-exact-footnote" color="-exact-secondary-label"
-                section
-                  if access.full
-                    button press=openMerge disabled=(targets.length == 0) testId="merge"
-                      text "Merge into…"
-                    button press=askRemove destructive=true testId="delete"
-                      text "Delete Application"
-                  footer
-                    text (access.full ? (targets.length == 0 ? "There is nothing to merge into yet." : "") : "Deleting and merging need a Device token.") testId="actions-note"
-        if e.name == "edit"
-          if current(detail)
-            ApplicationForm(route=e.id, title="Edit Application", initial=Fields(company=detail.company, role=detail.role, status=detail.status, location=detail.location, jobUrl=detail.jobUrl, companyDomain=detail.companyDomain, notes=detail.notes, appliedDay=detail.appliedDay), save=saveEdit, cancel=back, error=saveError, busy=pending(appSaved), prefix="edit")
-        if e.name == "add"
-          ApplicationForm(route=e.id, title="New Application", initial=Fields(company="", role="", status="applied", location="", jobUrl="", companyDomain="", notes="", appliedDay=formatDate(clock, offset, "iso")), save=saveNew, cancel=back, error=addError, busy=pending(added), prefix="add")
-        if e.name == "merge"
-          if current(detail)
-            MergeSheet(route=e.id, company=detail.company, targets=targets, merge=merge, cancel=back, error=mergeError, busy=pending(merged))
-        if e.name == "newRound"
-          RoundForm(route=e.id, title=`Round ${current(detail) ? detail.interviews.length + 1 : 1}`, initial=Round(id="", round=0, kind=(current(detail) and detail.interviews.length > 0 ? "technical" : "recruiter_screen"), outcome="scheduled", ms=0, notes=""), offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=false)
-        if e.name == "round"
-          if current(detail)
-            for r in detail.interviews.filter(x => x.id == e.params.rid) key=r.id
-              RoundForm(route=e.id, title=`Round ${r.round}`, initial=r, offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=access.full)
-        if e.name == "settings"
-          column navigationKey=`${e.id}` navigationScroll="settings" position="absolute" inset=0
-            display="flex" flex-direction="column"
-            header display="flex" align-items="center" padding="8px 16px"
-              text "Settings" role="heading" aria-level=2 testId="settings-title"
-            list id="settings" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                header
-                  text "Mailbox"
-                if not full
-                  row
-                    text "The mailbox is managed with a Device token." color="-exact-secondary-label" testId="mailbox-needs-device"
-                else if not current(viewer)
-                  row
-                    progress aria-label="Loading"
-                else if not viewer.hasMailbox
-                  row
-                    text "No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in the server’s .env and restart it." color="-exact-secondary-label" testId="no-mailbox"
-                else
-                  row
-                    column flex=1 min-width=0 gap=2
-                      text viewer.user testId="mailbox-user"
-                      text `${viewer.host} · ${viewer.folder}${viewer.startDay == "" ? "" : ` · since ${formatDate(viewer.startDay, 0, "medium")}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="mailbox-where"
-                    Badge(label=mailboxStatus(viewer), tint=some(viewer.status == "login_failed" ? "-exact-system-orange" : viewer.caughtUp ? "-exact-system-green" : "-exact-system-blue"))
-                  if viewer.status == "login_failed"
-                    row
-                      text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="mailbox-login-failed"
+      display="flex" flex-direction="column"
+      column flex=1 min-height=0 position="relative"
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              if e.name == "home"
+                column navigationKey=`${e.id}` navigationScroll="home-list" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
+                    text (conn.connected ? greeting(hour) : "Callback") role="heading" aria-level=1 flex=1 testId="greeting"
+                    button press=openSettings aria-label="Settings" testId="open-settings"
+                      image "symbol:settings"
+                  if changes.down
+                    text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="reconnecting"
+                  if not current(conn)
+                    progress aria-label="Loading" testId="loading"
+                  else if not conn.connected
+                    Welcome(connect=openConnect)
+                  else if failed(apps)
+                    EmptyState(symbol="symbol:alert", title="Can’t Reach the Server", message="Check that it’s running and you’re on your tailnet.")
+                      button press=reload testId="retry"
+                        text "Try Again"
+                  else if not current(apps)
+                    progress aria-label="Loading" testId="loading"
                   else
-                    row
-                      text `${plural(viewer.scanned, "email", "emails")} checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
-                    if viewer.lastSyncedMs > 0
+                    list id="home-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        row
+                          column flex=1 min-width=0 gap=4 padding-top=4 padding-bottom=4
+                            text formatDate(clock, offset, "weekday") + ", " + formatDate(clock, offset, "month-day") font="-exact-footnote" color="-exact-secondary-label" testId="today"
+                            text summary color="-exact-secondary-label" testId="summary"
+                      if questions.length > 0
+                        section
+                          header
+                            row align-items="center" gap=6
+                              row width=8 height=8 border-radius=4 background-color="waits" aria-hidden=true
+                              text `${countWord(questions.length)} you` testId="needs-you"
+                          for x in questions key=x.id
+                            row testId=`question-${x.id}`
+                              column flex=1 min-width=0 gap=2 padding-top=4 padding-bottom=4
+                                text x.text
+                                text `${x.company == "" ? "" : `${x.company} · `}${x.asker}${x.sure < 0 ? "" : ` · ${x.sure}% sure`}` font="-exact-subheadline" color="-exact-secondary-label"
+                              button press=openReview(x.id) buttonStyle="bordered" aria-label=`Review: ${x.text}` testId=`review-${x.id}`
+                                text "Review"
+                      if current(viewer) and not viewer.onboarded
+                        section
+                          header
+                            text "Let your inbox do the tracking"
+                          row
+                            text (viewer.hasMailbox and viewer.status == "active" ? "Pick when your job search started. The server reads your email from then on and keeps up with new mail on its own." : "Connect your mailbox in the server’s .env (IMAP_USER and IMAP_PASSWORD), then restart it. Settings has the details.") flex=1 min-width=0 testId="onboarding-text"
+                          if viewer.hasMailbox and viewer.status == "active" and full
+                            button press=openStart testId="onboarding-start"
+                              text "Choose a Start Date" flex=1
+                          button press=skipOnboarding testId="onboarding-skip"
+                            text "Skip for now, I’ll add jobs by hand" flex=1
+                      if syncing
+                        section
+                          link href=path("settings") testId="syncing"
+                            column flex=1 min-width=0 gap=2
+                              text "Still reading your inbox"
+                              text "New finds show up here as they arrive." font="-exact-subheadline" color="-exact-secondary-label"
+                            text `${round(viewer.progress * 100)}%` testId="syncing-percent"
+                      section
+                        header
+                          text "Coming up"
+                        if upcoming.length == 0
+                          row
+                            text "Nothing scheduled. Rounds and deadlines show up here." color="-exact-secondary-label" testId="nothing-soon"
+                        for s in upcoming.slice(0, 5) key=s.key
+                          button press=openApp(s.appId) testId=`soon-${s.key}`
+                            DateTile(ms=s.ms, offset=offset)
+                            column flex=1 min-width=0 gap=2
+                              text `${s.company} · ${s.what}`
+                              text (s.round > 0 ? `${formatTime(s.ms, offset, "short")} · round ${s.round}` : `Due ${formatTime(s.ms, offset, "short")} · ${inDays(s.ms, clock, offset)}`) font="-exact-subheadline" color="-exact-secondary-label"
+                            image "symbol:forward-chevron"
+                      section
+                        header
+                          text "Today"
+                        if today.length == 0
+                          row
+                            text "Nothing changed yet today." color="-exact-secondary-label" testId="nothing-today"
+                        for x in today.slice(0, 6) key=x.id
+                          button press=openApp(x.appId) disabled=(x.appId == "") testId=`today-${x.id}`
+                            Tile(kind=x.tile)
+                            column flex=1 min-width=0 gap=2
+                              text x.title
+                              text `${byLine(x)} · ${ago(x.ms, clock)}` font="-exact-subheadline" color="-exact-secondary-label"
+                            if x.unread
+                              row width=8 height=8 border-radius=4 background-color="-exact-system-blue" aria-label="New"
+                        if today.length > 6
+                          button press=pick("activity") testId="today-more"
+                            text `See all ${today.length} in Activity` flex=1
+              if e.name == "review"
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="review-list" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+                    button id="back" press=back aria-label="Close" testId="review-close"
+                      image "symbol:close"
+                    text "Needs you" role="heading"
+                  if not current(questions)
+                    progress aria-label="Loading"
+                  else if questions.filter(x => x.id == e.params.qid).length == 0
+                    EmptyState(symbol="symbol:checkmark", title="Already Answered", message="This question was answered, here or in the agent’s chat.")
+                  else
+                    list id="review-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      for x in questions.filter(x => x.id == e.params.qid) key=x.id
+                        section
+                          row
+                            column flex=1 min-width=0 gap=6 padding-top=6 padding-bottom=6
+                              text (x.company == "" ? x.asker : `${x.company}${x.role == "" ? "" : ` · ${x.role}`}`) font="-exact-subheadline" color="-exact-secondary-label" testId="review-subject"
+                              text x.text font="-exact-title2" color="-exact-label" testId="review-text"
+                        if x.hasQuote
+                          section
+                            header
+                              text (x.from == "" ? "What it saw" : x.from)
+                            row
+                              column flex=1 min-width=0 gap=6 padding-top=6 padding-bottom=6
+                                Quote(before=x.before, hit=x.hit, after=x.after)
+                                text ago(x.ms, clock) font="-exact-footnote" color="-exact-secondary-label"
+                        if sureText(x) != ""
+                          section
+                            row
+                              Tile(kind="question")
+                              text sureText(x) flex=1 min-width=0 font="-exact-subheadline" color="-exact-secondary-label" testId="review-sure"
+                        if x.appId != ""
+                          section
+                            button press=openApp(x.appId) testId="review-open-app"
+                              text `Open ${x.company}` flex=1
+                              image "symbol:forward-chevron"
+                    for x in questions.filter(x => x.id == e.params.qid) key=x.id
+                      column gap=8 padding="12px 16px 16px" testId="answers"
+                        if answerError != "" and not pending(answered)
+                          text answerError font="-exact-footnote" color="waits" testId="answer-error"
+                        button press=answer(x.id, true) buttonStyle="filled" disabled=pending(answered) testId="answer-yes"
+                          text yesText(x)
+                        button press=answer(x.id, false) buttonStyle="bordered" disabled=pending(answered) testId="answer-no"
+                          text noText(x, statusOf(apps, x.appId))
+              if e.name == "applications"
+                column navigationKey=`${e.id}` navigationSplit="split" navigationScroll="apps-list" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
+                    text "Applications" role="heading" aria-level=1 flex=1
+                    if conn.connected
+                      button press=openAdd aria-label="Add Application" testId="add-application"
+                        image "symbol:add"
+                      input type="search" value=query input=search placeholder="Search" aria-label="Search applications"
+                        testId="search" width="100%"
+                  if changes.down
+                    text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px"
+                  if not current(apps)
+                    progress aria-label="Loading"
+                  else if apps.length == 0
+                    EmptyState(symbol="symbol:document", title="Nothing Here Yet", message="One application at a time. You’ll always know where each one stands.")
+                      button press=openAdd buttonStyle="filled" testId="empty-add"
+                        text "Add Your First Application"
+                  else
+                    list id="apps-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        row flex-wrap="wrap" gap=8 padding-top=4 padding-bottom=4 aria-label="Show" testId="segments"
+                          for g in ["all", "talking", "offer", "applied", "closed"] key=g
+                            button press=setSegment(g) aria-pressed=(segment == g) buttonStyle=(segment == g ? "filled" : "bordered") testId=`segment-${g}`
+                              text `${groupLabel(g)} ${g == "all" ? searched.length : searched.filter(a => groupOf(a.status) == g).length}`
+                      if shown.length == 0
+                        section
+                          row
+                            text (q != "" ? `No applications match “${query.trim()}”.` : `None in ${groupLabel(segment)} right now.`) color="-exact-secondary-label" testId="none"
+                      for g in ["talking", "offer", "applied", "closed"] key=g
+                        if (segment == "all" or segment == g) and shown.filter(a => groupOf(a.status) == g).length > 0
+                          section
+                            header
+                              text `${groupLabel(g)} · ${shown.filter(a => groupOf(a.status) == g).length}` testId=`group-${g}`
+                            for a in (segment == "all" ? sortBy(shown.filter(x => groupOf(x.status) == g), x => x.lastMs, "desc").slice(0, 5) : sortBy(shown.filter(x => groupOf(x.status) == g), x => x.lastMs, "desc")) key=a.id
+                              button press=openApp(a.id) testId=`app-${a.id}`
+                                column flex=1 min-width=0 gap=2
+                                  text a.company
+                                  text font="-exact-subheadline" color="-exact-secondary-label"
+                                    text `${a.role} · `
+                                    text nextStep(a, clock, offset) color=(a.questionId != "" ? "waits" : "-exact-secondary-label") testId=`next-${a.id}`
+                                image "symbol:forward-chevron"
+                            if segment == "all" and shown.filter(a => groupOf(a.status) == g).length > 5
+                              button press=setSegment(g) testId=`see-all-${g}`
+                                text "See all" flex=1
+              if e.name == "detail"
+                column navigationKey=`${e.id}` navigationScroll="detail" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
+                    text (current(detail) ? detail.company : "") role="heading" aria-level=2 flex=1 testId="detail-title"
+                    if current(detail)
+                      button press=openEdit aria-label="Edit" testId="edit"
+                        image "symbol:pencil"
+                  if changes.down
+                    text "Reconnecting…" font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="4px 16px" testId="detail-reconnecting"
+                  if failed(detail)
+                    EmptyState(symbol="symbol:alert", title="Not Found", message="It may have been merged or deleted.")
+                  else if not current(detail)
+                    progress aria-label="Loading" testId="detail-loading"
+                  else
+                    list id="detail" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        row
+                          Tile(kind=(detail.status == "offer" ? "offer" : detail.status == "interviewing" ? "interview" : detail.status == "applied" ? "created" : "closed"))
+                          column flex=1 min-width=0 gap=2 padding-top=4 padding-bottom=4
+                            text detail.role font="-exact-headline" testId="detail-role"
+                            text `${detail.company}${detail.location == "" ? "" : ` · ${detail.location}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="detail-where"
+                          Badge(label=groupLabel(groupOf(detail.status)), tint=some(statusTint(detail.status)))
+                      if statusError != "" or removeError != ""
+                        section
+                          row
+                            text (statusError != "" ? statusError : removeError) font="-exact-footnote" color="waits" testId="detail-error"
+                      if appQuestions.length > 0
+                        section
+                          header
+                            text "Needs you"
+                          for x in appQuestions key=x.id
+                            row
+                              text x.text flex=1 min-width=0 color="waits"
+                              button press=openReview(x.id) buttonStyle="bordered" testId=`detail-review-${x.id}`
+                                text "Review"
+                      for r in nextRounds.slice(0, 1) key=r.id
+                        section
+                          header
+                            text "Next interview"
+                          button press=openRound(r.id) testId="next-round"
+                            DateTile(ms=r.ms, offset=offset)
+                            column flex=1 min-width=0 gap=2
+                              text `${kindLabel(r.kind)} round` testId="next-title"
+                              text `${formatTime(r.ms, offset, "short")}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="next-when"
+                            text inDays(r.ms, clock, offset) font="-exact-footnote" color="-exact-system-blue"
+                      section
+                        header
+                          text "Follow-up"
+                        button press=openFollowUp testId="follow-up"
+                          column flex=1 min-width=0 gap=2
+                            text (detail.followUpMs == 0 ? "Add a follow-up" : (detail.followUpLabel == "" ? "Follow up" : detail.followUpLabel)) testId="follow-up-label"
+                            if detail.followUpMs > 0
+                              text `${whenText(detail.followUpMs, offset)} · ${formatDay(detail.followUpMs, clock, offset, "day")}` font="-exact-subheadline" color="-exact-secondary-label"
+                          image "symbol:forward-chevron"
+                      if access.full and current(agent)
+                        section
+                          header
+                            text "Ask Callback"
+                          for j in (detail.status == "rejected" ? ["feedback_request", "prep_notes"] : detail.status == "applied" ? ["follow_up", "prep_notes"] : ["prep_notes", "follow_up"]) key=j
+                            button press=runJob(j, detail.id) disabled=(not agent.available or pending(ran) or appRuns.filter(r => r.job == j and (r.status == "queued" or r.status == "running")).length > 0) testId=`run-${j}`
+                              image "symbol:sparkles" aria-hidden=true
+                              text jobTitle(j) flex=1
+                          for r in appRuns.slice(0, 1) key=r.id
+                            row testId="last-run"
+                              column flex=1 min-width=0 gap=2
+                                text `${jobTitle(r.job)} · ${r.trigger == "auto" ? "on its own" : "you asked"}` font="-exact-subheadline" color="-exact-secondary-label"
+                                text runState(r) testId="last-run-state"
+                              if r.status == "running" or r.status == "queued"
+                                progress aria-label="Working"
+                          footer
+                            text (runError != "" and not pending(ran) ? runError : agent.available ? "Callback writes into the tracker only; it never sends email." : agent.reason) testId="agent-note"
+                      section
+                        header
+                          text `Prep notes · ${detail.prepNotes.length}`
+                        if detail.prepNotes.length == 0
+                          row
+                            text "None yet. An agent adds them before an interview." color="-exact-secondary-label" testId="no-prep"
+                        for n in detail.prepNotes key=n.id
+                          row testId=`prep-${n.id}`
+                            column flex=1 min-width=0 gap=4 padding-top=6 padding-bottom=6
+                              text (n.title == "" ? "Prep notes" : n.title) font="-exact-headline"
+                              text `by ${n.author} · ${formatDate(n.ms, offset, "month-day")}` font="-exact-footnote" color="-exact-secondary-label"
+                              text n.body white-space="pre-wrap" font="-exact-subheadline" color="-exact-label"
+                      if detail.contacts.length > 0
+                        section
+                          header
+                            text "People"
+                          for p in detail.contacts key=p.id
+                            row
+                              column flex=1 min-width=0 gap=2
+                                text p.name
+                                text `${p.role}${p.role != "" and p.email != "" ? " · " : ""}${p.email}` font="-exact-subheadline" color="-exact-secondary-label" user-select="text"
+                      section
+                        header
+                          text "History"
+                        if detail.history.length == 0
+                          row
+                            text "No changes yet." color="-exact-secondary-label"
+                        for h in detail.history key=h.id
+                          row testId=`history-${h.id}`
+                            column flex=1 min-width=0 gap=2
+                              text h.title color=(h.undone ? "-exact-secondary-label" : "-exact-label")
+                              text `by ${byLine(h)} · ${formatDate(h.ms, offset, "month-day")}${h.undone ? " · undone" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
+                      section
+                        link href=path("emails", detail.id) testId="open-emails"
+                          text `Open emails · ${detail.emails.length}` flex=1
+                          image "symbol:forward-chevron"
+                        button press=openStatus testId="change-status"
+                          text "Change status" flex=1
+                          text statusLabel(detail.status) color="-exact-secondary-label"
+                      section
+                        header
+                          text `Interviews · ${detail.interviews.length}`
+                        if detail.interviews.length == 0
+                          row
+                            text "No rounds yet. Add one when it gets scheduled." color="-exact-secondary-label" testId="no-rounds"
+                        for r in detail.interviews key=r.id
+                          button press=openRound(r.id) testId=`round-${r.round}`
+                            column flex=1 min-width=0 gap=2
+                              text `Round ${r.round} · ${kindLabel(r.kind)}`
+                              text `${r.ms == 0 ? "Not scheduled" : whenText(r.ms, offset)}${r.notes == "" ? "" : ` · ${r.notes}`}` font="-exact-subheadline" color="-exact-secondary-label"
+                            Badge(label=outcomeLabel(r.outcome), tint=none)
+                        button press=openNewRound testId="add-round"
+                          image "symbol:add"
+                          text "Add round" flex=1
+                      section
+                        header
+                          text "Details"
+                        row
+                          text "Applied"
+                          text formatDate(detail.appliedDay, 0, "medium") flex=1 text-align="end" testId="detail-applied"
+                        row
+                          text "Added"
+                          text (detail.source == "email" ? "Found in your inbox" : "By you") flex=1 text-align="end" testId="detail-source"
+                        if detail.salary != ""
+                          row
+                            text "Salary"
+                            text detail.salary flex=1 text-align="end" testId="detail-salary"
+                        if detail.jobUrl != ""
+                          row
+                            text "Job post"
+                            text detail.jobUrl flex=1 min-width=0 text-align="end" testId="detail-url"
+                        if detail.companyDomain != ""
+                          row
+                            text "Emails from"
+                            text detail.companyDomain flex=1 text-align="end" testId="detail-domain"
+                      section
+                        header
+                          text "Notes"
+                        row padding-top=10 padding-bottom=10
+                          text (detail.notes == "" ? "None yet. Use Edit to add some." : detail.notes) flex=1 min-width=0 color=(detail.notes == "" ? "-exact-secondary-label" : "-exact-label") testId="detail-notes"
+                      if access.full and likely.length > 0
+                        section
+                          header
+                            text "Looks like a duplicate"
+                          row
+                            text dupText flex=1 min-width=0 testId="duplicate"
+                          button press=openMerge testId="merge-duplicate"
+                            text "Merge duplicate" flex=1
+                      section
+                        if access.full
+                          button press=openMerge disabled=(targets.length == 0) testId="merge"
+                            text "Merge into…"
+                          button press=askRemove destructive=true testId="delete"
+                            text "Delete Application"
+                        footer
+                          text (access.full ? (targets.length == 0 ? "There is nothing to merge into yet." : "") : "Deleting and merging need a Device token.") testId="actions-note"
+              if e.name == "emails"
+                column navigationKey=`${e.id}` navigationScroll="emails" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text (current(detail) ? `${detail.company} emails` : "Emails") role="heading" aria-level=2 testId="emails-title"
+                  if not current(detail)
+                    progress aria-label="Loading"
+                  else if detail.emails.length == 0
+                    EmptyState(symbol="symbol:mail", title="No Emails Yet", message=(detail.companyDomain == "" ? "Emails the inbox matches to this application show up here." : `Emails from ${detail.companyDomain} show up here once your mailbox is connected.`))
+                  else
+                    list id="emails" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        for m in detail.emails key=m.id
+                          row id=`email-${m.id}` testId=`email-${m.id}`
+                            column flex=1 min-width=0 gap=4 padding-top=6 padding-bottom=6
+                              text m.subject font="-exact-headline"
+                              text `${m.sender}${intentLabel(m.intent) == "" ? "" : ` · ${intentLabel(m.intent)}`} · ${formatDate(m.ms, offset, "month-day")}` font="-exact-subheadline" color="-exact-secondary-label"
+                              if m.snippet != ""
+                                text m.snippet font="-exact-subheadline" color="-exact-label" user-select="text"
+                        footer
+                          text "Callback keeps a short excerpt of each job email. Open the full message in your mail app."
+              if e.name == "status"
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="status-form" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+                    button id="back" press=back aria-label="Cancel" testId="status-cancel"
+                      image "symbol:close"
+                    text "Change Status" role="heading"
+                  if current(detail)
+                    list id="status-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        for s in ["applied", "interviewing", "offer", "rejected", "withdrawn"] key=s
+                          button press=setStatus(detail.id, s) disabled=pending(statusSaved) aria-label=statusLabel(s) testId=`status-${s}`
+                            column flex=1 min-width=0 gap=2
+                              text statusLabel(s)
+                              text `Shows under ${groupLabel(groupOf(s))}` font="-exact-subheadline" color="-exact-secondary-label"
+                            if detail.status == s
+                              image "symbol:checkmark" testId="status-current"
+                        footer
+                          text (pending(statusSaved) ? "" : statusError) color="waits"
+              if e.name == "followUp"
+                if current(detail)
+                  FollowUpSheet(route=e.id, initialLabel=detail.followUpLabel, initialWhen=(detail.followUpMs == 0 ? "" : `${formatDate(detail.followUpMs, offset, "iso")}T${formatTime(detail.followUpMs, offset, "iso")}`), save=saveFollowUp, clear=clearFollowUp, cancel=back, error=followUpError, busy=pending(followUpSaved))
+              if e.name == "edit"
+                if current(detail)
+                  ApplicationForm(route=e.id, title="Edit Application", initial=Fields(company=detail.company, role=detail.role, status=detail.status, location=detail.location, jobUrl=detail.jobUrl, companyDomain=detail.companyDomain, notes=detail.notes, salary=detail.salary, appliedDay=detail.appliedDay), save=saveEdit, cancel=back, error=saveError, busy=pending(appSaved), prefix="edit")
+              if e.name == "add"
+                ApplicationForm(route=e.id, title="New Application", initial=Fields(company="", role="", status="applied", location="", jobUrl="", companyDomain="", notes="", salary="", appliedDay=formatDate(clock, offset, "iso")), save=saveNew, cancel=back, error=addError, busy=pending(added), prefix="add")
+              if e.name == "merge"
+                if current(detail)
+                  MergeSheet(route=e.id, company=detail.company, targets=targets, merge=merge, cancel=back, error=mergeError, busy=pending(merged))
+              if e.name == "newRound"
+                RoundForm(route=e.id, title=`Round ${current(detail) ? detail.interviews.length + 1 : 1}`, initial=Round(id="", round=0, kind=(current(detail) and detail.interviews.length > 0 ? "technical" : "recruiter_screen"), outcome="scheduled", ms=0, notes=""), offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=false)
+              if e.name == "round"
+                if current(detail)
+                  for r in detail.interviews.filter(x => x.id == e.params.rid) key=r.id
+                    RoundForm(route=e.id, title=`Round ${r.round}`, initial=r, offset=offset, save=saveRound, remove=removeRound, cancel=back, error=(roundError != "" ? roundError : roundRemoveError), busy=pending(roundSaved), canDelete=access.full)
+              if e.name == "activity"
+                column navigationKey=`${e.id}` navigationScroll="activity-list" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Activity" role="heading" aria-level=1 flex=1
+                  if not current(activity)
+                    progress aria-label="Loading"
+                  else
+                    list id="activity-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        row flex-wrap="wrap" gap=8 padding-top=4 padding-bottom=4 aria-label="Changes by" testId="who"
+                          for c in chips key=c
+                            button press=setWho(c) aria-pressed=(who == c) buttonStyle=(who == c ? "filled" : "bordered") testId=`who-${c}`
+                              text (c == "everyone" ? "Everyone" : c == "inbox" ? "Inbox" : c == "you" ? "You" : c)
+                        footer
+                          text (pending(undid) ? "" : undoError) color="waits" testId="undo-error"
+                      if days.length == 0
+                        section
+                          row
+                            text (who == "everyone" ? "Nothing has changed yet." : "Nothing from them yet.") color="-exact-secondary-label" testId="no-activity"
+                      for d in days key=d.day
+                        section
+                          header
+                            text formatDay(d.ms, clock, offset, "section") testId=`day-${d.day}`
+                          for x in d.entries key=x.id
+                            button press=toggleOpen(x.id) aria-expanded=(x.hasQuote or x.undoable or x.appId != "" ? some(opened == x.id) : none) testId=`entry-${x.id}`
+                              Tile(kind=x.tile)
+                              column flex=1 min-width=0 gap=2
+                                text x.title color=(x.undone ? "-exact-secondary-label" : "-exact-label")
+                                text `${byLine(x)} · ${formatTime(x.ms, offset, "short")}${x.undone ? " · undone" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
+                              if x.unread
+                                row width=8 height=8 border-radius=4 background-color="-exact-system-blue" aria-label="New"
+                            if opened == x.id
+                              row testId=`why-${x.id}`
+                                column flex=1 min-width=0 gap=8 padding-top=8 padding-bottom=8
+                                  if x.hasQuote
+                                    text x.why font="-exact-headline" testId="why-title"
+                                    Quote(before=x.before, hit=x.hit, after=x.after)
+                                    if x.from != ""
+                                      text `From ${x.from}` font="-exact-footnote" color="-exact-secondary-label"
+                                  else
+                                    text (x.actorKind == "you" ? "You made this change." : `${x.actor} gave no quote for this change.`) font="-exact-subheadline" color="-exact-secondary-label"
+                                  row gap=8 flex-wrap="wrap"
+                                    if x.undoable and full
+                                      button press=undo(x.id) buttonStyle="bordered" disabled=pending(undid) testId=`undo-${x.id}`
+                                        text "Undo"
+                                    if x.emailId != "" and x.appId != ""
+                                      button press=openEmails(x.appId, x.emailId) buttonStyle="bordered" testId=`open-email-${x.id}`
+                                        text "Open email"
+                                    if x.appId != ""
+                                      button press=openApp(x.appId) buttonStyle="bordered" testId=`open-app-${x.id}`
+                                        text `Open ${x.company}`
+                      section
+                        footer
+                          text "The newest 100 changes. Changes by your inbox or an agent can be undone for 30 days."
+              if e.name == "agents"
+                column navigationKey=`${e.id}` navigationScroll="agents-list" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Agents" role="heading" aria-level=1 flex=1
+                  if not full
+                    EmptyState(symbol="symbol:lock", title="Needs a Device Token", message="Agents and their rules are managed from a device with full access.")
+                  else
+                    list id="agents-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                      section
+                        row
+                          text "Agents you already use read and update Callback over MCP. Their changes show up with their name, and anything they aren’t sure of comes to you." flex=1 min-width=0 font="-exact-subheadline" color="-exact-secondary-label"
+                      section
+                        header
+                          text "Built in"
+                        row testId="callback-agent"
+                          Tile(kind="note")
+                          column flex=1 min-width=0 gap=2
+                            text "Callback"
+                            text (not current(agent) ? "Loading…" : agent.available ? `Runs on ${agent.model}` : agent.reason) font="-exact-subheadline" color="-exact-secondary-label" testId="callback-status"
+                          if current(agent) and working.length > 0
+                            Badge(label="Working", tint=some("-exact-system-blue"))
+                          else if current(agent) and agent.available and prefs.builtinEnabled
+                            Badge(label="On", tint=some("-exact-system-green"))
+                          else
+                            Badge(label="Off", tint=none)
+                        for r in working.slice(0, 1) key=r.id
+                          row testId="callback-working"
+                            progress aria-label="Working"
+                            text `${jobTitle(r.job)}${r.company == "" ? "" : ` for ${r.company}`}…` flex=1 min-width=0
+                        row
+                          text "Works on its own"
+                          input type="checkbox" switch checked=prefs.builtinEnabled change=toggleRule("builtinAgent.enabled") aria-label="Callback works on its own" testId="rule-builtin"
+                        if prefs.builtinEnabled
+                          row
+                            column flex=1 min-width=0 gap=2
+                              text "Write prep notes"
+                              text "Before each interview" font="-exact-subheadline" color="-exact-secondary-label"
+                            input type="checkbox" switch checked=prefs.builtinPrepNotes change=toggleRule("builtinAgent.prepNotes") aria-label="Write prep notes" testId="rule-prep"
+                          row
+                            column flex=1 min-width=0 gap=2
+                              text "Draft feedback requests"
+                              text "After a rejection that followed two or more rounds" font="-exact-subheadline" color="-exact-secondary-label"
+                            input type="checkbox" switch checked=prefs.builtinFeedbackRequests change=toggleRule("builtinAgent.feedbackRequests") aria-label="Draft feedback requests" testId="rule-feedback"
+                          row
+                            column flex=1 min-width=0 gap=2
+                              text "Draft follow-ups"
+                              text "When an application has had no reply in 10 days" font="-exact-subheadline" color="-exact-secondary-label"
+                            input type="checkbox" switch checked=prefs.builtinFollowUps change=toggleRule("builtinAgent.followUps") aria-label="Draft follow-ups" testId="rule-follow-ups"
+                        button press=runJob("tidy", "") disabled=(not agent.available or pending(ran)) testId="run-tidy"
+                          image "symbol:sparkles" aria-hidden=true
+                          text "Tidy up now" flex=1
+                        footer
+                          text (runError != "" and not pending(ran) ? runError : "It writes into the tracker only and never sends email. Its changes show in Activity as Callback.")
+                      if agent.runs.length > 0
+                        section
+                          header
+                            text "Callback lately"
+                          for r in agent.runs.slice(0, 3) key=r.id
+                            row testId=`run-${r.id}`
+                              column flex=1 min-width=0 gap=2
+                                text `${jobTitle(r.job)}${r.company == "" ? "" : ` · ${r.company}`}`
+                                text runState(r) font="-exact-subheadline" color=(r.status == "failed" ? "waits" : "-exact-secondary-label")
+                              text ago(r.ms, clock) font="-exact-footnote" color="-exact-secondary-label"
+                      section
+                        header
+                          text `Connected · ${agentTokens.length}`
+                        if agentTokens.length == 0
+                          row
+                            text "No agents yet. Connect one below." color="-exact-secondary-label" testId="no-agents"
+                        for t in agentTokens key=t.id
+                          row testId=`agent-${t.id}`
+                            Tile(kind="contact")
+                            column flex=1 min-width=0 gap=2
+                              row align-items="center" gap=6 flex-wrap="wrap"
+                                text clientLabel(t.client)
+                                if t.usedMs > 0 and clock - t.usedMs < 600000
+                                  row align-items="center" gap=4 testId=`live-${t.id}`
+                                    row width=8 height=8 border-radius=4 background-color="live" aria-hidden=true
+                                    text "Live" font="-exact-footnote" color="live"
+                              text `${t.name} · read and write` font="-exact-subheadline" color="-exact-secondary-label"
+                              text (t.usedMs > 0 ? `Last used ${ago(t.usedMs, clock)}` : "Never used") font="-exact-footnote" color="-exact-secondary-label"
+                            // exact-accept lower-row-delete-button
+                            button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
+                              text "Revoke"
+                        footer
+                          text revokeError color="waits"
+                      section
+                        header
+                          text "What agents can do"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Log applications"
+                            text "Add jobs you applied to" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.logApplications change=toggleRule("agents.logApplications") aria-label="Log applications" testId="rule-applications"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Book interviews"
+                            text "Add rounds from invites" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.addInterviews change=toggleRule("agents.addInterviews") aria-label="Book interviews" testId="rule-interviews"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Close rejections"
+                            text "Move to Closed when they say no" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.markRejections change=toggleRule("agents.markRejections") aria-label="Close rejections" testId="rule-rejections"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Mark offers"
+                            text "Off: offers always come to you" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.markOffers change=toggleRule("agents.markOffers") aria-label="Mark offers" testId="rule-offers"
+                        row
+                          text "Ask below"
+                          select value=`${prefs.minConfidence}` change=setConfidence aria-label="Ask when less sure than" testId="rule-confidence"
+                            for n in [50, 60, 70, 80, 90, 95] key=n
+                              option `${n}% sure` value=`${n}`
+                        footer
+                          text (ruleError != "" and not pending(ruleSaved) ? ruleError : "Below that, a change becomes a question for you.") testId="rule-note"
+                      section
+                        header
+                          text "When unsure"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Ask here"
+                            text "Under Needs you on Home" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.askHere change=toggleRule("agents.askHere") aria-label="Ask here" testId="rule-ask-here"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text "Ask in their own chat"
+                            text "Answering in either place clears both" font="-exact-subheadline" color="-exact-secondary-label"
+                          input type="checkbox" switch checked=prefs.askInChat change=toggleRule("agents.askInChat") aria-label="Ask in their own chat" testId="rule-ask-chat"
+                      section
+                        header
+                          text "Connect another agent"
+                        row
+                          text mcpUrl flex=1 min-width=0 font-family="monospace" user-select="text" testId="mcp-url"
+                          button press=copyMcp testId="copy-mcp"
+                            text (copied ? "Copied" : "Copy")
+                        link href=path("tokens") testId="open-tokens"
+                          text "Make a token for it" flex=1
+                          image "symbol:forward-chevron"
+                        footer
+                          text "Add this address as an MCP server in Claude, ChatGPT or another app, with a token made here. MCP is optional: Callback works without it."
+              if e.name == "settings"
+                column navigationKey=`${e.id}` navigationScroll="settings" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Settings" role="heading" aria-level=2 testId="settings-title"
+                  list id="settings" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                    section
+                      header
+                        text "Mailbox"
+                      if not full
+                        row
+                          text "The mailbox is managed with a Device token." color="-exact-secondary-label" testId="mailbox-needs-device"
+                      else if not current(viewer)
+                        row
+                          progress aria-label="Loading"
+                      else if not viewer.hasMailbox
+                        row
+                          text "No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in the server’s .env and restart it." color="-exact-secondary-label" testId="no-mailbox"
+                      else
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text viewer.user testId="mailbox-user"
+                            text `${viewer.host} · ${viewer.folder}${viewer.startDay == "" ? "" : ` · since ${formatDate(viewer.startDay, 0, "medium")}`}` font="-exact-subheadline" color="-exact-secondary-label" testId="mailbox-where"
+                          Badge(label=mailboxStatus(viewer), tint=some(viewer.status == "login_failed" ? "-exact-system-orange" : viewer.caughtUp ? "-exact-system-green" : "-exact-system-blue"))
+                        if viewer.status == "login_failed"
+                          row
+                            text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="waits" flex=1 min-width=0 testId="mailbox-login-failed"
+                        else
+                          row
+                            text `${plural(viewer.scanned, "email", "emails")} checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
+                          if viewer.lastSyncedMs > 0
+                            row
+                              text `Last checked ${formatDate(viewer.lastSyncedMs, offset, "month-day")}, ${formatTime(viewer.lastSyncedMs, offset, "short")}` color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-last"
+                        if viewer.lastError != "" and viewer.status == "active"
+                          row
+                            text `Last error: ${viewer.lastError}` font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-error"
+                        if ranMessage != "" or ranError != ""
+                          row
+                            text (ranError != "" ? ranError : ranMessage) flex=1 min-width=0 testId="mailbox-message"
+                        if viewer.status == "active" and viewer.startDay != ""
+                          button press=syncNow disabled=pending(mailboxRan) testId="mailbox-sync"
+                            text (pending(mailboxRan) ? "Checking…" : "Check for New Email") flex=1
+                        if viewer.status == "active"
+                          button press=openStart testId="mailbox-start"
+                            text (viewer.startDay == "" ? "Choose a Start Date" : "Change Start Date") flex=1
+                        if viewer.status == "active" and viewer.startDay != ""
+                          button press=askRescan destructive=true disabled=pending(mailboxRan) testId="mailbox-rescan"
+                            text "Rescan From Scratch" flex=1
+                    if full and current(viewer)
+                      section
+                        header
+                          text "Email classifier"
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text (viewer.classifier == "jev" ? "Jev (TypeSafe)" : "Keyword heuristic") testId="classifier"
+                            text (viewer.classifier == "jev" ? "Reads each job email and decides what it means." : viewer.fallback == "no_api_key" ? "Jev isn’t set up on the server (TYPESAFE_API_KEY). The heuristic stores job emails but is too unsure to move applications on its own." : "Chosen with CLASSIFIER=heuristic. It stores job emails but is too unsure to move applications on its own.") font="-exact-subheadline" color="-exact-secondary-label"
+                    section
+                      header
+                        text "Past emails"
+                      button press=openImport disabled=(not full) testId="open-import"
+                        column flex=1 min-width=0 gap=2
+                          text "Import a Google Takeout file"
+                          text (full ? "For mail the sync can’t see, like another account." : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
+                        image "symbol:forward-chevron"
+                    if full and current(prefs)
+                      section
+                        header
+                          text "What your inbox tracks"
+                        row
+                          text "New applications"
+                          input type="checkbox" switch checked=prefs.inboxApplications change=toggleRule("inbox.applications") aria-label="New applications" testId="inbox-applications"
+                        row
+                          text "Interview invites"
+                          input type="checkbox" switch checked=prefs.inboxInterviews change=toggleRule("inbox.interviews") aria-label="Interview invites" testId="inbox-interviews"
+                        row
+                          text "Rejections"
+                          input type="checkbox" switch checked=prefs.inboxRejections change=toggleRule("inbox.rejections") aria-label="Rejections" testId="inbox-rejections"
+                        row
+                          text "Offers"
+                          input type="checkbox" switch checked=prefs.inboxOffers change=toggleRule("inbox.offers") aria-label="Offers" testId="inbox-offers"
+                        footer
+                          text "Offers always ask you first."
+                    section
+                      header
+                        text "Tokens"
+                      button press=openTokens disabled=(not full) testId="settings-tokens"
+                        column flex=1 min-width=0 gap=2
+                          text "Agent and device tokens"
+                          text (full ? `${tokens.length} ${tokens.length == 1 ? "token" : "tokens"}` : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
+                        image "symbol:forward-chevron"
+                    section
+                      header
+                        text "This device"
                       row
-                        text `Last checked ${formatDate(viewer.lastSyncedMs, offset, "month-day")}, ${formatTime(viewer.lastSyncedMs, offset, "short")}` color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-last"
-                  if viewer.lastError != "" and viewer.status == "active"
-                    row
-                      text `Last error: ${viewer.lastError}` font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 testId="mailbox-error"
-                  if ranMessage != "" or ranError != ""
-                    row
-                      text (ranError != "" ? ranError : ranMessage) flex=1 min-width=0 testId="mailbox-message"
-                  if viewer.status == "active" and viewer.startDay != ""
-                    button press=syncNow disabled=pending(mailboxRan) testId="mailbox-sync"
-                      text (pending(mailboxRan) ? "Checking…" : "Check for New Email") flex=1
-                  if viewer.status == "active"
-                    button press=openStart testId="mailbox-start"
-                      text (viewer.startDay == "" ? "Choose a Start Date" : "Change Start Date") flex=1
-                  if viewer.status == "active" and viewer.startDay != ""
-                    button press=askRescan destructive=true disabled=pending(mailboxRan) testId="mailbox-rescan"
-                      text "Rescan From Scratch" flex=1
-              if full and current(viewer)
-                section
-                  header
-                    text "Email classifier"
-                  row
-                    column flex=1 min-width=0 gap=2
-                      text (viewer.classifier == "jev" ? "Jev (TypeSafe)" : "Keyword heuristic") testId="classifier"
-                      text (viewer.classifier == "jev" ? "Reads each job email and decides what it means." : viewer.fallback == "no_api_key" ? "Jev isn’t set up on the server (TYPESAFE_API_KEY). The heuristic stores job emails but is too unsure to move applications on its own." : "Chosen with CLASSIFIER=heuristic. It stores job emails but is too unsure to move applications on its own.") font="-exact-subheadline" color="-exact-secondary-label"
-              section
-                header
-                  text "Past emails"
-                button press=openImport disabled=(not full) testId="open-import"
-                  column flex=1 min-width=0 gap=2
-                    text "Import a Google Takeout file"
-                    text (full ? "For mail the sync can’t see, like another account." : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
-                  image "symbol:forward-chevron"
-              section
-                header
-                  text "Agents"
-                link href=path("tokens") disabled=(not full) testId="open-tokens"
-                  column flex=1 min-width=0 gap=2
-                    text "Agent and device tokens"
-                    text (full ? `${tokens.length} ${tokens.length == 1 ? "token" : "tokens"}` : "Needs a Device token") font="-exact-subheadline" color="-exact-secondary-label"
-                  image "symbol:forward-chevron"
-              section
-                header
-                  text "This device"
-                row
-                  text "Server"
-                  text (conn.server == "" ? "Not connected" : conn.server) flex=1 min-width=0 text-align="end" line-clamp=1 color="-exact-secondary-label" testId="server-address"
-                button press=openConnect testId="open-connect"
-                  text (conn.connected ? "Change Server or Token…" : "Connect…") flex=1
-                if conn.connected
-                  button press=disconnect destructive=true testId="disconnect"
-                    text "Disconnect"
-                footer
-                  text (full ? "This device has full access." : conn.connected ? "This is an agent token: it can read and edit, but not delete, merge or manage the mailbox." : "")
-        if e.name == "tokens"
-          column navigationKey=`${e.id}` navigationScroll="tokens" position="absolute" inset=0
-            display="flex" flex-direction="column"
-            header display="flex" align-items="center" padding="8px 16px"
-              text "Agents" role="heading" aria-level=2 testId="tokens-title"
-            list id="tokens" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                header
-                  text "New token"
-                row
-                  input value=tokenName input=editTokenName submit=mint placeholder="Claude Code on my laptop" aria-label="Token name" testId="token-name" flex=1 min-width=0
-                row
-                  text "Access"
-                  select value=tokenAccess change=setTokenAccess aria-label="Access" testId="token-access"
-                    option "Agent: read and edit" value="agent"
-                    option "Device: everything" value="full"
-                button press=mint disabled=(tokenName.trim() == "" or pending(minted)) testId="token-create"
-                  text (pending(minted) ? "Creating…" : "Create Token") flex=1
-                if mintError != "" and not pending(minted)
-                  row
-                    text mintError font="-exact-footnote" color="-exact-system-orange" testId="token-error"
-                footer
-                  text "An agent token can list and edit applications, change statuses and add rounds, but can’t delete anything. A device token, for your own phone app or scripts, can do everything the web app can."
-              if shownToken != ""
-                section
-                  header
-                    text `Token for “${shownTokenName}”`
-                  row padding-top=10 padding-bottom=10
-                    text shownToken flex=1 min-width=0 user-select="text" testId="token-value" font-family="monospace"
-                  button press=dismissToken testId="token-done"
-                    text "Done" flex=1
-                  footer
-                    text "Copy it now. It won’t be shown again; if you lose it, revoke it and make another."
-              section
-                header
-                  text `Tokens · ${tokens.length}`
-                for t in tokens key=t.id
-                  row testId=`token-${t.id}`
-                    column flex=1 min-width=0 gap=2
-                      text t.name
-                      text `…${t.hint} · ${t.access == "full" ? "device" : "agent"} · created ${formatDate(t.createdMs, offset, "month-day")} · ${t.usedMs > 0 ? `used ${formatDate(t.usedMs, offset, "month-day")}` : "never used"}${t.current ? " · this device" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
-                    if not t.current
-                      // exact-accept lower-row-delete-button
-                      button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
-                        text "Revoke"
-                if revokeError != ""
-                  row
-                    text revokeError font="-exact-footnote" color="-exact-system-orange" testId="revoke-error"
-        if e.name == "import"
-          column navigationKey=`${e.id}` navigationScroll="import" position="absolute" inset=0
-            display="flex" flex-direction="column"
-            header display="flex" align-items="center" padding="8px 16px"
-              text "Import" role="heading" aria-level=2 testId="import-title"
-            list id="import" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                header
-                  text "From Google Takeout"
-                row
-                  text "In Google Takeout, keep only Mail selected (to make it smaller, pick just your Inbox). Export, download the archive, unzip it, and choose the file that ends in .mbox. We’ll look at emails from the start date on. Only job emails are sent to your server." flex=1 min-width=0 font="-exact-subheadline" color="-exact-secondary-label"
-              section
-                row
-                  input type="file" id="mbox" change=pickedMbox aria-label="Choose the .mbox file" testId="mbox" flex=1 min-width=0
-                row
-                  text "Job search started"
-                  input type="date" value=mboxSince change=setSince aria-label="Job search started" testId="import-since"
-                footer
-                  text (mboxName == "" ? "Choose the file from your Takeout download first." : mboxName) testId="import-file"
-              section
-                button press=runImport disabled=(mboxPath == "" or mboxSince == "" or pending(imported)) testId="import-run"
-                  text (pending(imported) ? "Importing…" : "Import Past Emails") flex=1
-              if pending(imported)
-                section
-                  row
-                    progress aria-label="Importing" testId="import-progress"
-                    text "Reading the file and adding job emails…" color="-exact-secondary-label"
-              else if importResult.error != ""
-                section
-                  row
-                    text importResult.error font="-exact-footnote" color="-exact-system-orange" flex=1 min-width=0 testId="import-error"
-              else if importResult.read > 0
-                section
-                  row
-                    text `Done. Checked ${plural(importResult.read, "email", "emails")}, found ${plural(importResult.found, "job email", "job emails")}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
-        if e.name == "start"
-          StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
-        if e.name == "connect"
-          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
-            header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
-              button id="back" press=back aria-label="Cancel" testId="connect-cancel"
-                image "symbol:close"
-              text "Server" role="heading"
-              button press=connect buttonStyle="bordered-prominent" aria-label="Connect" testId="connect-save"
-                disabled=(draftServer.trim() == "" or draftToken.trim() == "" or pending(connected))
-                image "symbol:checkmark"
-            list id="connect-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                row
-                  input value=draftServer input=editServer placeholder="https://your-mac.tailnet.ts.net" aria-label="Server address"
-                    autofocus=true testId="server" flex=1 min-width=0
-                row
-                  column flex=1 min-width=0 gap=4
-                    input type="password" value=draftToken input=editToken submit=connect placeholder="cbk_…" aria-label="Device token"
-                      aria-invalid=(connectError != "") testId="token" flex=1 min-width=0
-                    if connectError != "" and not pending(connected)
-                      text connectError font="-exact-footnote" color="-exact-system-red" testId="connect-error"
-                footer
-                  text "Make a token with Device access on the tracker’s Agents page."
+                        text "Server"
+                        text (conn.server == "" ? "Not connected" : conn.server) flex=1 min-width=0 text-align="end" line-clamp=1 color="-exact-secondary-label" testId="server-address"
+                      button press=openConnect testId="open-connect"
+                        text (conn.connected ? "Change Server or Token…" : "Connect…") flex=1
+                      if conn.connected
+                        button press=disconnect destructive=true testId="disconnect"
+                          text "Disconnect"
+                      footer
+                        text (full ? "This device has full access." : conn.connected ? "This is an agent token: it can read and edit, but not delete, merge or manage the mailbox." : "")
+              if e.name == "tokens"
+                column navigationKey=`${e.id}` navigationScroll="tokens" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Tokens" role="heading" aria-level=2 testId="tokens-title"
+                  list id="tokens" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                    section
+                      header
+                        text "New token"
+                      row
+                        input value=tokenName input=editTokenName submit=mint placeholder="Claude Code on my laptop" aria-label="Token name" testId="token-name" flex=1 min-width=0
+                      row
+                        text "Access"
+                        select value=tokenAccess change=setTokenAccess aria-label="Access" testId="token-access"
+                          option "Agent: read and edit" value="agent"
+                          option "Device: everything" value="full"
+                      button press=mint disabled=(tokenName.trim() == "" or pending(minted)) testId="token-create"
+                        text (pending(minted) ? "Creating…" : "Create Token") flex=1
+                      if mintError != "" and not pending(minted)
+                        row
+                          text mintError font="-exact-footnote" color="waits" testId="token-error"
+                      footer
+                        text "An agent token can list and edit applications, change statuses and add rounds, but can’t delete anything. A device token, for your own phone app or scripts, can do everything the web app can."
+                    if shownToken != ""
+                      section
+                        header
+                          text `Token for “${shownTokenName}”`
+                        row padding-top=10 padding-bottom=10
+                          text shownToken flex=1 min-width=0 user-select="text" testId="token-value" font-family="monospace"
+                        button press=dismissToken testId="token-done"
+                          text "Done" flex=1
+                        footer
+                          text "Copy it now. It won’t be shown again; if you lose it, revoke it and make another."
+                    section
+                      header
+                        text `Tokens · ${tokens.length}`
+                      for t in tokens key=t.id
+                        row testId=`token-${t.id}`
+                          column flex=1 min-width=0 gap=2
+                            text t.name
+                            text `…${t.hint} · ${t.access == "full" ? "device" : clientLabel(t.client)} · created ${formatDate(t.createdMs, offset, "month-day")} · ${t.usedMs > 0 ? `used ${formatDate(t.usedMs, offset, "month-day")}` : "never used"}${t.current ? " · this device" : ""}` font="-exact-subheadline" color="-exact-secondary-label"
+                          if not t.current
+                            // exact-accept lower-row-delete-button
+                            button press=askRevoke(t.id) destructive=true aria-label=`Revoke ${t.name}` testId=`revoke-${t.id}`
+                              text "Revoke"
+                      if revokeError != ""
+                        row
+                          text revokeError font="-exact-footnote" color="waits" testId="revoke-error"
+              if e.name == "import"
+                column navigationKey=`${e.id}` navigationScroll="import" position="absolute" inset=0
+                  display="flex" flex-direction="column"
+                  header display="flex" align-items="center" padding="8px 16px"
+                    text "Import" role="heading" aria-level=2 testId="import-title"
+                  list id="import" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                    section
+                      header
+                        text "From Google Takeout"
+                      row
+                        text "In Google Takeout, keep only Mail selected (to make it smaller, pick just your Inbox). Export, download the archive, unzip it, and choose the file that ends in .mbox. We’ll look at emails from the start date on. Only job emails are sent to your server." flex=1 min-width=0 font="-exact-subheadline" color="-exact-secondary-label"
+                    section
+                      row
+                        input type="file" id="mbox" change=pickedMbox aria-label="Choose the .mbox file" testId="mbox" flex=1 min-width=0
+                      row
+                        text "Job search started"
+                        input type="date" value=mboxSince change=setSince aria-label="Job search started" testId="import-since"
+                      footer
+                        text (mboxName == "" ? "Choose the file from your Takeout download first." : mboxName) testId="import-file"
+                    section
+                      button press=runImport disabled=(mboxPath == "" or mboxSince == "" or pending(imported)) testId="import-run"
+                        text (pending(imported) ? "Importing…" : "Import Past Emails") flex=1
+                    if pending(imported)
+                      section
+                        row
+                          progress aria-label="Importing" testId="import-progress"
+                          text "Reading the file and adding job emails…" color="-exact-secondary-label"
+                    else if importResult.error != ""
+                      section
+                        row
+                          text importResult.error font="-exact-footnote" color="waits" flex=1 min-width=0 testId="import-error"
+                    else if importResult.read > 0
+                      section
+                        row
+                          text `Done. Checked ${plural(importResult.read, "email", "emails")}, found ${plural(importResult.found, "job email", "job emails")}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
+              if e.name == "start"
+                StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
+              if e.name == "connect"
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
+                  header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+                    button id="back" press=back aria-label="Cancel" testId="connect-cancel"
+                      image "symbol:close"
+                    text "Server" role="heading"
+                    button press=connect buttonStyle="bordered-prominent" aria-label="Connect" testId="connect-save"
+                      disabled=(draftServer.trim() == "" or draftToken.trim() == "" or pending(connected))
+                      image "symbol:checkmark"
+                  list id="connect-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                    section
+                      row
+                        input value=draftServer input=editServer placeholder="https://your-mac.tailnet.ts.net" aria-label="Server address"
+                          autofocus=true testId="server" flex=1 min-width=0
+                      row
+                        column flex=1 min-width=0 gap=4
+                          input type="password" value=draftToken input=editToken submit=connect placeholder="cbk_…" aria-label="Device token"
+                            aria-invalid=(connectError != "") testId="token" flex=1 min-width=0
+                          if connectError != "" and not pending(connected)
+                            text connectError font="-exact-footnote" color="-exact-system-red" testId="connect-error"
+                      footer
+                        text "Make a token with Device access on the tracker’s Agents page, or ask for one on a phone that is already connected."
+      row role="tablist" display=(conn.connected ? "flex" : "none") testId="tabs"
+        button role="tab" aria-controls="panel-home" aria-selected=(nav.tab == "home") press=pick("home") testId="tab-home" flex=1
+          image "symbol:home"
+          text "Home"
+          if questions.length > 0
+            row background-color="badge.waits" border-radius=12
+              text `${questions.length}` font-variant-numeric="tabular-nums" color="ink.on-tile"
+        button role="tab" aria-controls="panel-applications" aria-selected=(nav.tab == "applications") press=pick("applications") testId="tab-applications" flex=1
+          image "symbol:list"
+          text "Applications"
+        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1
+          image "symbol:history"
+          text "Activity"
+          if unread > 0
+            row background-color="badge.new" border-radius=12
+              text `${unread}` font-variant-numeric="tabular-nums" color="ink.on-tile"
+        button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents") testId="tab-agents" flex=1
+          image "symbol:sparkles"
+          text "Agents"
       dialog id="remove" role="alertdialog" aria-label=`Delete ${current(detail) ? detail.company : "application"}?`
         text "This removes the application, its interview rounds and its history. It can’t be undone."
         button press=remove destructive=true commandfor="remove" command="close" testId="remove-confirm"
@@ -831,7 +1471,6 @@ component App
           text "Revoke"
         button commandfor="revoke" command="close" testId="revoke-cancel"
           text "Keep It"
-
 // The fields of an application: the sheet for a new one and for an edit.
 component ApplicationForm
   props
@@ -850,6 +1489,7 @@ component ApplicationForm
   state jobUrl = initial.jobUrl
   state domain = initial.companyDomain
   state notes = initial.notes
+  state salary = initial.salary
   state day = initial.appliedDay
   derive hint = busy ? "" : company.trim() == "" ? "Enter the company to save." : role.trim() == "" ? "Enter the role to save." : day == "" ? "Choose the day you applied." : ""
   action editCompany(v: string)
@@ -866,11 +1506,13 @@ component ApplicationForm
     domain = v
   action editNotes(v: string)
     notes = v
+  action editSalary(v: string)
+    salary = v
   action setDay(v: string)
     day = v
   action submit
     if hint == "" and not busy
-      save(company, role, status, location, jobUrl, domain, notes, day)
+      save(company, role, status, location, jobUrl, domain, notes, salary, day)
   view
     column navigationKey=`${route}` navigationPresentation="modal" navigationScroll=`${prefix}-form` position="absolute" inset=0
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -904,6 +1546,8 @@ component ApplicationForm
             input value=jobUrl input=editUrl placeholder="Job posting URL" aria-label="Job posting URL" inputmode="url" autocapitalize="none" autocorrect="off" testId=`${prefix}-url` flex=1 min-width=0
           row
             input value=domain input=editDomain placeholder="Email domain, such as acme.com" aria-label="Email domain" autocapitalize="none" autocorrect="off" testId=`${prefix}-domain` flex=1 min-width=0
+          row
+            input value=salary input=editSalary placeholder="Salary, such as £130–140k" aria-label="Salary" testId=`${prefix}-salary` flex=1 min-width=0
           footer
             text "The email domain helps match their emails later."
         section
@@ -914,7 +1558,7 @@ component ApplicationForm
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId=`${prefix}-error`
+              text error font="-exact-footnote" color="waits" testId=`${prefix}-error`
 
 // One interview round: kind, outcome, when and notes. An existing round can be removed.
 component RoundForm
@@ -977,7 +1621,7 @@ component RoundForm
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="round-error"
+              text error font="-exact-footnote" color="waits" testId="round-error"
         if canDelete and initial.id != ""
           section
             button press=askRemove destructive=true testId="round-delete"
@@ -1027,7 +1671,7 @@ component MergeSheet
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="merge-error"
+              text error font="-exact-footnote" color="waits" testId="merge-error"
 
 // When the job search started: the server reads the mailbox from this day on.
 component StartSheet
@@ -1077,4 +1721,111 @@ component StartSheet
         if error != "" and not busy
           section
             row
-              text error font="-exact-footnote" color="-exact-system-orange" testId="start-error"
+              text error font="-exact-footnote" color="waits" testId="start-error"
+
+// The welcome before this phone is connected: the design's three promises and one way in.
+component Welcome
+  props
+    connect: action
+  view
+    scroll flex=1 min-height=0 testId="welcome"
+      column gap=24 padding="24px 24px 48px" max-width="30rem" margin="0 auto"
+        row width="3.5rem" height="3.5rem" border-radius=14 background-color="tile.created" align-items="center" justify-content="center"
+          text "C" font="-exact-title1" font-weight=700 color="ink.on-tile"
+        text "Your job search, kept by your inbox." role="heading" aria-level=2 font="-exact-title1" font-weight=700 testId="welcome-title"
+        column gap=18
+          Promise(symbol="symbol:mail", title="Tracks itself", body="Applications, interviews and rejections are read from your inbox.")
+          Promise(symbol="symbol:info", title="Asks when unsure", body="One tap to answer. Nothing changes behind your back.")
+          Promise(symbol="symbol:sparkles", title="Works with your agents", body="Claude, ChatGPT and other MCP apps can read and update it.")
+        button press=connect buttonStyle="filled" testId="connect-first"
+          text "Connect to Your Tracker"
+        text "Callback reads job emails only and never sends from your account. Connect with your server’s address and a device token." font="-exact-footnote" color="-exact-secondary-label" text-align="center"
+
+component Promise
+  props
+    symbol: string
+    title: string
+    body: string
+  view
+    row gap=14 align-items="flex-start" flex-wrap="wrap"
+      row width="2.25rem" height="2.25rem" border-radius=9 background-color="-exact-secondary-background" align-items="center" justify-content="center"
+        image symbol aria-hidden=true color="-exact-system-blue"
+      column flex=1 flex-basis="14rem" min-width=0 gap=2
+        text title font="-exact-headline"
+        text body color="-exact-secondary-label"
+
+// A coloured square with the symbol of what happened: one colour per kind of change.
+component Tile
+  props
+    kind: string
+  view
+    row width="2rem" height="2rem" border-radius=8 background-color=tileColor(kind) align-items="center" justify-content="center" flex-shrink=0 aria-hidden=true
+      image tileSymbol(kind) color="ink.on-tile" font="-exact-subheadline"
+
+// "THU / 11": the day of a round or a deadline.
+component DateTile
+  props
+    ms: number
+    offset: number
+  view
+    column width="2.75rem" align-items="center" flex-shrink=0 aria-hidden=true
+      text formatDate(ms, offset, "weekday-short").toUpperCase() font="-exact-caption2" color="-exact-system-blue"
+      text dayNum(ms, offset) font="-exact-title2" font-variant-numeric="tabular-nums"
+
+// The phrase that mattered, highlighted in its sentence.
+component Quote
+  props
+    before: string
+    hit: string
+    after: string
+  view
+    text font="-exact-subheadline" color="-exact-label" testId="quote"
+      text `“${before}`
+      text hit font-weight=600 background-color="hit" testId="quote-hit"
+      text `${after}”`
+
+// The next thing that isn't an interview: an offer deadline, a take-home due, a nudge.
+component FollowUpSheet
+  props
+    route: number
+    initialLabel: string
+    initialWhen: string
+    save: action
+    clear: action
+    cancel: action
+    error: string
+    busy: bool
+  state label = initialLabel
+  state at = initialWhen
+  action editLabel(v: string)
+    label = v
+  action setAt(v: string)
+    at = v
+  action submit
+    if at != "" and not busy
+      save(at, label)
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll="follow-up-form" position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId="follow-up-cancel"
+          image "symbol:close"
+        text "Follow-up" role="heading"
+        button press=submit buttonStyle="bordered-prominent" aria-label="Save" testId="follow-up-save" disabled=(at == "" or busy)
+          image "symbol:checkmark"
+      list id="follow-up-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=label input=editLabel submit=submit placeholder="Offer deadline, take-home due…" aria-label="What it is" testId="follow-up-text" flex=1 min-width=0
+          row
+            text "When"
+            input type="datetime-local" value=at change=setAt aria-label="When" testId="follow-up-when"
+          footer
+            text "It shows under Coming up on Home until it passes."
+        if initialWhen != ""
+          section
+            button press=clear destructive=true disabled=busy testId="follow-up-clear"
+              text "Clear Follow-up"
+        if error != "" and not busy
+          section
+            row
+              text error font="-exact-footnote" color="waits" testId="follow-up-error"
