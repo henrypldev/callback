@@ -75,7 +75,7 @@ export function nextRound<I extends { outcome: string; scheduledAt: Date | null 
     .flatMap((i) =>
       i.outcome === 'scheduled' && i.scheduledAt && i.scheduledAt >= now ? [{ ...i, at: i.scheduledAt }] : [],
     )
-    .toSorted((a, b) => a.at.getTime() - b.at.getTime())[0]
+    .sort((a, b) => a.at.getTime() - b.at.getTime())[0]
 }
 
 const startOfToday = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -94,7 +94,7 @@ export function grouped(apps: ReadonlyArray<ApplicationSummary>) {
   return GROUP_ORDER.flatMap((group) => {
     const inGroup = apps
       .filter((a) => PIPELINE_GROUP_OF[a.status] === group)
-      .toSorted((a, b) => changedAt(b).getTime() - changedAt(a).getTime())
+      .sort((a, b) => changedAt(b).getTime() - changedAt(a).getTime())
     return inGroup.length > 0 ? [{ group, apps: inGroup }] : []
   })
 }
@@ -144,12 +144,12 @@ export function comingUp(apps: ReadonlyArray<ApplicationSummary>, now: Date): Ar
       },
     ]
   })
-  return [...rounds, ...followUps].toSorted((a, b) => a.at.getTime() - b.at.getTime())
+  return [...rounds, ...followUps].sort((a, b) => a.at.getTime() - b.at.getTime())
 }
 
 /** "Talking · round 2 of 4": the round you're on (the next scheduled, else the last done) of all live rounds. */
 export function roundOf(interviews: ApplicationDetail['interviews']): { round: number; of: number } | null {
-  const live = interviews.filter((i) => i.outcome !== 'cancelled').toSorted((a, b) => a.round - b.round)
+  const live = interviews.filter((i) => i.outcome !== 'cancelled').sort((a, b) => a.round - b.round)
   if (live.length === 0) {
     return null
   }
@@ -230,7 +230,7 @@ export function applicationAsText(app: ApplicationDetail): string {
   if (app.followUpAt) {
     lines.push(`Follow-up: ${app.followUpLabel ?? 'Follow up'} on ${app.followUpAt.toISOString().slice(0, 10)}`)
   }
-  for (const i of app.interviews.toSorted((a, b) => a.round - b.round)) {
+  for (const i of [...app.interviews].sort((a, b) => a.round - b.round)) {
     const at = i.scheduledAt ? ` on ${i.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}` : ''
     lines.push(`Round ${i.round}: ${INTERVIEW_KIND_LABELS[i.kind]}${at} (${i.outcome})`)
   }

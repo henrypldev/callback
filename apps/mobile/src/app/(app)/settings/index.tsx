@@ -19,9 +19,7 @@ export default function Settings() {
   const [confirming, setConfirming] = useState(false)
 
   return (
-    <Screen top testID="settings-screen">
-      <Text variant="pageTitle">Settings</Text>
-
+    <Screen testID="settings-screen">
       <Section title="Mailbox">
         {viewer.mailbox ? (
           <MailboxSettings mailbox={viewer.mailbox} />
