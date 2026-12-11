@@ -100,7 +100,8 @@ export function ApplicationAside({
         <div>
           <dt>Applied</dt>
           <dd>
-            {now ? shortDate(app.appliedAt, now) : ''} {via(app)}
+            {now ? `${shortDate(app.appliedAt, now)} · ` : ''}
+            {via(app)}
           </dd>
         </div>
         {app.salary && (

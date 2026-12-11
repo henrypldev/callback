@@ -252,37 +252,66 @@ function PrepNotes({ notes, now }: { notes: ReadonlyArray<Note>; now: Date | nul
   )
 }
 
-/** Lines starting with "- " or "• " become a list; the rest are paragraphs. */
+type Block = { kind: 'p' | 'ul' | 'ol'; lines: Array<string> }
+
+/** Agents write prep notes in light Markdown: "- " and "1. " lists, **bold**, bare links. Nothing else is interpreted. */
 function NoteBody({ body }: { body: string }) {
-  const blocks: Array<{ list: boolean; lines: Array<string> }> = []
+  const blocks: Array<Block> = []
   for (const raw of body.split('\n')) {
-    const line = raw.trim()
+    const line = raw.trim().replace(/^#+\s*/, '')
     if (line === '') {
       continue
     }
-    const item = /^[-•*]\s+/.test(line)
-    const text = line.replace(/^[-•*]\s+/, '').replace(/^#+\s*/, '')
+    const kind = /^[-•*]\s+/.test(line) ? 'ul' : /^\d+[.)]\s+/.test(line) ? 'ol' : 'p'
+    const text = line.replace(/^([-•*]|\d+[.)])\s+/, '')
     const last = blocks.at(-1)
-    if (last && last.list === item && item) {
+    if (last && kind !== 'p' && last.kind === kind) {
       last.lines.push(text)
     } else {
-      blocks.push({ list: item, lines: [text] })
+      blocks.push({ kind, lines: [text] })
     }
   }
   return (
     <div className="cb-prep__body">
-      {blocks.map((block, i) =>
-        block.list ? (
-          <ul key={i}>
+      {blocks.map((block, i) => {
+        if (block.kind === 'p') {
+          return (
+            <p key={i}>
+              <Inline text={block.lines[0] ?? ''} />
+            </p>
+          )
+        }
+        const List = block.kind
+        return (
+          <List key={i}>
             {block.lines.map((line, j) => (
-              <li key={j}>{line}</li>
+              <li key={j}>
+                <Inline text={line} />
+              </li>
             ))}
-          </ul>
+          </List>
+        )
+      })}
+    </div>
+  )
+}
+
+/** **bold** and http(s) links inside one line. */
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*]+\*\*|https?:\/\/\S+)/).map((part, i) =>
+        part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+          <strong key={i}>{part.slice(2, -2)}</strong>
+        ) : /^https?:\/\//.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noreferrer" className="cb-link">
+            {part.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}
+          </a>
         ) : (
-          <p key={i}>{block.lines[0]}</p>
+          part
         ),
       )}
-    </div>
+    </>
   )
 }
 

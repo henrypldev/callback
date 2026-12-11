@@ -50,7 +50,7 @@ function Home() {
   const today = now ? entries.filter((e) => daysBetween(e.at, now) === 0 && e.change.kind !== 'asked') : []
   const isUnread = useUnreadDots(today)
   const soon = now ? comingUp(apps, now).slice(0, 6) : []
-  const syncing = mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active'
+  const syncing = mailbox?.startDate && !mailbox.caughtUp && mailbox.progress < 1 && mailbox.status === 'active'
 
   async function answer(q: Question, value: QuestionAnswer) {
     await api((c) => c.questions.answer({ params: { id: q.id }, payload: { answer: value } }))

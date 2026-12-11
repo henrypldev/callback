@@ -115,14 +115,25 @@ export function Sidebar({ root, onSearch }: { root: RootData; onSearch: () => vo
           <nav className="cb-nav" aria-label="Connected agents">
             <div className="cb-nav__label">Connected agents</div>
             {agents.map((a) => (
-              <Link key={a.client} to="/agents" className="cb-nav__item cb-nav__item--sm">
+              <Link
+                key={a.client}
+                to="/agents"
+                hash={a.client}
+                activeOptions={{ includeHash: true }}
+                className="cb-nav__item cb-nav__item--sm"
+              >
                 <AgentMark client={a.client} />
                 {a.name}
                 <span className="cb-dot cb-dot--live cb-nav__end" role="img" aria-label="Connected" />
               </Link>
             ))}
             {agent.available && (
-              <Link to="/agents" hash="builtin" className="cb-nav__item cb-nav__item--sm">
+              <Link
+                to="/agents"
+                hash="builtin"
+                activeOptions={{ includeHash: true }}
+                className="cb-nav__item cb-nav__item--sm"
+              >
                 <AgentMark client="callback" />
                 {APP_NAME}
                 <span

@@ -6,6 +6,7 @@ import {
   redirect,
   useLoaderData,
   useRouteContext,
+  useRouterState,
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import type { ReactNode } from 'react'
@@ -75,17 +76,16 @@ function RootDocument({ children }: { children: ReactNode }) {
   useEffect(connectBrowserAgent, [])
   const { viewer } = useRouteContext({ from: '__root__' })
   const root = useLoaderData({ from: '__root__' })
+  const solo = useRouterState({ select: (s) => s.location.pathname === '/onboarding' })
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        {root && viewer ? (
-          <AppFrame root={root}>
-            <Live />
-            {children}
-          </AppFrame>
+        {viewer && <Live />}
+        {root && viewer && !solo ? (
+          <AppFrame root={root}>{children}</AppFrame>
         ) : (
           <main className="app-solo">
             <div className="app-solo__sheet">{children}</div>

@@ -2175,6 +2175,13 @@ html {
       list-style: disc;
       padding-left: 20px;
     }
+    & ol {
+      list-style: decimal;
+      padding-left: 22px;
+    }
+    & strong {
+      font-weight: 600;
+    }
     & li + li {
       margin-top: 4px;
     }
@@ -2267,6 +2274,287 @@ html {
     animation: cb-sweep 0.9s linear infinite;
     pointer-events: none;
   }
+
+  /* Settings rows: a switch on the right. Locked ones are dimmed with a lock. */
+  .cb-setting[data-locked] .cb-row__main {
+    opacity: 0.55;
+  }
+  .cb-setting__lock {
+    display: inline;
+    width: 12px;
+    height: 12px;
+    margin: -2px 5px 0 0;
+    vertical-align: middle;
+  }
+  .cb-switch {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 26px;
+    border-radius: var(--radius-pill);
+    background: var(--switch-off);
+    cursor: pointer;
+    transition: background 0.2s cubic-bezier(0.2, 0, 0, 1);
+    &[data-checked] {
+      background: var(--accent);
+    }
+    &[data-disabled] {
+      opacity: 0.45;
+      cursor: default;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+  .cb-switch__thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-pill);
+    background: #fff;
+    box-shadow: var(--shadow-knob);
+    transition:
+      translate 0.42s cubic-bezier(0.34, 1.36, 0.64, 1),
+      width 0.14s cubic-bezier(0.2, 0, 0, 1);
+    &[data-checked] {
+      translate: 18px 0;
+    }
+  }
+  .cb-switch:active:not([data-disabled]) .cb-switch__thumb {
+    width: 27px;
+    &[data-checked] {
+      translate: 13px 0;
+    }
+  }
+
+  /* Minimum confidence. */
+  .cb-confidence {
+    padding-block: 18px;
+  }
+  .cb-confidence__value {
+    font: 600 15px var(--font-sans);
+    color: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .cb-slider__control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 22px;
+    cursor: pointer;
+  }
+  .cb-slider__track {
+    position: relative;
+    flex: 1;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--switch-off);
+  }
+  .cb-slider__indicator {
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+  }
+  .cb-slider__thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow:
+      var(--shadow-knob),
+      0 0 0 1px var(--border);
+    &:has(:focus-visible) {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  /* Tokens under an agent app. */
+  .cb-tokens {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: var(--space-3) 0 0 60px;
+  }
+  .cb-token {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 10px 14px;
+    border-radius: var(--radius-tile-lg);
+    background: var(--surface-subtle);
+  }
+  .cb-conn__status--muted {
+    color: var(--text-secondary);
+  }
+  .cb-conn[data-working] {
+    position: relative;
+    overflow: hidden;
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(100deg, transparent 30%, var(--accent-tint) 50%, transparent 70%);
+      mix-blend-mode: multiply;
+      transform: translateX(-100%);
+      animation: cb-sweep 0.9s linear infinite;
+      pointer-events: none;
+    }
+  }
+  .cb-disclosure {
+    & > summary {
+      cursor: pointer;
+      font: 500 14px var(--font-sans);
+      color: var(--accent-text);
+      padding: 6px 0;
+    }
+    &[open] > summary {
+      margin-bottom: var(--space-3);
+    }
+  }
+  @media (max-width: 860px) {
+    .cb-tokens {
+      margin-left: 0;
+    }
+    .cb-conn__head {
+      flex-wrap: wrap;
+    }
+  }
+
+  /* Onboarding: a stepper over one card. */
+  .cb-stepper {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    font: 500 14px var(--font-sans);
+    color: var(--text-secondary);
+  }
+  .cb-stepper__step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    & + &::before {
+      content: '';
+      width: 28px;
+      height: 1px;
+      background: var(--border);
+      margin-right: 4px;
+    }
+    &[data-state='current'],
+    &[data-state='done'] {
+      color: var(--ink);
+    }
+  }
+  .cb-stepper__num {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  [data-state='current'] > .cb-stepper__num {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--sheet);
+  }
+  [data-state='done'] > .cb-stepper__num {
+    background: var(--tile-offer-bottom);
+    border-color: transparent;
+    color: var(--on-accent);
+  }
+  .cb-onboard {
+    padding: var(--space-8);
+    border: 1px solid var(--border-group);
+    border-radius: var(--radius-sheet);
+    background: var(--sheet);
+  }
+  .cb-onboard__count {
+    font: 400 18px var(--font-sans);
+    color: var(--text-body-2);
+    & span {
+      font: 500 52px/1.1 var(--font-sans);
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-right: 6px;
+    }
+  }
+  .cb-found__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 10px 0;
+    animation: cb-rise 0.38s cubic-bezier(0.2, 0, 0, 1) both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+    & + & {
+      border-top: 1px solid var(--divider);
+    }
+  }
+  .cb-callout {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 14px var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--warning-tint);
+    font: 400 15px/1.45 var(--font-sans);
+    & b {
+      font-weight: 600;
+    }
+  }
+  .app-solo__sheet:has(.cb-onboard) {
+    background: none;
+    box-shadow: none;
+    padding-inline: 0;
+  }
+
+  /* Phones: an event's Undo and time sit under its text; rows with buttons wrap under their label. */
+  @media (max-width: 560px) {
+    .cb-event {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      column-gap: var(--space-4);
+    }
+    .cb-event__side {
+      grid-column: 2;
+      min-height: 0;
+      margin-top: 8px;
+      &:not(:has(.cb-btn, time)) {
+        position: absolute;
+        right: 0;
+        top: 18px;
+        margin: 0;
+      }
+    }
+    .cb-event {
+      position: relative;
+      padding-right: 14px;
+    }
+    .cb-row__title {
+      white-space: normal;
+    }
+    .cb-setting:has(.cb-btn) {
+      flex-wrap: wrap;
+      & > .cb-row__main {
+        flex-basis: 100%;
+      }
+    }
+    .cb-next {
+      flex-wrap: wrap;
+      & > .cb-btn {
+        width: 100%;
+      }
+    }
+  }
 }
 
 @keyframes cb-rise {
@@ -2301,6 +2589,7 @@ html {
 /* Reduced motion: every movement becomes a 150ms crossfade; the sweep and pulse stop. */
 @media (prefers-reduced-motion: reduce) {
   .cb-feed > li,
+  .cb-found__row,
   .cb-soon > li,
   .cb-table tbody tr,
   .cb-cal,
@@ -2310,6 +2599,7 @@ html {
     animation: cb-fade 150ms both !important;
   }
   .cb-presence::after,
+  .cb-conn[data-working]::after,
   .cb-job[data-working]::after {
     display: none;
   }
