@@ -220,6 +220,30 @@ describe('HTTP API', () => {
     expect(received).toContain('data: {"topic":"applications"}')
   })
 
+  it('lets another origin call with a bearer token (CORS), never with cookies', async () => {
+    const preflight = await handleApi(
+      new Request(`${BASE}/applications`, {
+        method: 'OPTIONS',
+        headers: {
+          origin: 'http://127.0.0.1:5000',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'authorization',
+        },
+      }),
+    )
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    expect(preflight.headers.get('access-control-allow-headers')).toMatch(/authorization/)
+    expect(preflight.headers.get('access-control-allow-credentials')).toBeNull()
+
+    const { token } = await tokenWith('full')
+    const call = await withToken(token, '/applications', {
+      headers: { origin: 'http://127.0.0.1:5000', 'sec-fetch-site': 'cross-site' },
+    })
+    expect(call.status).toBe(200)
+    expect(call.headers.get('access-control-allow-origin')).toBe('*')
+  })
+
   it('serves an OpenAPI document', async () => {
     const response = await handleApi(new Request('http://tracker.test/api/openapi.json'))
     expect(await response.json()).toHaveProperty(['paths', '/api/v1/applications/{id}'])

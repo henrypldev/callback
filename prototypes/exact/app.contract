@@ -1,0 +1,198 @@
+// Callback on Exact: a phone client of the tracker's HTTP API (/api/v1).
+// app.ts answers every source; this file is the view. Three screens: connect
+// (server address and a device token), the application list, and one
+// application with its status and interview rounds. A server-sent event
+// stream (/api/v1/events) bumps `changes`, and the list and detail re-ask
+// when it does, so edits from the web app or the mailbox sync show up live.
+use Badge, EmptyState from "exact:content"
+
+routes nav
+  list "/"
+    detail "/application/:id"
+  connect "/connect"
+
+shape Connection
+  server: string
+  connected: bool
+
+shape Reply
+  ok: bool
+  error: string
+
+shape Changes
+  count: number
+
+shape Row
+  id: string
+  company: string
+  role: string
+  status: string
+  applied: string
+
+shape Round
+  id: string
+  title: string
+  when: string
+  outcome: string
+
+shape Detail
+  id: string
+  company: string
+  role: string
+  status: string
+  applied: string
+  notes: string
+  rounds: Round[]
+
+fn statusLabel(s: string): string = s == "applied" ? "Applied" : s == "interviewing" ? "Interviewing" : s == "offer" ? "Offer" : s == "rejected" ? "Rejected" : "Withdrawn"
+
+component App
+  state draftServer = ""
+  state draftToken = ""
+  state query = ""
+  resource conn = loadConnection() as shape Connection else empty()
+  resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
+  resource apps = loadApplications(conn.server, changes.count) when conn.connected as shape Row[] else empty()
+  resource detail = loadApplication(conn.server, selected, changes.count) when conn.connected and selected != "" as shape Detail else empty()
+  mutation connected as shape Reply refreshes conn then afterConnect
+  mutation disconnected as shape Reply refreshes conn
+  mutation statusSaved as shape Reply queue refreshes apps, detail
+  derive selected = match stack(nav).filter(e => e.name == "detail").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive connectError = match connected { case some(r) => r.error, case none => "" }
+  derive shown = apps.filter(a => a.company.toLowerCase().includes(query.trim().toLowerCase()) or a.role.toLowerCase().includes(query.trim().toLowerCase()))
+
+  action follow(url: string)
+    nav = go(nav, url)
+  action back
+    nav = back(nav)
+  action openConnect
+    draftServer = conn.server
+    draftToken = ""
+    nav = push(nav, "/connect")
+  action editServer(v: string)
+    draftServer = v
+  action editToken(v: string)
+    draftToken = v
+  action search(v: string)
+    query = v
+  action connect
+    if draftServer.trim() != "" and draftToken.trim() != ""
+      send connected = saveConnection(draftServer.trim(), draftToken.trim())
+  action afterConnect
+    if connectError == "" and top(nav).name == "connect"
+      nav = back(nav)
+  action disconnect
+    send disconnected = forgetConnection()
+  action setStatus(id: string, status: string)
+    send statusSaved = saveStatus(conn.server, id, status)
+  action reload
+    refresh apps
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
+      for e in stack(nav) key=e.id
+        if e.name == "list"
+          column navigationKey=`${e.id}` navigationSplit="split" navigationScroll="apps-list" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px"
+              text "Applications" role="heading" aria-level=1 flex=1
+              button press=openConnect aria-label="Server" testId="open-connect"
+                image "symbol:settings"
+              if conn.connected
+                input type="search" value=query input=search placeholder="Search" aria-label="Search applications"
+                  testId="search" width="100%"
+            if not current(conn)
+              progress aria-label="Loading" testId="loading"
+            else if not conn.connected
+              EmptyState(symbol="symbol:link", title="Connect to Your Tracker", message="Add your server’s address and a device token from its Agents page.")
+                button press=openConnect buttonStyle="filled" testId="connect-first"
+                  text "Connect"
+            else if failed(apps)
+              EmptyState(symbol="symbol:alert", title="Can’t Reach the Server", message="Check that it’s running and you’re on your tailnet.")
+                button press=reload testId="retry"
+                  text "Try Again"
+            else if not current(apps)
+              progress aria-label="Loading" testId="loading"
+            else if apps.length == 0
+              EmptyState(symbol="symbol:document", title="No Applications", message="Applications you add on the web or that arrive by email appear here.")
+            else
+              list id="apps-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                section
+                  for a in shown key=a.id
+                    link href=path("detail", a.id) testId=`app-${a.id}`
+                      column flex=1 min-width=0 gap=2
+                        text a.company
+                        text `${a.role} · ${a.applied}` line-clamp=1 color="-exact-secondary-label"
+                      Badge(label=statusLabel(a.status), tint=none)
+                      image "symbol:forward-chevron"
+        if e.name == "detail"
+          column navigationKey=`${e.id}` navigationScroll="detail" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text (current(detail) ? detail.company : "") role="heading" aria-level=2 testId="detail-title"
+            if failed(detail)
+              EmptyState(symbol="symbol:alert", title="Not Found", message="It may have been merged or deleted.")
+            else if not current(detail)
+              progress aria-label="Loading" testId="detail-loading"
+            else
+              list id="detail" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                section
+                  row
+                    text "Role" flex=1
+                    text detail.role testId="detail-role"
+                  row
+                    text "Applied" flex=1
+                    text detail.applied
+                section
+                  header
+                    text "Status"
+                  for s in ["applied", "interviewing", "offer", "rejected", "withdrawn"] key=s
+                    button press=setStatus(detail.id, s) aria-label=statusLabel(s) testId=`status-${s}`
+                      text statusLabel(s) flex=1
+                      if detail.status == s
+                        image "symbol:checkmark" testId="status-current"
+                section
+                  header
+                    text "Interviews"
+                  if detail.rounds.length == 0
+                    row
+                      text "No rounds yet." color="-exact-secondary-label"
+                  for r in detail.rounds key=r.id
+                    row
+                      column flex=1 min-width=0 gap=2
+                        text r.title
+                        if r.when != ""
+                          text r.when color="-exact-secondary-label"
+                      Badge(label=r.outcome, tint=none)
+                if detail.notes != ""
+                  section
+                    header
+                      text "Notes"
+                    row padding-top=10 padding-bottom=10
+                      text detail.notes flex=1 min-width=0
+        if e.name == "connect"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
+            header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+              button id="back" press=back aria-label="Cancel" testId="connect-cancel"
+                image "symbol:close"
+              text "Server" role="heading"
+              button press=connect buttonStyle="bordered-prominent" aria-label="Connect" testId="connect-save"
+                disabled=(draftServer.trim() == "" or draftToken.trim() == "" or pending(connected))
+                image "symbol:checkmark"
+            list id="connect-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  input value=draftServer input=editServer placeholder="https://your-mac.tailnet.ts.net" aria-label="Server address"
+                    autofocus=true testId="server" flex=1 min-width=0
+                row
+                  column flex=1 min-width=0 gap=4
+                    input type="password" value=draftToken input=editToken submit=connect placeholder="cbk_…" aria-label="Device token"
+                      aria-invalid=(connectError != "") testId="token" flex=1 min-width=0
+                    if connectError != "" and not pending(connected)
+                      text connectError font="-exact-footnote" color="-exact-system-red" testId="connect-error"
+                footer
+                  text "Make a token with Device access on the tracker’s Agents page."
+              if conn.connected
+                section
+                  button press=disconnect destructive=true testId="disconnect"
+                    text "Disconnect"

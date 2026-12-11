@@ -5,5 +5,5 @@
   "singleQuote": true,
   "sortImports": {},
   "sortTailwindcss": {},
-  "ignorePatterns": ["**/routeTree.gen.ts", "**/migrations/**", "bun.lock"]
+  "ignorePatterns": ["**/routeTree.gen.ts", "**/migrations/**", "bun.lock", "prototypes/**"]
 }
