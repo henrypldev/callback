@@ -59,6 +59,7 @@ const waitUntil = async (what, check, ms = 8000) => {
   throw new Error(`timed out: ${what}`);
 };
 const shot = async (name) => {
+  await page.mouse.move(0, 0); // no hover left on the last control tapped
   await sleep(500);
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
