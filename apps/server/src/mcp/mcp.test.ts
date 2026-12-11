@@ -127,6 +127,40 @@ describe('MCP endpoint', () => {
     expect(await res.text()).toContain('job-tracker')
   })
 
+  it('lets the built-in agent in with its own token, as Callback', async () => {
+    const internal = 'cbk_builtin-agent-token-0123456789'
+    await run(
+      Effect.flatMap(Store, (s) =>
+        Effect.flatMap(
+          Effect.promise(() => sha256(internal)),
+          (tokenHash) => s.setBuiltinAgentToken(userId, { tokenHash, hint: '6789' }),
+        ),
+      ),
+    )
+    const app = await run(
+      Effect.flatMap(Store, (s) =>
+        s.createApplication(
+          userId,
+          { company: 'Acme', role: 'Engineer', status: 'applied', appliedAt: new Date() },
+          you,
+        ),
+      ),
+    )
+    const client = new Client({ name: 'callback', version: '1.0.0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(ENDPOINT), {
+        fetch: (input, init) => handleMcp(new Request(input, init)),
+        requestInit: { headers: { authorization: `Bearer ${internal}` } },
+      }),
+    )
+    await data(client, 'add_prep_note', { applicationId: app.id, title: 'Prep notes', body: 'Ask about the team.' })
+    const detail = await run(Effect.flatMap(Store, (s) => s.getApplication(userId, app.id)))
+    expect(detail.prepNotes).toMatchObject([
+      { title: 'Prep notes', author: { kind: 'agent', name: 'Callback', client: 'callback' } },
+    ])
+    await client.close()
+  })
+
   it('lists read and write tools, and no delete', async () => {
     const client = await connect()
     const { tools } = await client.listTools()

@@ -377,6 +377,51 @@ describe('HTTP API', () => {
     expect(call.headers.get('access-control-allow-origin')).toBe('*')
   })
 
+  it('reports the built-in agent off without a credential, and refuses to start a job', async () => {
+    delete process.env.ANTHROPIC_API_KEY
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+    expect(await (await browser('/agent')).json()).toEqual({
+      available: false,
+      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+      model: 'claude-opus-5-5',
+      running: null,
+    })
+    const started = await browser('/agent/runs', {
+      method: 'POST',
+      body: JSON.stringify({ job: 'tidy', applicationId: null }),
+    })
+    expect(started.status).toBe(503)
+    expect(await started.json()).toMatchObject({
+      _tag: 'AgentUnavailable',
+      reason: 'Set ANTHROPIC_API_KEY on the server to turn on the built-in agent.',
+    })
+    // A job about an application must name one.
+    const missing = await browser('/agent/runs', {
+      method: 'POST',
+      body: JSON.stringify({ job: 'prep_notes', applicationId: null }),
+    })
+    expect(missing.status).toBe(400)
+    expect(await (await browser('/agent/runs')).json()).toEqual([])
+    // Agents can't start the built-in one.
+    const { token } = await tokenWith('agent')
+    expect((await withToken(token, '/agent')).status).toBe(403)
+  })
+
+  it('keeps the built-in agent’s token out of the token list', async () => {
+    await run(Effect.flatMap(Store, (s) => s.setBuiltinAgentToken(ownerId, { tokenHash: 'x', hint: 'xxxx' })))
+    await tokenWith('full')
+    const listed = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ client: Schema.String })))(
+      await (await browser('/tokens')).json(),
+    )
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.map((t) => t.client)).not.toContain('callback')
+    const created = await browser('/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Fake', access: 'agent', client: 'callback' }),
+    })
+    expect(created.status).toBe(400)
+  })
+
   it('serves an OpenAPI document', async () => {
     const response = await handleApi(new Request('http://tracker.test/api/openapi.json'))
     expect(await response.json()).toHaveProperty(['paths', '/api/v1/applications/{id}'])

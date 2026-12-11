@@ -4,6 +4,7 @@ import { Effect, Layer, Stream } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 
+import { agentStatus, startAgentJob } from '../agent'
 import { secretsMatch } from '../auth/crypto'
 import { ensureOwner, passwordRequired } from '../auth/owner'
 import { SESSION_COOKIE, createSession, deleteSession } from '../auth/session'
@@ -282,6 +283,20 @@ const InterviewsLive = HttpApiBuilder.group(Api, 'interviews', (handlers) =>
     ),
 )
 
+const AgentLive = HttpApiBuilder.group(Api, 'agent', (handlers) =>
+  handlers
+    .handle('status', () => Effect.flatMap(userId, agentStatus).pipe(Effect.orDie))
+    .handle('runs', ({ query }) =>
+      Effect.gen(function* () {
+        const store = yield* Store
+        return yield* store.listAgentRuns(yield* userId, { applicationId: query.applicationId, limit: 50 })
+      }).pipe(Effect.orDie),
+    )
+    .handle('run', ({ payload }) =>
+      Effect.flatMap(userId, (id) => startAgentJob(id, payload)).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    ),
+)
+
 const MailboxLive = HttpApiBuilder.group(Api, 'mailbox', (handlers) =>
   handlers
     .handle('start', ({ payload }) =>
@@ -332,6 +347,7 @@ export const HandlersLive = Layer.mergeAll(
   ContactsLive,
   ActivityLive,
   QuestionsLive,
+  AgentLive,
   MailboxLive,
   TokensLive,
   EventsLive,
