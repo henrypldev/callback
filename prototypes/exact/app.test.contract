@@ -1,0 +1,13 @@
+answer source loadConnection with {"server": "http://127.0.0.1:4799", "connected": true}
+
+test "the change feed reopens after it ends, and the list asks again"
+  clock until state changes.count == 1 within 15000
+  expect state apps.length == 1
+  expect state changes.down == false
+  clock until state changes.down == true within 5000
+  expect text "reconnecting" == "Reconnecting…"
+  clock +500
+  expect state changes.down == true
+  clock +500
+  clock until state changes.down == false within 15000
+  expect state apps.length == 2
