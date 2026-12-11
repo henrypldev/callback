@@ -11,9 +11,9 @@ import {
   QuestionNotFound,
   WrongPassword,
 } from './errors'
+import type { Actor } from './models'
 import {
   ActivityEntry,
-  Actor,
   AgentClient,
   AgentToken,
   Application,
@@ -60,9 +60,7 @@ const OptionalText = Schema.NullOr(Schema.String)
 export class CurrentUser extends Context.Service<
   CurrentUser,
   { user: User; access: typeof TokenAccess.Type; actor: typeof Actor.Type }
->()(
-  'job-tracker/contracts/api/CurrentUser',
-) {}
+>()('job-tracker/contracts/api/CurrentUser') {}
 
 /** Every group but `session` sits behind this. */
 export class Authenticated extends HttpApiMiddleware.Service<Authenticated, { provides: CurrentUser }>()(
@@ -206,7 +204,14 @@ export const SearchResults = Schema.Struct({
   ),
 })
 
-export const ChangeTopic = Schema.Literals(['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens'])
+export const ChangeTopic = Schema.Literals([
+  'applications',
+  'activity',
+  'questions',
+  'preferences',
+  'mailbox',
+  'tokens',
+])
 export type ChangeTopic = typeof ChangeTopic.Type
 
 // Endpoints
@@ -304,7 +309,9 @@ export class ActivityGroup extends HttpApiGroup.make('activity')
     HttpApiEndpoint.get('list', '/', {
       query: {
         before: Schema.optional(Schema.Date),
-        limit: Schema.optional(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 200 }))),
+        limit: Schema.optional(
+          Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 200 })),
+        ),
         applicationId: Schema.optional(Id),
       },
       success: ActivityPage,

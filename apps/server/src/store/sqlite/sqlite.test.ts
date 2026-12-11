@@ -3,6 +3,9 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 
 import { storeContract } from '../contract'
 import { Store } from '../Store'
+import type { By } from '../Store'
+
+const you: By = { actor: { kind: 'you', via: null } }
 import { testDatabase } from './testing'
 
 storeContract('sqlite', testDatabase)
@@ -20,21 +23,28 @@ it('takes concurrent writes one at a time', async () => {
     Effect.gen(function* () {
       const store = yield* Store
       const me = (yield* store.upsertUser({ email: 'me@example.com', name: null })).id
-      const app = yield* store.createApplication(me, {
-        company: 'Acme',
-        role: 'Engineer',
-        status: 'applied',
-        appliedAt: new Date(),
-      })
+      const app = yield* store.createApplication(
+        me,
+        {
+          company: 'Acme',
+          role: 'Engineer',
+          status: 'applied',
+          appliedAt: new Date(),
+        },
+        you,
+      )
       yield* Effect.all(
         Array.from({ length: 20 }, (_, i) =>
           i % 2
-            ? store.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' })
-            : store.changeStatus(me, {
-                applicationId: app.id,
-                to: i % 4 ? 'interviewing' : 'rejected',
-                source: 'manual',
-              }),
+            ? store.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }, you)
+            : store.changeStatus(
+                me,
+                {
+                  applicationId: app.id,
+                  to: i % 4 ? 'interviewing' : 'rejected',
+                },
+                you,
+              ),
         ),
         { concurrency: 'unbounded' },
       )

@@ -84,7 +84,16 @@ export function likelyDuplicates<T extends DuplicateCandidate>(
 
 type MergeFields = Pick<
   Application,
-  'role' | 'location' | 'jobUrl' | 'notes' | 'appliedAt' | 'lastActivityAt' | 'source'
+  | 'role'
+  | 'location'
+  | 'jobUrl'
+  | 'notes'
+  | 'salary'
+  | 'followUpAt'
+  | 'followUpLabel'
+  | 'appliedAt'
+  | 'lastActivityAt'
+  | 'source'
 >
 
 /**
@@ -100,6 +109,11 @@ export function mergedFields(target: MergeFields, source: MergeFields): MergeFie
     location: target.location ?? source.location,
     jobUrl: target.jobUrl ?? source.jobUrl,
     notes: [target.notes, source.notes].filter(Boolean).join('\n\n') || null,
+    salary: target.salary ?? source.salary,
+    // The follow-up travels as a pair: a date with the other one's label would mean nothing.
+    ...(target.followUpAt || !source.followUpAt
+      ? { followUpAt: target.followUpAt, followUpLabel: target.followUpLabel }
+      : { followUpAt: source.followUpAt, followUpLabel: source.followUpLabel }),
     appliedAt: target.appliedAt < source.appliedAt ? target.appliedAt : source.appliedAt,
     lastActivityAt: target.lastActivityAt > source.lastActivityAt ? target.lastActivityAt : source.lastActivityAt,
     source: target.source === 'manual' || source.source === 'manual' ? 'manual' : 'email',

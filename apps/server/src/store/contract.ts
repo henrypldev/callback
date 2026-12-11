@@ -1,16 +1,25 @@
+import { UNDO_WINDOW_MS } from '@job-tracker/contracts/types'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import type { EmailPlan } from '@job-tracker/domain/emailPlan'
+import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { Effect } from 'effect'
 import type { Layer } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { Store } from './Store'
-import type { NewEmail, StoreShape } from './Store'
+import type { By, NewEmail, NewQuestion, StoreShape } from './Store'
 
 type Setup = { layer: Layer.Layer<Store>; reset: () => Promise<void>; close: () => void | Promise<void> }
 type RecordPlan = Extract<EmailPlan, { kind: 'record' }>
 
 const profile = (who: string) => ({ email: `${who}@example.com`, name: who })
+
+const you: By = { actor: { kind: 'you', via: null } }
+const claude: By = {
+  actor: { kind: 'agent', name: 'Claude', client: 'claude', tokenId: null },
+  confidence: 0.95,
+  evidence: { emailId: null, from: null, before: '', hit: 'Confirmed for Thursday', after: '' },
+}
 
 const base = {
   company: 'Acme',
@@ -40,6 +49,8 @@ const plan = (overrides: Partial<RecordPlan>): RecordPlan => ({
   target: { kind: 'none' },
   statusIntent: null,
   interviewKind: null,
+  question: null,
+  evidence: null,
   ...overrides,
 })
 
@@ -69,36 +80,68 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
         }).pipe(Effect.provide(ctx.layer)),
       )
 
-    it('creates an application with an initial status event', async () => {
-      const app = await run((s) => s.createApplication(me, { ...base, companyDomain: 'acme.com' }))
+    const entries = async (applicationId?: string) =>
+      (await run((s) => s.listActivity(me, { limit: 50, applicationId }, new Date()))).entries
+    const undo = (id: string, now = new Date()) => run((s) => s.undoActivity(me, id, you, now))
+    const latest = async (applicationId: string) => {
+      const [entry] = (await run((s) => s.listActivity(me, { limit: 1, applicationId }, new Date()))).entries
+      if (!entry) {
+        throw new Error('expected an activity entry')
+      }
+      return entry
+    }
+    const ask = (overrides: Partial<NewQuestion> = {}) =>
+      run((s) =>
+        s.askQuestion(me, {
+          applicationId: null,
+          company: 'Vercel',
+          role: null,
+          askedBy: claude.actor,
+          text: 'Did you apply to Vercel?',
+          yesLabel: 'Add it',
+          noLabel: 'Ignore',
+          proposal: { kind: 'none' },
+          alsoInChat: true,
+          confidence: 0.71,
+          evidence: null,
+          ...overrides,
+        }),
+      )
+
+    it('creates an application and logs who added it', async () => {
+      const app = await run((s) => s.createApplication(me, { ...base, companyDomain: 'acme.com' }, you))
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.company).toBe('Acme')
       expect(detail.companyDomain).toBe('acme.com')
       expect(detail.source).toBe('manual')
-      expect(detail.statusEvents).toHaveLength(1)
-      expect(detail.statusEvents[0]).toMatchObject({ fromStatus: null, toStatus: 'applied', source: 'manual' })
+      expect(detail.activity).toMatchObject([
+        { actor: { kind: 'you', via: null }, change: { kind: 'created', status: 'applied' }, company: 'Acme' },
+      ])
     })
 
     it('changes status once and logs the transition', async () => {
-      const app = await run((s) => s.createApplication(me, base))
-      const reject = { applicationId: app.id, to: 'rejected' as const, source: 'manual' as const }
-      expect(await run((s) => s.changeStatus(me, reject))).toEqual({ from: 'applied' })
-      expect(await run((s) => s.changeStatus(me, reject))).toBeNull()
+      const app = await run((s) => s.createApplication(me, base, you))
+      const reject = { applicationId: app.id, to: 'rejected' as const }
+      expect(await run((s) => s.changeStatus(me, reject, you))).toEqual({ from: 'applied' })
+      expect(await run((s) => s.changeStatus(me, reject, you))).toBeNull()
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.status).toBe('rejected')
-      expect(detail.statusEvents).toHaveLength(2)
+      expect(detail.activity.map((e) => e.change)).toEqual([
+        { kind: 'status', from: 'applied', to: 'rejected' },
+        { kind: 'created', status: 'applied' },
+      ])
     })
 
     it('numbers interview rounds sequentially', async () => {
-      const app = await run((s) => s.createApplication(me, base))
+      const app = await run((s) => s.createApplication(me, base, you))
       const r1 = await run((s) =>
-        s.addInterview(me, { applicationId: app.id, kind: 'recruiter_screen', outcome: 'scheduled' }),
+        s.addInterview(me, { applicationId: app.id, kind: 'recruiter_screen', outcome: 'scheduled' }, you),
       )
       const r2 = await run((s) =>
-        s.addInterview(me, { applicationId: app.id, kind: 'technical', outcome: 'scheduled' }),
+        s.addInterview(me, { applicationId: app.id, kind: 'technical', outcome: 'scheduled' }, you),
       )
       expect([r1.round, r2.round]).toEqual([1, 2])
-      await run((s) => s.updateInterview(me, r1.id, { outcome: 'completed' }))
+      await run((s) => s.updateInterview(me, r1.id, { outcome: 'completed' }, you))
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.interviews.map((i) => [i.round, i.outcome])).toEqual([
         [1, 'completed'],
@@ -107,23 +150,27 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('keeps each person’s data to themselves', async () => {
-      const app = await run((s) => s.createApplication(me, base))
-      const round = await run((s) => s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }))
+      const app = await run((s) => s.createApplication(me, base, you))
+      const round = await run((s) =>
+        s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }, you),
+      )
       const other = (await run((s) => s.upsertUser(profile('other')))).id
 
       expect(await run((s) => s.listApplications(other))).toHaveLength(0)
       await expect(run((s) => s.getApplication(other, app.id))).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
-      await expect(run((s) => s.updateApplication(other, app.id, { role: 'x' }))).rejects.toMatchObject({
+      await expect(run((s) => s.updateApplication(other, app.id, { role: 'x' }, you))).rejects.toMatchObject({
         _tag: 'ApplicationNotFound',
       })
       await expect(
-        run((s) => s.changeStatus(other, { applicationId: app.id, to: 'rejected', source: 'manual' })),
+        run((s) => s.changeStatus(other, { applicationId: app.id, to: 'rejected' }, you)),
       ).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
-      await expect(run((s) => s.updateInterview(other, round.id, { outcome: 'cancelled' }))).rejects.toMatchObject({
-        _tag: 'InterviewNotFound',
-      })
+      await expect(run((s) => s.updateInterview(other, round.id, { outcome: 'cancelled' }, you))).rejects.toMatchObject(
+        {
+          _tag: 'InterviewNotFound',
+        },
+      )
       await run((s) => s.deleteInterview(other, round.id))
-      await run((s) => s.deleteApplication(other, app.id))
+      await run((s) => s.deleteApplication(other, app.id, you))
 
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.role).toBe(base.role)
@@ -132,8 +179,8 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('merges a duplicate: history moves over, the status follows the email rules, the name is remembered', async () => {
-      const kept = await run((s) => s.createApplication(me, { ...base, status: 'interviewing', notes: 'Kept' }))
-      await run((s) => s.addInterview(me, { applicationId: kept.id, kind: 'technical', outcome: 'completed' }))
+      const kept = await run((s) => s.createApplication(me, { ...base, status: 'interviewing', notes: 'Kept' }, you))
+      await run((s) => s.addInterview(me, { applicationId: kept.id, kind: 'technical', outcome: 'completed' }, you))
       const created = await run((s) =>
         s.applyEmail(
           me,
@@ -155,15 +202,19 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
         throw new Error('expected the email to create an application')
       }
       await run((s) =>
-        s.addInterview(me, {
-          applicationId: dupeId,
-          kind: 'recruiter_screen',
-          outcome: 'completed',
-          scheduledAt: new Date('2026-11-21T12:00:00Z'),
-        }),
+        s.addInterview(
+          me,
+          {
+            applicationId: dupeId,
+            kind: 'recruiter_screen',
+            outcome: 'completed',
+            scheduledAt: new Date('2026-11-21T12:00:00Z'),
+          },
+          you,
+        ),
       )
 
-      await run((s) => s.mergeApplications(me, dupeId, kept.id))
+      await run((s) => s.mergeApplications(me, dupeId, kept.id, you))
 
       await expect(run((s) => s.getApplication(me, dupeId))).rejects.toMatchObject({
         _tag: 'ApplicationNotFound',
@@ -172,11 +223,13 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       // The rejection email is older than the hand-made row, and still decides the status.
       expect(merged).toMatchObject({ status: 'rejected', companyDomain: null, notes: 'Kept' })
       expect(merged.emails).toHaveLength(1)
-      expect(merged.statusEvents.map((e) => [e.toStatus, e.source])).toEqual([
-        ['rejected', 'manual'],
-        ['interviewing', 'manual'],
-        ['rejected', 'email'],
+      const statuses = merged.activity.filter((e) => e.change.kind === 'status' || e.change.kind === 'created')
+      expect(statuses.map((e) => [e.change, e.actor.kind])).toEqual([
+        [{ kind: 'status', from: 'interviewing', to: 'rejected' }, 'you'],
+        [{ kind: 'created', status: 'interviewing' }, 'you'],
+        [{ kind: 'created', status: 'rejected' }, 'inbox'],
       ])
+      expect(merged.activity[1]?.change).toEqual({ kind: 'merged', company: 'Acme Robotics', role: 'Mobile Engineer' })
       // The screen was scheduled before the round added today, so it's round 1.
       expect(merged.interviews.map((i) => [i.round, i.kind])).toEqual([
         [1, 'recruiter_screen'],
@@ -188,32 +241,32 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('follows earlier links when the merged-into application is merged again', async () => {
-      const a = await run((s) => s.createApplication(me, { ...base, company: 'Acme Robotics' }))
-      const b = await run((s) => s.createApplication(me, { ...base, company: 'Acme Inc' }))
-      const c = await run((s) => s.createApplication(me, { ...base, company: 'Acme Corporation' }))
-      await run((s) => s.mergeApplications(me, a.id, b.id))
-      await run((s) => s.mergeApplications(me, b.id, c.id))
+      const a = await run((s) => s.createApplication(me, { ...base, company: 'Acme Robotics' }, you))
+      const b = await run((s) => s.createApplication(me, { ...base, company: 'Acme Inc' }, you))
+      const c = await run((s) => s.createApplication(me, { ...base, company: 'Acme Corporation' }, you))
+      await run((s) => s.mergeApplications(me, a.id, b.id, you))
+      await run((s) => s.mergeApplications(me, b.id, c.id, you))
       const aliases = await run((s) => s.listCompanyAliases(me))
       // "Acme Inc" and "Acme Corporation" share a key, so only Robotics needs a link.
       expect(aliases).toEqual([{ key: 'acmerobotics', label: 'Acme Robotics', company: 'Acme Corporation' }])
     })
 
     it('won’t merge someone else’s application', async () => {
-      const mine = await run((s) => s.createApplication(me, base))
+      const mine = await run((s) => s.createApplication(me, base, you))
       const other = (await run((s) => s.upsertUser(profile('other')))).id
-      const theirs = await run((s) => s.createApplication(other, base))
-      await expect(run((s) => s.mergeApplications(me, theirs.id, mine.id))).rejects.toMatchObject({
+      const theirs = await run((s) => s.createApplication(other, base, you))
+      await expect(run((s) => s.mergeApplications(me, theirs.id, mine.id, you))).rejects.toMatchObject({
         _tag: 'ApplicationNotFound',
       })
-      await expect(run((s) => s.mergeApplications(other, mine.id, theirs.id))).rejects.toMatchObject({
+      await expect(run((s) => s.mergeApplications(other, mine.id, theirs.id, you))).rejects.toMatchObject({
         _tag: 'ApplicationNotFound',
       })
       expect(await run((s) => s.listApplications(other))).toHaveLength(1)
     })
 
     it('lists applications of any status for matching', async () => {
-      await run((s) => s.createApplication(me, base))
-      await run((s) => s.createApplication(me, { ...base, company: 'Gone', status: 'rejected' }))
+      await run((s) => s.createApplication(me, base, you))
+      await run((s) => s.createApplication(me, { ...base, company: 'Gone', status: 'rejected' }, you))
       const all = await run((s) => s.listApplicationsForMatching(me))
       expect(all.map((a) => a.company).sort()).toEqual(['Acme', 'Gone'])
     })
@@ -246,11 +299,11 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       expect(app?.lastActivityAt.toISOString()).toBe('2026-11-25T12:00:00.000Z')
       const detail = await run((s) => s.getApplication(me, app?.id ?? ''))
       expect(detail.emails).toHaveLength(1)
-      expect(detail.statusEvents[0]).toMatchObject({ source: 'email', toStatus: 'applied' })
+      expect(detail.activity[0]).toMatchObject({ actor: { kind: 'inbox' }, change: { kind: 'created' } })
     })
 
     it('applies status rules to an existing application inside the transaction', async () => {
-      const app = await run((s) => s.createApplication(me, { ...base, status: 'interviewing' }))
+      const app = await run((s) => s.createApplication(me, { ...base, status: 'interviewing' }, you))
       const existing = { kind: 'existing' as const, applicationId: app.id, role: null }
       const result = await run((s) =>
         s.applyEmail(me, email('m1'), plan({ target: existing, statusIntent: 'rejection' })),
@@ -265,11 +318,15 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       const detail = await run((s) => s.getApplication(me, app.id))
       expect(detail.status).toBe('rejected')
       expect(detail.emails).toHaveLength(2)
-      expect(detail.statusEvents[0]).toMatchObject({ source: 'email', fromStatus: 'interviewing' })
+      expect(detail.activity[0]).toMatchObject({
+        actor: { kind: 'inbox' },
+        change: { kind: 'status', from: 'interviewing', to: 'rejected' },
+        confidence: 0.95,
+      })
     })
 
     it('moves appliedAt back when an older confirmation turns up', async () => {
-      const app = await run((s) => s.createApplication(me, base))
+      const app = await run((s) => s.createApplication(me, base, you))
       await run((s) =>
         s.applyEmail(
           me,
@@ -285,7 +342,7 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('adds one interview round per scheduling thread', async () => {
-      const app = await run((s) => s.createApplication(me, base))
+      const app = await run((s) => s.createApplication(me, base, you))
       const invite = (id: string, threadId: string) =>
         run((s) =>
           s.applyEmail(
@@ -390,8 +447,8 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('fills in a role the first email didn’t name, and never overwrites one', async () => {
-      const unknown = await run((s) => s.createApplication(me, { ...base, role: UNKNOWN_ROLE }))
-      const known = await run((s) => s.createApplication(me, { ...base, company: 'Other' }))
+      const unknown = await run((s) => s.createApplication(me, { ...base, role: UNKNOWN_ROLE }, you))
+      const known = await run((s) => s.createApplication(me, { ...base, company: 'Other' }, you))
       for (const app of [unknown, known]) {
         await run((s) =>
           s.applyEmail(
@@ -410,7 +467,7 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       expect(await run((s) => s.rescanMailbox(me, now))).toBe('no_mailbox')
       await run((s) => s.connectMailbox({ userId: me, provider: 'imap', address: 'imap.example.com/me/All' }))
       await run((s) => s.startMailboxSync(me, new Date('2026-09-01T00:00:00Z')))
-      const manual = await run((s) => s.createApplication(me, base))
+      const manual = await run((s) => s.createApplication(me, base, you))
       const target = {
         kind: 'create' as const,
         company: 'Beta',
@@ -451,16 +508,23 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
     })
 
     it('deletes an application with its interviews', async () => {
-      const app = await run((s) => s.createApplication(me, base))
-      await run((s) => s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }))
-      await run((s) => s.deleteApplication(me, app.id))
+      const app = await run((s) => s.createApplication(me, base, you))
+      await run((s) => s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }, you))
+      await run((s) => s.deleteApplication(me, app.id, you))
       await expect(run((s) => s.getApplication(me, app.id))).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
       expect(await run((s) => s.listApplications(me))).toHaveLength(0)
     })
 
     it('finds agent tokens by hash until they are revoked', async () => {
       const token = await run((s) =>
-        s.createAgentToken({ userId: me, name: 'Claude Code', hint: 'abcd', access: 'full', tokenHash: 't1' }),
+        s.createAgentToken({
+          userId: me,
+          name: 'Claude Code',
+          hint: 'abcd',
+          access: 'full',
+          client: 'other',
+          tokenHash: 't1',
+        }),
       )
       expect(token).toMatchObject({ name: 'Claude Code', hint: 'abcd', access: 'full', lastUsedAt: null })
       expect(await run((s) => s.useAgentToken('nope', new Date()))).toBeNull()
@@ -468,8 +532,7 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       const now = new Date('2026-12-10T12:00:00Z')
       expect(await run((s) => s.useAgentToken('t1', now))).toMatchObject({
         user: { id: me },
-        tokenId: token.id,
-        access: 'full',
+        token: { id: token.id, name: 'Claude Code', access: 'full', client: 'other' },
       })
       const [listed] = await run((s) => s.listAgentTokens(me))
       expect(listed?.lastUsedAt?.toISOString()).toBe(now.toISOString())
@@ -483,6 +546,377 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       await run((s) => s.deleteAgentToken(me, token.id))
       expect(await run((s) => s.useAgentToken('t1', now))).toBeNull()
       expect(await run((s) => s.listAgentTokens(me))).toHaveLength(0)
+    })
+    describe('activity', () => {
+      it('logs each change with who made it, how sure and why, and skips edits that change nothing', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.updateApplication(me, app.id, { role: base.role, location: null }, you))
+        await run((s) => s.updateApplication(me, app.id, { role: 'Staff Engineer', salary: '£130k' }, claude))
+        const round = await run((s) =>
+          s.addInterview(
+            me,
+            { applicationId: app.id, kind: 'technical', outcome: 'scheduled', scheduledAt: new Date('2026-12-15') },
+            claude,
+          ),
+        )
+        await run((s) => s.updateInterview(me, round.id, { notes: 'bring laptop' }, you))
+        await run((s) => s.updateInterview(me, round.id, { outcome: 'completed' }, you))
+        await run((s) => s.setFollowUp(me, app.id, { at: new Date('2026-12-20'), label: 'Send thank-you' }, claude))
+        const note = await run((s) => s.addNote(me, app.id, { title: 'Prep', body: 'Read their blog' }, claude))
+        await run((s) => s.addContact(me, app.id, { name: 'Priya', role: 'Recruiter', email: null }, claude))
+
+        expect(note.author).toEqual(claude.actor)
+        const log = await entries(app.id)
+        expect(log.map((e) => [e.change.kind, e.actor.kind])).toEqual([
+          ['contact_added', 'agent'],
+          ['note_added', 'agent'],
+          ['follow_up', 'agent'],
+          ['interview_updated', 'you'],
+          ['interview_added', 'agent'],
+          ['edited', 'agent'],
+          ['created', 'you'],
+        ])
+        expect(log.find((e) => e.change.kind === 'edited')).toMatchObject({
+          confidence: 0.95,
+          evidence: { hit: 'Confirmed for Thursday' },
+          change: {
+            fields: ['role', 'salary'],
+            before: { role: 'Mobile Engineer', salary: null },
+            after: { role: 'Staff Engineer', salary: '£130k' },
+          },
+        })
+        const detail = await run((s) => s.getApplication(me, app.id))
+        expect(detail).toMatchObject({
+          followUpLabel: 'Send thank-you',
+          contacts: [{ name: 'Priya' }],
+          prepNotes: [{ title: 'Prep', author: { kind: 'agent', name: 'Claude' } }],
+        })
+      })
+
+      it('keeps the entries of a deleted application, named', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.deleteApplication(me, app.id, you))
+        expect((await entries()).map((e) => [e.change.kind, e.applicationId, e.company])).toEqual([
+          ['deleted', null, 'Acme'],
+          ['created', null, 'Acme'],
+        ])
+      })
+
+      it('marks changes by others unread until you look', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.changeStatus(me, { applicationId: app.id, to: 'interviewing' }, claude))
+        expect((await entries()).map((e) => e.unread)).toEqual([true, false])
+        await run((s) => s.markActivitySeen(me, new Date(Date.now() + 1000)))
+        expect((await entries()).map((e) => e.unread)).toEqual([false, false])
+      })
+
+      it('pages newest first', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        for (const to of ['interviewing', 'offer', 'rejected'] as const) {
+          await run((s) => s.changeStatus(me, { applicationId: app.id, to }, you))
+        }
+        const first = await run((s) => s.listActivity(me, { limit: 2 }, new Date()))
+        expect(first.entries).toHaveLength(2)
+        const rest = await run((s) =>
+          s.listActivity(me, { limit: 2, before: first.nextBefore ?? undefined }, new Date()),
+        )
+        expect(rest.nextBefore).toBeNull()
+        expect([...first.entries, ...rest.entries].map((e) => e.change.kind)).toEqual([
+          'status',
+          'status',
+          'status',
+          'created',
+        ])
+      })
+    })
+
+    describe('undo', () => {
+      it('puts an agent’s status change back, and logs the reversal as yours', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.changeStatus(me, { applicationId: app.id, to: 'rejected' }, claude))
+        const entry = await latest(app.id)
+        expect(entry).toMatchObject({ undoable: true })
+        await undo(entry.id)
+        const detail = await run((s) => s.getApplication(me, app.id))
+        expect(detail.status).toBe('applied')
+        expect(detail.activity.map((e) => [e.change.kind, e.actor.kind, e.undoneAt !== null, e.undoable])).toEqual([
+          ['status', 'you', false, false],
+          ['status', 'agent', true, false],
+          ['created', 'you', false, false],
+        ])
+        await expect(undo(entry.id)).rejects.toMatchObject({ _tag: 'CannotUndo', reason: 'Already undone.' })
+      })
+
+      it('won’t undo what has changed again since, what you did, or what is too old', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) => s.changeStatus(me, { applicationId: app.id, to: 'interviewing' }, claude))
+        const agentEntry = await latest(app.id)
+        await run((s) => s.changeStatus(me, { applicationId: app.id, to: 'offer' }, you))
+        const yourEntry = await latest(app.id)
+        await expect(undo(agentEntry.id)).rejects.toMatchObject({ reason: 'It has changed again since.' })
+        await expect(undo(yourEntry.id)).rejects.toMatchObject({ _tag: 'CannotUndo' })
+        const later = new Date(Date.now() + UNDO_WINDOW_MS + 60_000)
+        await expect(undo(agentEntry.id, later)).rejects.toMatchObject({ reason: 'Too old to undo.' })
+        await expect(undo('00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ _tag: 'ActivityNotFound' })
+        const other = (await run((s) => s.upsertUser(profile('other')))).id
+        await expect(run((s) => s.undoActivity(other, agentEntry.id, you, new Date()))).rejects.toMatchObject({
+          _tag: 'ActivityNotFound',
+        })
+      })
+
+      it('removes what an agent added: an application, a round, a note, a contact', async () => {
+        const app = await run((s) => s.createApplication(me, base, claude))
+        const created = await latest(app.id)
+        const round = await run((s) =>
+          s.addInterview(me, { applicationId: app.id, kind: 'other', outcome: 'scheduled' }, claude),
+        )
+        await undo((await latest(app.id)).id)
+        await run((s) => s.addNote(me, app.id, { title: null, body: 'x' }, claude))
+        await undo((await latest(app.id)).id)
+        await run((s) => s.addContact(me, app.id, { name: 'Sam', role: null, email: null }, claude))
+        await undo((await latest(app.id)).id)
+        const detail = await run((s) => s.getApplication(me, app.id))
+        expect(detail.interviews.map((i) => i.id)).not.toContain(round.id)
+        expect([detail.prepNotes, detail.contacts]).toEqual([[], []])
+
+        await undo(created.id)
+        await expect(run((s) => s.getApplication(me, app.id))).rejects.toMatchObject({ _tag: 'ApplicationNotFound' })
+      })
+
+      it('restores edited fields and follow-ups, unless they were changed again', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        await run((s) =>
+          s.updateApplication(me, app.id, { role: 'Lead', appliedAt: new Date('2026-11-01T12:00:00Z') }, claude),
+        )
+        await undo((await latest(app.id)).id)
+        expect(await run((s) => s.getApplication(me, app.id))).toMatchObject({
+          role: base.role,
+          appliedAt: base.appliedAt,
+        })
+
+        await run((s) => s.setFollowUp(me, app.id, { at: new Date('2026-12-20'), label: 'Deadline' }, claude))
+        const followUp = await latest(app.id)
+        await run((s) => s.updateApplication(me, app.id, { location: 'Remote' }, claude))
+        const edit = await latest(app.id)
+        await run((s) => s.updateApplication(me, app.id, { location: 'Berlin' }, you))
+        await expect(undo(edit.id)).rejects.toMatchObject({ reason: 'It has changed again since.' })
+        await undo(followUp.id)
+        expect(await run((s) => s.getApplication(me, app.id))).toMatchObject({ followUpAt: null, followUpLabel: null })
+      })
+
+      it('doesn’t undo an application the inbox found: a rescan would bring it back', async () => {
+        const result = await run((s) =>
+          s.applyEmail(
+            me,
+            email('m1'),
+            plan({ target: { kind: 'create', company: 'Beta', role: 'x', companyDomain: null, status: 'applied' } }),
+          ),
+        )
+        const id = result.kind === 'recorded' ? (result.applicationId ?? '') : ''
+        const entry = await latest(id)
+        expect(entry).toMatchObject({ undoable: false, actor: { kind: 'inbox' } })
+        await expect(undo(entry.id)).rejects.toMatchObject({ _tag: 'CannotUndo' })
+      })
+    })
+
+    describe('questions', () => {
+      it('asks once, shows on the application, and applies a yes as you', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        const proposal = { kind: 'status' as const, to: 'interviewing' as const, interviewKind: 'technical' as const }
+        const q = await ask({ applicationId: app.id, text: 'Is Acme’s email an interview invite?', proposal })
+        expect(q).toMatchObject({ company: 'Acme', role: base.role, answer: null })
+        expect(await ask({ applicationId: app.id, proposal })).toBeNull()
+        expect((await run((s) => s.listApplications(me)))[0]).toMatchObject({
+          question: { id: q?.id, text: 'Is Acme’s email an interview invite?' },
+          lastChange: { actor: { kind: 'agent', name: 'Claude' } },
+        })
+
+        const answered = await run((s) => s.answerQuestion(me, q?.id ?? '', 'yes', you.actor))
+        expect(answered).toMatchObject({ answer: 'yes', answeredBy: { kind: 'you' } })
+        const detail = await run((s) => s.getApplication(me, app.id))
+        expect(detail).toMatchObject({ status: 'interviewing', interviews: [{ kind: 'technical' }], questions: [] })
+        expect(detail.activity.map((e) => [e.change.kind, e.actor.kind])).toEqual([
+          ['answered', 'you'],
+          ['interview_added', 'you'],
+          ['status', 'you'],
+          ['asked', 'agent'],
+          ['created', 'you'],
+        ])
+        await expect(run((s) => s.answerQuestion(me, q?.id ?? '', 'no', you.actor))).rejects.toMatchObject({
+          _tag: 'QuestionNotFound',
+        })
+      })
+
+      it('records a no and changes nothing; an agent can relay your answer', async () => {
+        const app = await run((s) => s.createApplication(me, base, you))
+        const q = await ask({ applicationId: app.id, proposal: { kind: 'status', to: 'offer', interviewKind: null } })
+        await run((s) => s.answerQuestion(me, q?.id ?? '', 'no', claude.actor))
+        expect((await run((s) => s.getApplication(me, app.id))).status).toBe('applied')
+        expect(await run((s) => s.listQuestions(me))).toEqual([])
+        expect(await run((s) => s.listQuestions(me, { answeredSince: new Date(0) }))).toMatchObject([
+          { id: q?.id, answer: 'no', answeredBy: { kind: 'agent' } },
+        ])
+      })
+
+      it('adds the application the inbox asked about, with its email', async () => {
+        const result = await run((s) =>
+          s.applyEmail(
+            me,
+            email('m1', { intent: 'application_confirmation', intentConfidence: 0.6, subject: 'Thanks for applying' }),
+            plan({
+              evidence: { before: '', hit: 'Thanks for applying', after: '' },
+              question: {
+                text: 'Did you apply to Vercel?',
+                yesLabel: 'Add it',
+                noLabel: 'Ignore',
+                company: 'Vercel',
+                proposal: {
+                  kind: 'create',
+                  company: 'Vercel',
+                  role: 'Design Engineer',
+                  companyDomain: 'vercel.com',
+                  status: 'applied',
+                },
+              },
+            }),
+          ),
+        )
+        const questionId = result.kind === 'recorded' ? result.questionId : null
+        const [open] = await run((s) => s.listQuestions(me))
+        expect(open).toMatchObject({
+          id: questionId,
+          applicationId: null,
+          company: 'Vercel',
+          askedBy: { kind: 'inbox' },
+          confidence: 0.6,
+          evidence: { hit: 'Thanks for applying', from: 'talent@acme.com' },
+        })
+        const answered = await run((s) => s.answerQuestion(me, questionId ?? '', 'yes', you.actor))
+        const detail = await run((s) => s.getApplication(me, answered.applicationId ?? ''))
+        expect(detail).toMatchObject({
+          company: 'Vercel',
+          source: 'email',
+          appliedAt: new Date('2026-11-25T12:00:00Z'),
+          emails: [{ subject: 'Thanks for applying' }],
+        })
+      })
+    })
+
+    it('erases one person’s data and leaves everyone else’s', async () => {
+      const other = (await run((s) => s.upsertUser(profile('other')))).id
+      for (const who of [me, other]) {
+        const app = await run((s) => s.createApplication(who, base, you))
+        await run((s) => s.addNote(who, app.id, { title: null, body: 'x' }, claude))
+        await run((s) => s.applyEmail(who, email('m1'), plan({})))
+        await run((s) =>
+          s.createAgentToken({
+            userId: who,
+            name: 't',
+            hint: 'abcd',
+            access: 'agent',
+            client: 'claude',
+            tokenHash: who,
+          }),
+        )
+        await run((s) =>
+          s.setPreferences(who, { ...DEFAULT_PREFERENCES, inbox: { ...DEFAULT_PREFERENCES.inbox, offers: false } }),
+        )
+        await run((s) => s.connectMailbox({ userId: who, provider: 'imap', address: 'imap/x' }))
+        await run((s) => s.startMailboxSync(who, new Date('2026-09-01')))
+        await run((s) => s.markOnboarded(who, new Date()))
+      }
+      await run((s) => s.deleteEverything(me))
+
+      const state = (who: string) =>
+        run((s) =>
+          Effect.all({
+            apps: s.listApplications(who),
+            activity: s.listActivity(who, { limit: 10 }, new Date()),
+            tokens: s.listAgentTokens(who),
+            emails: s.knownMessageIds(who, 'inbound', ['m1']),
+            preferences: s.getPreferences(who),
+            mailbox: s.getMailbox(who),
+          }),
+        )
+      expect(await state(me)).toMatchObject({
+        apps: [],
+        activity: { entries: [] },
+        tokens: [],
+        emails: new Set(),
+        preferences: DEFAULT_PREFERENCES,
+        mailbox: { startDate: null },
+      })
+      const theirs = await state(other)
+      expect(theirs.apps).toHaveLength(1)
+      expect(theirs.activity.entries.length).toBeGreaterThan(0)
+      expect(theirs.tokens).toHaveLength(1)
+      expect(theirs.emails).toEqual(new Set(['m1']))
+      expect(theirs.preferences.inbox.offers).toBe(false)
+      expect(theirs.mailbox?.startDate).not.toBeNull()
+    })
+
+    it('saves preferences, with defaults until then', async () => {
+      expect(await run((s) => s.getPreferences(me))).toEqual(DEFAULT_PREFERENCES)
+      const changed = { ...DEFAULT_PREFERENCES, agents: { ...DEFAULT_PREFERENCES.agents, minConfidence: 0.7 } }
+      await run((s) => s.setPreferences(me, changed))
+      expect(await run((s) => s.getPreferences(me))).toEqual(changed)
+    })
+
+    it('searches applications and emails, literally and only your own', async () => {
+      await run((s) => s.createApplication(me, { ...base, company: 'Figma', location: 'London' }, you))
+      await run((s) => s.createApplication(me, { ...base, company: '100% Remote Co' }, you))
+      await run((s) => s.applyEmail(me, email('m1', { subject: 'Your Figma interview', fromName: 'Priya' }), plan({})))
+      const other = (await run((s) => s.upsertUser(profile('other')))).id
+      await run((s) => s.createApplication(other, { ...base, company: 'Figma' }, you))
+
+      const found = await run((s) => s.search(me, 'figma'))
+      expect(found.applications.map((a) => a.company)).toEqual(['Figma'])
+      expect(found.emails.map((e) => e.subject)).toEqual(['Your Figma interview'])
+      expect((await run((s) => s.search(me, 'london'))).applications).toHaveLength(1)
+      expect((await run((s) => s.search(me, 'priya'))).emails).toHaveLength(1)
+      expect((await run((s) => s.search(me, '%'))).applications.map((a) => a.company)).toEqual(['100% Remote Co'])
+      expect(await run((s) => s.search(me, '  '))).toEqual({ applications: [], emails: [] })
+    })
+
+    it('pauses the sync until resumed, even across a restart', async () => {
+      const now = new Date('2026-12-01T00:00:00Z')
+      const lease = new Date(now.getTime() + 60_000)
+      await run((s) => s.connectMailbox({ userId: me, provider: 'imap', address: 'imap/x' }))
+      await run((s) => s.startMailboxSync(me, new Date('2026-09-01')))
+      await run((s) => s.setMailboxPaused(me, true))
+      expect(await run((s) => s.claimMailbox(me, now, lease))).toBeNull()
+      // Startup reconnects the mailbox: it must stay paused.
+      await run((s) => s.connectMailbox({ userId: me, provider: 'imap', address: 'imap/x' }))
+      expect(await run((s) => s.getMailbox(me))).toMatchObject({ status: 'paused' })
+      await run((s) => s.setMailboxPaused(me, false))
+      expect(await run((s) => s.claimMailbox(me, now, lease))).not.toBeNull()
+    })
+
+    it('forgets what the inbox said and asked on a rescan, and keeps what you did', async () => {
+      await run((s) => s.connectMailbox({ userId: me, provider: 'imap', address: 'imap/x' }))
+      await run((s) => s.startMailboxSync(me, new Date('2026-09-01')))
+      const app = await run((s) => s.createApplication(me, base, you))
+      await run((s) =>
+        s.applyEmail(
+          me,
+          email('m1'),
+          plan({
+            target: { kind: 'existing', applicationId: app.id, role: null },
+            question: {
+              text: 'Is it?',
+              yesLabel: 'Yes',
+              noLabel: 'No',
+              company: 'Acme',
+              proposal: { kind: 'status', to: 'rejected', interviewKind: null },
+            },
+          }),
+        ),
+      )
+      expect(await run((s) => s.listQuestions(me))).toHaveLength(1)
+      await run((s) => s.rescanMailbox(me, new Date()))
+      expect(await run((s) => s.listQuestions(me))).toEqual([])
+      const log = await run((s) => s.listActivity(me, { limit: 10 }, new Date()))
+      expect(log.entries.map((e) => e.actor.kind)).toEqual(['you'])
     })
   })
 }
