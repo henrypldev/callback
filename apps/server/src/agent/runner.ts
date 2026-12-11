@@ -8,11 +8,12 @@ import type { AgentRunRequest } from '@job-tracker/contracts/api'
 import { Context, Effect, Layer } from 'effect'
 
 import { randomToken, sha256 } from '../auth/crypto'
-import { agentConfig, agentMcpUrl } from '../config'
+import { agentMcpUrl, agentModel } from '../config'
 import type { DatabaseError } from '../errors'
 import { TOKEN_PREFIX } from '../mcp/token'
 import { Store } from '../store'
 import { summaryOf } from './jobs'
+import { NOT_SIGNED_IN, asksToSignIn, claudeEnv, claudeSignIn, forgetSignIn } from './signin'
 
 // The one place the Claude Agent SDK is called. Everything else (the queue,
 // triggers, prompts) talks to `AgentRunner`, so tests swap in a fake that
@@ -46,44 +47,6 @@ const MAX_TURNS = 30
 const MAX_BUDGET_USD = 1
 
 const WEB_TOOLS = ['WebSearch', 'WebFetch']
-
-/**
- * What the Claude Code process may see of ours: enough to run, reach the
- * network and sign in. Not the mailbox password, APP_PASSWORD or the rest.
- */
-const PASSED_ENV = [
-  'PATH',
-  'HOME',
-  'TMPDIR',
-  'LANG',
-  'HTTPS_PROXY',
-  'https_proxy',
-  'HTTP_PROXY',
-  'http_proxy',
-  'NO_PROXY',
-  'no_proxy',
-  'NODE_EXTRA_CA_CERTS',
-  'SSL_CERT_FILE',
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_BASE_URL',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-]
-
-function childEnv(configDir: string) {
-  const env: NodeJS.ProcessEnv = {
-    // Its own config folder, so nothing from a Claude Code install on this
-    // computer (settings, CLAUDE.md, MCP servers, sign-in) applies.
-    CLAUDE_CONFIG_DIR: configDir,
-    CLAUDE_AGENT_SDK_CLIENT_APP: 'callback-job-tracker/1.0',
-  }
-  for (const name of PASSED_ENV) {
-    const value = process.env[name]
-    if (value) {
-      env[name] = value
-    }
-  }
-  return env
-}
 
 const outcomeOf = (result: SDKResultMessage): AgentOutcome => {
   const costUsd = result.total_cost_usd
@@ -123,22 +86,30 @@ async function runQuery(task: AgentTask, token: string, model: string, signal: A
         settingSources: [],
         persistSession: false,
         cwd: scratch,
-        env: childEnv(join(scratch, '.claude')),
+        env: claudeEnv(),
         maxTurns: MAX_TURNS,
         maxBudgetUsd: MAX_BUDGET_USD,
         abortController,
       },
     })
+    let signedOut = false
     for await (const message of session) {
+      if ((message.type === 'assistant' || message.type === 'system') && 'error' in message) {
+        signedOut ||= message.error === 'authentication_failed'
+      }
       if (message.type === 'result') {
-        return outcomeOf(message)
+        const outcome = outcomeOf(message)
+        return !outcome.ok && (signedOut || asksToSignIn(outcome.error))
+          ? { ...outcome, error: NOT_SIGNED_IN }
+          : outcome
       }
     }
     return { ok: false, error: 'The agent ended without a result.', costUsd: null }
   } catch (error) {
+    const why = error instanceof Error ? error.message : String(error)
     return {
       ok: false,
-      error: summaryOf(error instanceof Error ? error.message : String(error)) ?? 'The agent failed',
+      error: asksToSignIn(why) ? NOT_SIGNED_IN : (summaryOf(why) ?? 'The agent failed'),
       costUsd: null,
     }
   } finally {
@@ -170,12 +141,16 @@ export const AgentRunnerLive = Layer.effect(
     return {
       run: (task) =>
         Effect.gen(function* () {
-          const config = agentConfig()
-          if (!config.available) {
-            return { ok: false, error: config.reason, costUsd: null } as const
+          const signIn = yield* claudeSignIn
+          if (!signIn.signedIn) {
+            return { ok: false, error: signIn.reason, costUsd: null } as const
           }
           const token = yield* tokenFor(task.userId)
-          return yield* Effect.promise((signal) => runQuery(task, token, config.model, signal))
+          const outcome = yield* Effect.promise((signal) => runQuery(task, token, agentModel(), signal))
+          if (!outcome.ok && outcome.error === NOT_SIGNED_IN) {
+            forgetSignIn()
+          }
+          return outcome
         }),
     }
   }),

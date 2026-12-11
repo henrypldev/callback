@@ -112,6 +112,8 @@ if [ "$mode" = launchd ]; then
   # launchd starts it at login (RunAtLoad) and restarts it if it exits
   # (KeepAlive). Bun reads .env from the working directory; the variables
   # here win over it. HOST keeps it on this computer: Tailscale publishes it.
+  # HOME and USER are where the built-in agent finds your Claude Code sign-in
+  # (~/.claude and your login Keychain); launchd sets them too, this is to be sure.
   cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,6 +129,8 @@ if [ "$mode" = launchd ]; then
     <key>DATABASE_PATH</key><string>$root/data/job-tracker.db</string>
     <key>HOST</key><string>127.0.0.1</string>
     <key>PORT</key><string>$port</string>
+    <key>HOME</key><string>$HOME</string>
+    <key>USER</key><string>$(id -un)</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
