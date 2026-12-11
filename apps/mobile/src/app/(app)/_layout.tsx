@@ -22,7 +22,7 @@ export default function AppLayout() {
             }}
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+            <Stack.Screen name="settings/index" options={{ title: 'Settings', headerBackTitle: 'Back' }} />
             <Stack.Screen name="applications/[id]" options={{ headerShown: false }} />
           </Stack>
         </ToastProvider>
