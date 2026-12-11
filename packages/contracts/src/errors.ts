@@ -80,3 +80,14 @@ export class CannotUndo extends Schema.TaggedError<CannotUndo>()(
     return this.reason
   }
 }
+
+/** The built-in agent can't run here: no Anthropic credential is set, or the Agent SDK didn't load. */
+export class AgentUnavailable extends Schema.TaggedError<AgentUnavailable>()(
+  'AgentUnavailable',
+  { reason: Schema.String },
+  { httpApiStatus: 503 },
+) {
+  override get message() {
+    return this.reason
+  }
+}

@@ -3,6 +3,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchem
 
 import {
   ActivityNotFound,
+  AgentUnavailable,
   ApplicationNotFound,
   CannotUndo,
   Forbidden,
@@ -14,9 +15,7 @@ import {
 import type { Actor } from './models'
 import {
   ActivityEntry,
-  AgentJob,
   AgentRun,
-  AgentClient,
   AgentToken,
   Application,
   ApplicationDetail,
@@ -216,6 +215,13 @@ export const AgentStatus = Schema.Struct({
   running: Schema.NullOr(AgentRun),
 })
 
+/** Every job is about one application except `tidy`, which looks at all of them. */
+export const AgentRunRequest = Schema.Union([
+  Schema.Struct({ job: Schema.Literals(['prep_notes', 'feedback_request', 'follow_up']), applicationId: Id }),
+  Schema.Struct({ job: Schema.Literal('tidy'), applicationId: Schema.Null }),
+])
+export type AgentRunRequest = typeof AgentRunRequest.Type
+
 export const ChangeTopic = Schema.Literals([
   'agent',
   'applications',
@@ -371,9 +377,9 @@ export class AgentGroup extends HttpApiGroup.make('agent')
     }),
     /** Queues a job. One runs at a time; an identical queued or running job is returned instead of a second one. */
     HttpApiEndpoint.post('run', '/runs', {
-      payload: Schema.Struct({ job: AgentJob, applicationId: Schema.NullOr(Id) }),
+      payload: AgentRunRequest,
       success: AgentRun,
-      error: ApplicationNotFound,
+      error: [ApplicationNotFound, AgentUnavailable],
     }),
   )
   .middleware(FullAccess)
@@ -416,7 +422,8 @@ export class TokensGroup extends HttpApiGroup.make('tokens')
       payload: Schema.Struct({
         name: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(80)),
         access: TokenAccess,
-        client: AgentClient,
+        /** Not `callback`: the server makes that one for its own agent. */
+        client: Schema.Literals(['claude', 'chatgpt', 'other']),
       }),
       success: CreatedToken,
     }),

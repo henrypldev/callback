@@ -46,7 +46,7 @@ const topics = {
   applyEmail: asked,
   rescanMailbox: asked,
   setPreferences: ['preferences'],
-  deleteEverything: ['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens'],
+  deleteEverything: ['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens', 'agent'],
   markOnboarded: ['mailbox'],
   connectMailbox: ['mailbox'],
   setMailboxPaused: ['mailbox'],
@@ -55,6 +55,10 @@ const topics = {
   releaseMailbox: ['mailbox'],
   createAgentToken: ['tokens'],
   deleteAgentToken: ['tokens'],
+  queueAgentRun: ['agent'],
+  claimAgentRun: ['agent'],
+  finishAgentRun: ['agent'],
+  failInterruptedAgentRuns: ['agent'],
 } satisfies Partial<Record<keyof StoreShape, ReadonlyArray<ChangeTopic>>>
 
 type Method = (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>

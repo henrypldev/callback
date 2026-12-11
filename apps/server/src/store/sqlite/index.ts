@@ -8,14 +8,14 @@ import {
   InterviewNotFound,
   QuestionNotFound,
 } from '@job-tracker/contracts/errors'
-import type { Actor, AgentToken, ApplicationSummary, Mailbox, User } from '@job-tracker/contracts/models'
+import type { Actor, AgentRun, AgentToken, ApplicationSummary, Mailbox, User } from '@job-tracker/contracts/models'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
 import { aliasForMerge, mergedFields, mergedStatus } from '@job-tracker/domain/duplicates'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { nextStatusForEmail } from '@job-tracker/domain/status'
 import { createClient } from '@libsql/client'
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
@@ -25,9 +25,10 @@ import { DatabaseError } from '../../errors'
 import { Store } from '../Store'
 import type { ApplyEmailResult, By, StoreShape } from '../Store'
 import { toEntry, undoActivityIn } from './activity'
-import { actorColumn, preferencesColumn } from './json'
+import { actorColumn, readPreferences, preferencesColumn } from './json'
 import {
   activity,
+  agentRuns,
   agentTokens,
   applications,
   companyAliases,
@@ -75,6 +76,9 @@ const ownedApplicationIds = (db: Db | Tx, userId: string) =>
 /** Rows that have no user_id of their own belong to whoever owns their application. */
 const ownChild = (db: Db | Tx, table: typeof interviews | typeof notes | typeof contacts, userId: string, id: string) =>
   and(eq(table.id, id), inArray(table.applicationId, ownedApplicationIds(db, userId)))
+
+/** The built-in agent's token. */
+const BUILTIN = 'callback' as const
 
 const INBOX: By = { actor: { kind: 'inbox' } }
 
@@ -201,7 +205,11 @@ export function makeSqliteStore(db: Db): StoreShape {
 
     listAgentTokens: (userId) =>
       query(() =>
-        db.select().from(agentTokens).where(eq(agentTokens.userId, userId)).orderBy(desc(agentTokens.createdAt)),
+        db
+          .select()
+          .from(agentTokens)
+          .where(and(eq(agentTokens.userId, userId), ne(agentTokens.client, BUILTIN)))
+          .orderBy(desc(agentTokens.createdAt)),
       ).pipe(Effect.map((rows) => rows.map(toAgentToken))),
 
     useAgentToken: (tokenHash, now) =>
@@ -226,9 +234,26 @@ export function makeSqliteStore(db: Db): StoreShape {
       }),
 
     deleteAgentToken: (userId, id) =>
-      query(() => db.delete(agentTokens).where(and(eq(agentTokens.id, id), eq(agentTokens.userId, userId)))).pipe(
-        Effect.asVoid,
-      ),
+      query(() =>
+        db
+          .delete(agentTokens)
+          .where(and(eq(agentTokens.id, id), eq(agentTokens.userId, userId), ne(agentTokens.client, BUILTIN))),
+      ).pipe(Effect.asVoid),
+
+    setBuiltinAgentToken: (userId, { tokenHash, hint }) =>
+      inTransaction(async (tx) => {
+        const own = and(eq(agentTokens.userId, userId), eq(agentTokens.client, BUILTIN))
+        const [existing] = await tx
+          .update(agentTokens)
+          .set({ tokenHash, hint })
+          .where(own)
+          .returning({ id: agentTokens.id })
+        if (!existing) {
+          await tx
+            .insert(agentTokens)
+            .values({ userId, name: 'Callback', hint, tokenHash, access: 'agent', client: BUILTIN })
+        }
+      }),
 
     markOnboarded: (userId, at) =>
       query(() =>
@@ -240,7 +265,7 @@ export function makeSqliteStore(db: Db): StoreShape {
 
     getPreferences: (userId) =>
       query(() => db.select({ value: preferences.value }).from(preferences).where(eq(preferences.userId, userId))).pipe(
-        Effect.map(([row]) => (row ? preferencesColumn.read(row.value) : DEFAULT_PREFERENCES)),
+        Effect.map(([row]) => (row ? readPreferences(row.value) : DEFAULT_PREFERENCES)),
       ),
 
     setPreferences: (userId, value) =>
@@ -254,9 +279,11 @@ export function makeSqliteStore(db: Db): StoreShape {
     deleteEverything: (userId) =>
       inTransaction(async (tx) => {
         // Rounds, notes and contacts go with their applications (on delete cascade).
-        for (const table of [questions, activity, applications, emails, companyAliases, preferences, agentTokens]) {
+        for (const table of [questions, activity, agentRuns, applications, emails, companyAliases, preferences]) {
           await tx.delete(table).where(eq(table.userId, userId))
         }
+        // The built-in agent's token is the server's, not part of your job search.
+        await tx.delete(agentTokens).where(and(eq(agentTokens.userId, userId), ne(agentTokens.client, BUILTIN)))
         await tx
           .update(mailboxes)
           .set({
@@ -762,6 +789,81 @@ export function makeSqliteStore(db: Db): StoreShape {
         return toQuestion(updated)
       }, is.questionOrApplication),
 
+    // Built-in agent jobs
+
+    queueAgentRun: (userId, input, now) =>
+      inTransaction(async (tx) => {
+        const same = input.subjectKey
+          ? and(eq(agentRuns.userId, userId), eq(agentRuns.subjectKey, input.subjectKey))
+          : and(
+              eq(agentRuns.userId, userId),
+              eq(agentRuns.job, input.job),
+              input.applicationId === null
+                ? isNull(agentRuns.applicationId)
+                : eq(agentRuns.applicationId, input.applicationId),
+              inArray(agentRuns.status, ['queued', 'running']),
+            )
+        const [existing] = await tx.select().from(agentRuns).where(same).limit(1)
+        if (existing) {
+          return { run: toAgentRun(existing), created: false }
+        }
+        const app = input.applicationId === null ? null : await readApplication(tx, userId, input.applicationId)
+        if (input.applicationId !== null && !app) {
+          throw new ApplicationNotFound({ id: input.applicationId })
+        }
+        const rows = await tx
+          .insert(agentRuns)
+          .values({ userId, ...input, company: app?.company ?? null, status: 'queued', createdAt: now })
+          .returning()
+        return { run: toAgentRun(single(rows)), created: true }
+      }, is.application),
+
+    listAgentRuns: (userId, { applicationId, status, limit }) =>
+      query(() =>
+        db
+          .select()
+          .from(agentRuns)
+          .where(
+            and(
+              eq(agentRuns.userId, userId),
+              applicationId === undefined ? undefined : eq(agentRuns.applicationId, applicationId),
+              status === undefined ? undefined : eq(agentRuns.status, status),
+            ),
+          )
+          .orderBy(desc(agentRuns.createdAt))
+          .limit(limit),
+      ).pipe(Effect.map((rows) => rows.map(toAgentRun))),
+
+    claimAgentRun: (now) =>
+      inTransaction(async (tx) => {
+        const [next] = await tx
+          .select({ id: agentRuns.id })
+          .from(agentRuns)
+          .where(eq(agentRuns.status, 'queued'))
+          .orderBy(asc(agentRuns.createdAt))
+          .limit(1)
+        if (!next) {
+          return null
+        }
+        const [row] = await tx
+          .update(agentRuns)
+          .set({ status: 'running', startedAt: now })
+          .where(eq(agentRuns.id, next.id))
+          .returning()
+        return row ? { userId: row.userId, run: toAgentRun(row) } : null
+      }),
+
+    finishAgentRun: (id, outcome) =>
+      query(() => db.update(agentRuns).set(outcome).where(eq(agentRuns.id, id))).pipe(Effect.asVoid),
+
+    failInterruptedAgentRuns: (now) =>
+      query(() =>
+        db
+          .update(agentRuns)
+          .set({ status: 'failed', error: 'The server stopped while this ran.', finishedAt: now })
+          .where(eq(agentRuns.status, 'running')),
+      ).pipe(Effect.asVoid),
+
     // Emails
 
     knownMessageIds: (userId, provider, ids) =>
@@ -907,6 +1009,23 @@ export function makeSqliteStore(db: Db): StoreShape {
           questionId: question?.id ?? null,
         }
       }),
+  }
+}
+
+function toAgentRun(row: typeof agentRuns.$inferSelect): AgentRun {
+  return {
+    id: row.id,
+    job: row.job,
+    applicationId: row.applicationId,
+    company: row.company,
+    status: row.status,
+    trigger: row.trigger,
+    summary: row.summary,
+    error: row.error,
+    costUsd: row.costUsd,
+    createdAt: row.createdAt,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
   }
 }
 

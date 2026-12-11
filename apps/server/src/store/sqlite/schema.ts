@@ -2,6 +2,8 @@ import {
   ACTIVITY_KINDS,
   ACTOR_KINDS,
   AGENT_CLIENTS,
+  AGENT_JOBS,
+  AGENT_RUN_STATUSES,
   APPLICATION_STATUSES,
   CHANGE_SOURCES,
   EMAIL_INTENTS,
@@ -344,6 +346,38 @@ export const preferences = sqliteTable('preferences', {
   updatedAt: updatedAt(),
 })
 
+/**
+ * Jobs for the built-in agent (../../agent), oldest first. One runs at a time;
+ * a row is claimed by moving it from queued to running. `subject_key` names
+ * what an automatic job was for ("prep_notes:<round id>"), so the same
+ * trigger never queues it twice; jobs you start have none.
+ */
+export const agentRuns = sqliteTable(
+  'agent_runs',
+  {
+    id: id(),
+    userId: userId(),
+    job: text('job', { enum: AGENT_JOBS }).notNull(),
+    applicationId: text('application_id').references(() => applications.id, { onDelete: 'set null' }),
+    /** Kept so a run still says who it was about after the application is deleted. */
+    company: text('company'),
+    status: text('status', { enum: AGENT_RUN_STATUSES }).notNull().default('queued'),
+    trigger: text('trigger', { enum: ['auto', 'manual'] }).notNull(),
+    subjectKey: text('subject_key'),
+    summary: text('summary'),
+    error: text('error'),
+    costUsd: real('cost_usd'),
+    createdAt: createdAt(),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('agent_runs_status_idx').on(t.status, t.createdAt),
+    index('agent_runs_user_idx').on(t.userId, t.createdAt),
+    uniqueIndex('agent_runs_subject_uq').on(t.userId, t.subjectKey),
+  ],
+)
+
 // Relations power `db.query.x.findMany({ with: { ... } })`. They are a
 // Drizzle-side concept only; they don't change the SQL schema.
 export const applicationsRelations = relations(applications, ({ many }) => ({
@@ -387,6 +421,7 @@ export const schema = {
   activity,
   questions,
   preferences,
+  agentRuns,
   applicationsRelations,
   interviewsRelations,
   emailsRelations,

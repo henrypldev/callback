@@ -13,6 +13,7 @@
     "import:postgres": "scripts/import-postgres.sh"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.341",
     "@job-tracker/contracts": "workspace:*",
     "@job-tracker/domain": "workspace:*",
     "@libsql/client": "^0.18.0",
