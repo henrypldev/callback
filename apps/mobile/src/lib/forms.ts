@@ -31,6 +31,8 @@ export interface ApplicationDraft {
   companyDomain: string
   jobUrl: string
   notes: string
+  /** Not on the form yet; kept as it was. */
+  salary?: string | null
 }
 
 export function parseApplication(draft: ApplicationDraft): Parsed<ApplicationInput> {
@@ -62,6 +64,7 @@ export function parseApplication(draft: ApplicationDraft): Parsed<ApplicationInp
       jobUrl,
       companyDomain: orNull(draft.companyDomain)?.toLowerCase() ?? null,
       notes: orNull(draft.notes),
+      salary: draft.salary ?? null,
       appliedAt,
     },
   }

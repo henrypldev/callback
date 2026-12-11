@@ -39,6 +39,8 @@ export function ApplicationForm({ initial, submitLabel, onSave, onCancel }: Prop
         jobUrl: orNull('jobUrl'),
         companyDomain: orNull('companyDomain')?.toLowerCase() ?? null,
         notes: orNull('notes'),
+        // Not on this form yet: keep what's there.
+        salary: initial?.salary ?? null,
         // Noon UTC so the calendar day never shifts across time zones.
         appliedAt: new Date(`${s('appliedAt')}T12:00:00Z`),
       })

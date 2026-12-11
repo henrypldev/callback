@@ -34,6 +34,7 @@ export function ApplicationForm({
     companyDomain: initial?.companyDomain ?? '',
     jobUrl: initial?.jobUrl ?? '',
     notes: initial?.notes ?? '',
+    salary: initial?.salary ?? null,
   })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)

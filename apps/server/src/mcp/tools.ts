@@ -14,6 +14,7 @@ import {
   QUESTION_ANSWERS,
 } from '@job-tracker/contracts/types'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
+import { statusHistory } from '@job-tracker/domain/activity'
 import { agentVisibleNotes, decideAgentChanges, mergeAgentNotes } from '@job-tracker/domain/policy'
 import type { GuardedChange } from '@job-tracker/domain/policy'
 import { agentQuestion } from '@job-tracker/domain/questions'
@@ -227,19 +228,13 @@ const detail = (app: ApplicationDetail) => ({
   })),
   contacts: app.contacts.map((c) => ({ name: c.name, role: c.role, email: c.email })),
   prepNotes: app.prepNotes.map((n) => ({ title: n.title, body: n.body, by: actorName(n.author), at: n.createdAt })),
-  statusHistory: app.activity.flatMap((e) =>
-    e.change.kind === 'status' || e.change.kind === 'created'
-      ? [
-          {
-            from: e.change.kind === 'status' ? e.change.from : null,
-            to: e.change.kind === 'status' ? e.change.to : e.change.status,
-            by: actorName(e.actor),
-            at: e.at,
-            undone: e.undoneAt !== null,
-          },
-        ]
-      : [],
-  ),
+  statusHistory: statusHistory(app.activity).map((e) => ({
+    from: e.fromStatus,
+    to: e.toStatus,
+    by: actorName(e.actor),
+    at: e.at,
+    undone: e.undone,
+  })),
   openQuestions: app.questions.map(question),
   emails: app.emails.map((e) => ({
     receivedAt: e.receivedAt,
