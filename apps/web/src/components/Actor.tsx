@@ -1,7 +1,6 @@
 import type { Actor } from '@job-tracker/contracts/models'
 import type { AgentClient } from '@job-tracker/contracts/types'
-
-import { actorName } from '~/lib/format'
+import { actorName } from '@job-tracker/domain/format'
 
 import { MailIcon, TerminalIcon } from './ui/icons'
 

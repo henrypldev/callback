@@ -1,7 +1,6 @@
 import type { ActivityEntry } from '@job-tracker/contracts/models'
+import type { Tile } from '@job-tracker/domain/describe'
 import type { ReactNode } from 'react'
-
-import type { Tile } from '~/lib/describe'
 
 import { CalendarIcon, CheckIcon, CrossIcon, NoteIcon, PersonIcon, QuestionIcon, SendIcon, StarIcon } from './ui/icons'
 

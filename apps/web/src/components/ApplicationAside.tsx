@@ -2,6 +2,8 @@ import type { MergeTarget } from '@job-tracker/contracts/api'
 import type { ApplicationDetail } from '@job-tracker/contracts/models'
 import { APPLICATION_STATUSES, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
+import { roundOf } from '@job-tracker/domain/applications'
+import { shortDate, weekdayDate } from '@job-tracker/domain/format'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import {
   AlertDialog,
@@ -17,9 +19,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { api } from '~/lib/api'
-import { roundOf } from '~/lib/applications'
 import { errorMessage, formText } from '~/lib/form'
-import { shortDate, weekdayDate } from '~/lib/format'
 
 import { MergeDialog } from './MergeDialog'
 import { StatusPill } from './status'

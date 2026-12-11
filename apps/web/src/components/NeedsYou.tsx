@@ -1,10 +1,10 @@
 import type { Question } from '@job-tracker/contracts/models'
 import type { QuestionAnswer } from '@job-tracker/contracts/types'
+import { actorName, ago, sure } from '@job-tracker/domain/format'
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
 import { errorMessage } from '~/lib/form'
-import { actorName, ago, sure } from '~/lib/format'
 
 import { EventTile } from './EventTile'
 import { CheckIcon } from './ui/icons'

@@ -8,10 +8,10 @@ import {
   STATUS_LABELS,
 } from '@job-tracker/contracts/types'
 import type { PipelineGroup } from '@job-tracker/contracts/types'
-import { agentVisibleNotes } from '@job-tracker/domain/policy'
-import { upcomingRounds } from '@job-tracker/domain/upcoming'
 
 import { actorName, daysBetween, plural, weekdayDate, when } from './format'
+import { agentVisibleNotes } from './policy'
+import { upcomingRounds } from './upcoming'
 
 // What the Applications page, Home's "Coming up" and the copy buttons say
 // about applications. Pure, and tested in applications.test.ts.
@@ -245,14 +245,4 @@ export function applicationAsText(app: ApplicationDetail): string {
     lines.push('', `${note.title ?? 'Prep notes'}:`, note.body)
   }
   return lines.join('\n')
-}
-
-/** Starts a download of `text` as a file, in the browser. */
-export function download(filename: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
 }

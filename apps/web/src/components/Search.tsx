@@ -2,6 +2,8 @@ import type { SearchResults } from '@job-tracker/contracts/api'
 import type { ApplicationSummary } from '@job-tracker/contracts/models'
 import { PIPELINE_GROUP_LABELS, PIPELINE_GROUP_OF, STATUS_LABELS } from '@job-tracker/contracts/types'
 import type { ApplicationStatus } from '@job-tracker/contracts/types'
+import { changedAt, nextStep } from '@job-tracker/domain/applications'
+import { ago } from '@job-tracker/domain/format'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import {
   Command,
@@ -16,8 +18,6 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/reac
 import { useEffect, useState } from 'react'
 
 import { api } from '~/lib/api'
-import { changedAt, nextStep } from '~/lib/applications'
-import { ago } from '~/lib/format'
 
 import { useNowDate } from './Shell'
 import { StatusTile } from './status'
