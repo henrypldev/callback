@@ -1,22 +1,41 @@
+import { LinearGradient } from 'expo-linear-gradient'
 import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native'
 
 import { createApi, errorMessage, isSignedOut, normalizeServerUrl } from '~/lib/api'
 import { useConnection } from '~/lib/connection'
 import { Button, Field, Notice } from '~/ui/controls'
-import { InboxIcon } from '~/ui/icons'
-import { Group, GroupBody, Screen } from '~/ui/layout'
+import { CalendarIcon, QuestionIcon, SparkIcon } from '~/ui/icons'
+import { Screen } from '~/ui/layout'
+import { Rise } from '~/ui/motion'
 import { Tile } from '~/ui/status'
 import { Text } from '~/ui/text'
+import { TILE_GRADIENTS } from '~/ui/theme'
+import type { TileKind } from '~/ui/theme'
 
-// Replaces the web app's sign-in. The tracker has one person and no
-// accounts: a device token (Settings → Agents on the web app, access
-// "Device") is the key. We check it with account.viewer before keeping it.
+const PROMISES: Array<{ kind: TileKind; icon: typeof CalendarIcon; title: string; body: string }> = [
+  {
+    kind: 'interview',
+    icon: CalendarIcon,
+    title: 'Tracks itself',
+    body: 'Applications, interviews and rejections are read from your inbox.',
+  },
+  {
+    kind: 'needs',
+    icon: QuestionIcon,
+    title: 'Asks when unsure',
+    body: 'One tap to answer. Nothing changes behind your back.',
+  },
+  {
+    kind: 'agent',
+    icon: SparkIcon,
+    title: 'Works with your agents',
+    body: 'Claude, ChatGPT and other MCP apps can read and update it.',
+  },
+]
 
 export default function Connect() {
   const { connect, notice } = useConnection()
-  const insets = useSafeAreaInsets()
   const [server, setServer] = useState('')
   const [token, setToken] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -50,25 +69,31 @@ export default function Connect() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-      <Screen gap={24} testID="connect-screen">
-        <View style={{ height: insets.top + 24 }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Tile kind="workspace" size="sm">
-            <InboxIcon color="#fff" size={14} />
-          </Tile>
-          <Text variant="bodyMedium" style={{ letterSpacing: -0.2 }}>
-            Callback
+      <Screen top sky gap={32} testID="connect-screen">
+        <View style={styles.page}>
+          <LinearGradient colors={TILE_GRADIENTS.workspace} style={styles.appIcon}>
+            <Text style={styles.appInitial}>C</Text>
+          </LinearGradient>
+          <Text variant="hero" accessibilityRole="header">
+            Your job search, kept by your inbox.
           </Text>
-        </View>
-        <View style={{ gap: 8 }}>
-          <Text variant="greeting">Connect to your tracker.</Text>
-          <Text variant="lead" tone="secondary">
-            Enter the address your server runs at and a device token. The token stays in this phone’s secure storage.
-          </Text>
-        </View>
-        {notice ? <Notice testID="connect-notice">{notice}</Notice> : null}
-        <Group>
-          <GroupBody gap={16}>
+          <View style={styles.promises}>
+            {PROMISES.map(({ kind, icon, title, body }, index) => (
+              <Rise key={title} delay={200 + index * 90} duration={480} style={styles.promise}>
+                <Tile kind={kind} size="lg">
+                  {icon({ color: '#fff', size: 18 })}
+                </Tile>
+                <View style={styles.promiseText}>
+                  <Text variant="bodyMedium">{title}</Text>
+                  <Text variant="small" tone="body2" style={styles.promiseBody}>
+                    {body}
+                  </Text>
+                </View>
+              </Rise>
+            ))}
+          </View>
+          {notice ? <Notice testID="connect-notice">{notice}</Notice> : null}
+          <View style={styles.form}>
             <Field
               testID="server-url-input"
               label="Server address"
@@ -96,12 +121,39 @@ export default function Connect() {
               testID="connect-button"
               label={pending ? 'Connecting…' : 'Connect'}
               variant="primary"
+              size="large"
               loading={pending}
               onPress={() => void submit()}
             />
-          </GroupBody>
-        </Group>
+            <Text variant="small" tone="body2" style={styles.footnote}>
+              The token stays in this phone’s secure storage.
+            </Text>
+          </View>
+        </View>
       </Screen>
     </KeyboardAvoidingView>
   )
 }
+
+const styles = StyleSheet.create({
+  page: { paddingHorizontal: 8, paddingTop: 40, gap: 32 },
+  appIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: TILE_GRADIENTS.workspace[1],
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#1d6ff2',
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  appInitial: { color: '#fff', fontSize: 28, lineHeight: 34, fontWeight: '600' },
+  promises: { gap: 18 },
+  promise: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
+  promiseText: { flex: 1, gap: 2 },
+  promiseBody: { lineHeight: 20 },
+  form: { gap: 14 },
+  footnote: { textAlign: 'center' },
+})

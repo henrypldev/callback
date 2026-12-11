@@ -16,7 +16,7 @@ import { createSseParser } from './sse'
 type Listener = (topic: ChangeTopic) => void
 type Topics = ReadonlyArray<ChangeTopic>
 
-const ALL_TOPICS: Topics = ['applications', 'mailbox', 'tokens']
+const ALL_TOPICS: Topics = ['agent', 'applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens']
 
 interface ChangesState {
   /** True while the event stream is open. */

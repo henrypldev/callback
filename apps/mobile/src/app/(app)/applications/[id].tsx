@@ -1,35 +1,43 @@
-import type { ApplicationDetail } from '@job-tracker/contracts/models'
-import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
-import type { EmailIntent } from '@job-tracker/contracts/types'
-import { statusHistory } from '@job-tracker/domain/activity'
+import type { ApplicationDetail, Question } from '@job-tracker/contracts/models'
+import { INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
+import { nextRound } from '@job-tracker/domain/applications'
 import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
-import { useState } from 'react'
-import { Linking, View } from 'react-native'
+import { actorName, clock, daysBetween } from '@job-tracker/domain/format'
+import { LinearGradient } from 'expo-linear-gradient'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useEffect, useRef, useState } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { ActionsSheet, StatusSheet } from '~/features/ApplicationActions'
+import type { Action } from '~/features/ApplicationActions'
+import { ApplicationDetails, ApplicationEmails } from '~/features/ApplicationDetails'
 import { ApplicationForm } from '~/features/ApplicationForm'
+import { ApplicationHistory } from '~/features/ApplicationHistory'
 import { Interviews } from '~/features/Interviews'
 import { MergeSheet } from '~/features/MergeSheet'
+import { ReviewSheet } from '~/features/ReviewSheet'
 import { errorMessage } from '~/lib/api'
 import { useApi } from '~/lib/connection'
-import { formatDateTime, formatDay, formatShort, useNow } from '~/lib/format'
+import { useNow } from '~/lib/format'
 import { useResource } from '~/lib/resource'
-import { Button, Choices, Notice } from '~/ui/controls'
-import { CheckIcon, CrossIcon, MailIcon, SendIcon, VideoIcon } from '~/ui/icons'
-import { Confirm, Group, GroupBody, Loading, Row, Screen, Section } from '~/ui/layout'
-import { CalendarTile, StatusPill, StatusTile, Tile } from '~/ui/status'
-import { STATUS_LOOK } from '~/ui/status'
+import { Button, Notice } from '~/ui/controls'
+import { BackIcon, MoreIcon, QuestionIcon } from '~/ui/icons'
+import { Confirm, Group, Loading, Row, RoundButton, Screen, Section, Sheet } from '~/ui/layout'
+import { DropIn, MS, animateNextLayout } from '~/ui/motion'
+import { DateTile, StatusPill, Tile } from '~/ui/status'
 import { Text } from '~/ui/text'
-import type { TileKind } from '~/ui/theme'
-import { useTheme } from '~/ui/theme'
+import { FONT, RADIUS, useTheme } from '~/ui/theme'
 
-type Tab = 'overview' | 'emails' | 'history'
+type Panel = 'actions' | 'status' | 'emails' | Action
+
+/** Room under the page for the fixed bar, so the last section scrolls clear of it. */
+const FOOTER = 64
 
 export default function ApplicationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const api = useApi()
   const router = useRouter()
-  const t = useTheme()
   const now = useNow()
   const detail = useResource(
     async () => {
@@ -39,41 +47,47 @@ export default function ApplicationScreen() {
       ])
       return { app, mergeTargets }
     },
-    ['applications'],
+    ['applications', 'questions', 'activity'],
     id,
   )
-  const [tab, setTab] = useState<Tab>('overview')
-  const [editing, setEditing] = useState(false)
-  const [merging, setMerging] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [reviewing, setReviewing] = useState<Question | null>(null)
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
   const [deletePending, setDeletePending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const handoff = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (handoff.current) {
+        clearTimeout(handoff.current)
+      }
+    },
+    [],
+  )
 
   if (!detail.data) {
-    return (
-      <>
-        <Stack.Screen options={{ title: '' }} />
-        {detail.error ? (
-          <Screen>
-            <Notice testID="detail-error">{detail.error}</Notice>
-            <Button
-              testID="detail-back"
-              label="Back to applications"
-              onPress={() => router.dismissTo('/applications')}
-            />
-          </Screen>
-        ) : (
-          <Loading />
-        )}
-      </>
+    return detail.error ? (
+      <Screen top>
+        <TopBar />
+        <Notice testID="detail-error">{detail.error}</Notice>
+        <Button testID="detail-back" label="Back to applications" onPress={() => router.dismissTo('/applications')} />
+      </Screen>
+    ) : (
+      <Loading />
     )
   }
 
   const { app, mergeTargets } = detail.data
-  const knownRole = app.role !== UNKNOWN_ROLE
-  const next = app.interviews.find((i) => i.outcome === 'scheduled' && i.scheduledAt && i.scheduledAt >= now)
   const likely = mergeTargets.filter((target) => target.likely)
+  const questions = app.questions.filter((q) => !answered.has(q.id))
+  const close = () => setPanel(null)
+
+  /** One sheet at a time: the actions sheet leaves before the next one rises. */
+  function openFromActions(action: Action) {
+    setPanel(null)
+    handoff.current = setTimeout(() => setPanel(action), MS.exit + 60)
+  }
 
   /** Runs a write, shows its error, and reloads so the screen matches the server. */
   async function write<A>(action: () => Promise<A>): Promise<void> {
@@ -84,6 +98,7 @@ export default function ApplicationScreen() {
       setError(errorMessage(error_))
       throw error_
     }
+    animateNextLayout()
     await detail.reload()
   }
 
@@ -97,7 +112,7 @@ export default function ApplicationScreen() {
     setDeleteError(null)
     try {
       await api((c) => c.applications.delete({ params: { id: app.id } }))
-      setDeleting(false)
+      setPanel(null)
       router.dismissTo('/applications')
     } catch (error_) {
       setDeleteError(errorMessage(error_))
@@ -107,12 +122,18 @@ export default function ApplicationScreen() {
   }
 
   return (
-    <>
-      <Stack.Screen options={{ title: app.company }} />
-      <Screen testID="detail-screen" refreshing={detail.refreshing} onRefresh={() => void detail.reload()} gap={24}>
+    <View style={{ flex: 1 }}>
+      <Screen
+        top
+        testID="detail-screen"
+        footer={FOOTER}
+        refreshing={detail.refreshing}
+        onRefresh={() => void detail.reload()}
+      >
+        <TopBar onMore={() => setPanel('actions')} />
+        <Hero app={app} />
         {error ? <Notice testID="detail-write-error">{error}</Notice> : null}
-
-        {likely.length > 0 && !editing ? (
+        {likely.length > 0 ? (
           <Group testID="duplicate-hint">
             <Row
               title="Looks like a duplicate"
@@ -127,270 +148,280 @@ export default function ApplicationScreen() {
                   label="Merge"
                   variant="review"
                   compact
-                  onPress={() => setMerging(true)}
+                  onPress={() => setPanel('merge')}
                 />
               }
             />
           </Group>
         ) : null}
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <StatusTile status={app.status} size="xl" />
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text variant="detailTitle" testID="detail-title">
-              {knownRole ? app.role : app.company}
-            </Text>
-            <Text variant="meta" tone="secondary" testID="detail-subtitle">
-              {knownRole ? `${app.company} · ` : ''}
-              {app.location ? `${app.location} · ` : ''}
-              applied {formatShort(app.appliedAt)}
-            </Text>
-          </View>
-        </View>
-
-        {editing ? (
-          <Group>
-            <ApplicationForm
-              submitLabel="Save changes"
-              initial={app}
-              onCancel={() => setEditing(false)}
-              onSave={async (values) => {
-                await api((c) => c.applications.update({ params: { id: app.id }, payload: values }))
-                setEditing(false)
-                await detail.reload()
-              }}
-            />
-          </Group>
-        ) : (
-          <>
-            <Choices
-              label="Sections"
-              testID="detail-tab"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { value: 'overview', label: 'Overview' },
-                { value: 'emails', label: 'Emails', count: app.emails.length },
-                { value: 'history', label: 'History', count: statusHistory(app.activity).length },
-              ]}
-            />
-            {tab === 'overview' ? (
-              <>
-                {next?.scheduledAt ? (
-                  <Group testID="next-round">
-                    <Row
-                      leading={<CalendarTile when={next.scheduledAt} />}
-                      title={`Next: ${INTERVIEW_KIND_LABELS[next.kind].toLowerCase()} round`}
-                      meta={`${formatDateTime(next.scheduledAt)}${next.notes ? ` · ${next.notes}` : ''}`}
-                    />
-                  </Group>
-                ) : null}
-                <Section title="Status">
-                  <Choices
-                    label="Status"
-                    testID="status"
-                    value={app.status}
-                    onChange={(status) => {
-                      if (status !== app.status) {
-                        void write(() =>
-                          api((c) => c.applications.setStatus({ params: { id: app.id }, payload: { status } })),
-                        ).catch(() => {})
-                      }
-                    }}
-                    options={APPLICATION_STATUSES.map((s) => ({
-                      value: s,
-                      label: STATUS_LABELS[s],
-                      dot: STATUS_LOOK[s].dot(t),
-                    }))}
-                  />
-                </Section>
-                <Interviews
-                  interviews={app.interviews}
-                  onAdd={(round) =>
-                    write(() => api((c) => c.applications.addInterview({ params: { id: app.id }, payload: round })))
+        <NextRound app={app} now={now} />
+        {questions.length > 0 ? (
+          <Section title="Needs you" count={questions.length} testID="needs-you">
+            <Group>
+              {questions.map((q) => (
+                <Row
+                  key={q.id}
+                  testID={`question-${q.id}`}
+                  titleLines={3}
+                  leading={
+                    <Tile kind="needs">
+                      <QuestionIcon color="#fff" size={18} />
+                    </Tile>
                   }
-                  onUpdate={(interview, round) =>
-                    write(() => api((c) => c.interviews.update({ params: { id: interview.id }, payload: round })))
-                  }
-                  onRemove={(interview) =>
-                    write(() => api((c) => c.interviews.delete({ params: { id: interview.id } })))
+                  title={q.text}
+                  meta={`Asked by ${actorName(q.askedBy)}`}
+                  trailing={
+                    <Button testID={`review-${q.id}`} label="Review" variant="review" onPress={() => setReviewing(q)} />
                   }
                 />
-                <Section title="Details">
-                  <Facts app={app} />
-                </Section>
-                <View style={{ gap: 8 }}>
-                  <Button testID="edit-button" label="Edit application" onPress={() => setEditing(true)} />
-                  {mergeTargets.length > 0 ? (
-                    <Button
-                      testID="merge-button"
-                      label="Merge into…"
-                      variant="ghost"
-                      onPress={() => setMerging(true)}
-                    />
-                  ) : null}
-                  <Button
-                    testID="delete-button"
-                    label="Delete application"
-                    variant="ghost"
-                    onPress={() => setDeleting(true)}
-                  />
-                </View>
-              </>
-            ) : null}
-            {tab === 'emails' ? <Emails app={app} /> : null}
-            {tab === 'history' ? <Timeline app={app} /> : null}
-          </>
-        )}
+              ))}
+            </Group>
+          </Section>
+        ) : null}
+        {app.prepNotes.map((note) => (
+          <Section
+            key={note.id}
+            testID={`prep-note-${note.id}`}
+            title={note.title ?? 'Prep notes'}
+            end={
+              <Text variant="rowMeta" tone="secondary">
+                by {note.author.kind === 'you' ? 'you' : actorName(note.author)}
+              </Text>
+            }
+          >
+            <Note body={note.body} />
+          </Section>
+        ))}
+        <ApplicationHistory activity={app.activity} now={now} />
+        <Interviews
+          interviews={app.interviews}
+          onAdd={(round) =>
+            write(() => api((c) => c.applications.addInterview({ params: { id: app.id }, payload: round })))
+          }
+          onUpdate={(interview, round) =>
+            write(() => api((c) => c.interviews.update({ params: { id: interview.id }, payload: round })))
+          }
+          onRemove={(interview) => write(() => api((c) => c.interviews.delete({ params: { id: interview.id } })))}
+        />
+        <ApplicationDetails app={app} />
       </Screen>
 
+      <Footer onEmails={() => setPanel('emails')} onStatus={() => setPanel('status')} />
+
+      <ActionsSheet
+        visible={panel === 'actions'}
+        company={app.company}
+        mergeHint={
+          mergeTargets.length === 0
+            ? null
+            : likely[0]
+              ? `Looks like ${likely[0].company} · ${likely[0].role}`
+              : 'Fold it into another application'
+        }
+        onClose={close}
+        onPick={openFromActions}
+      />
+      <StatusSheet
+        visible={panel === 'status'}
+        status={app.status}
+        onClose={close}
+        onPick={(status) => {
+          setPanel(null)
+          if (status !== app.status) {
+            void write(() =>
+              api((c) => c.applications.setStatus({ params: { id: app.id }, payload: { status } })),
+            ).catch(() => {})
+          }
+        }}
+      />
+      <Sheet visible={panel === 'emails'} onClose={close} title="Emails" testID="emails-sheet">
+        <ApplicationEmails app={app} now={now} />
+      </Sheet>
+      <Sheet visible={panel === 'edit'} onClose={close} title="Edit application" testID="edit-sheet">
+        <ApplicationForm
+          key={app.updatedAt.getTime()}
+          submitLabel="Save changes"
+          initial={app}
+          onCancel={close}
+          onSave={async (values) => {
+            await api((c) => c.applications.update({ params: { id: app.id }, payload: values }))
+            setPanel(null)
+            animateNextLayout()
+            await detail.reload()
+          }}
+        />
+      </Sheet>
       <MergeSheet
         key={app.id}
         company={app.company}
         targets={mergeTargets}
-        visible={merging}
-        onClose={() => setMerging(false)}
+        visible={panel === 'merge'}
+        onClose={close}
         onMerge={mergeInto}
       />
       <Confirm
         testID="delete-confirm"
-        visible={deleting}
+        visible={panel === 'delete'}
         title={`Delete ${app.company}?`}
         body="This removes the application, its interview rounds and its history. It can’t be undone."
         confirmLabel="Delete forever"
         cancelLabel="Keep it"
         pending={deletePending}
         error={deleteError ? <Notice testID="delete-error">{deleteError}</Notice> : null}
-        onClose={() => setDeleting(false)}
+        onClose={close}
         onConfirm={() => void remove()}
       />
-    </>
+      <ReviewSheet
+        question={reviewing}
+        onClose={() => setReviewing(null)}
+        onAnswered={(q) => {
+          animateNextLayout()
+          setAnswered((ids) => new Set(ids).add(q.id))
+        }}
+      />
+    </View>
   )
 }
 
-/** Facts at a glance and the notes. */
-function Facts({ app }: { app: ApplicationDetail }) {
-  const rows: Array<{ label: string; value: string; onPress?: () => void; testID: string }> = [
-    {
-      label: 'Applied',
-      value: `${formatDay(app.appliedAt)}${app.source === 'email' ? ' · found in your inbox' : ' · added by you'}`,
-      testID: 'fact-applied',
-    },
-  ]
-  if (app.location) {
-    rows.push({ label: 'Location', value: app.location, testID: 'fact-location' })
-  }
-  if (app.jobUrl) {
-    const url = app.jobUrl
-    rows.push({
-      label: 'Job post',
-      value: url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''),
-      onPress: () => void Linking.openURL(url),
-      testID: 'fact-url',
-    })
-  }
-  if (app.companyDomain) {
-    rows.push({ label: 'Emails from', value: app.companyDomain, testID: 'fact-domain' })
-  }
-  rows.push({ label: 'Notes', value: app.notes ?? 'None yet. Use Edit to add some.', testID: 'fact-notes' })
+/** "‹ Applications" on the left, the actions on the right. */
+function TopBar({ onMore }: { onMore?: () => void }) {
+  const t = useTheme()
+  const router = useRouter()
   return (
-    <Group testID="facts">
-      <GroupBody gap={14}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text variant="small" tone="secondary">
-            Status
+    <View style={styles.topBar}>
+      <Pressable
+        testID="back-button"
+        accessibilityRole="link"
+        accessibilityLabel="Applications"
+        hitSlop={8}
+        onPress={() => (router.canGoBack() ? router.back() : router.dismissTo('/applications'))}
+        style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+      >
+        <BackIcon color={t.accentText} size={22} />
+        <Text variant="bodyMedium" tone="accent" style={{ fontSize: 16 }}>
+          Applications
+        </Text>
+      </Pressable>
+      {onMore ? (
+        <RoundButton testID="more-button" label="More actions" onPress={onMore}>
+          <MoreIcon color={t.ink} size={20} />
+        </RoundButton>
+      ) : null}
+    </View>
+  )
+}
+
+function Hero({ app }: { app: ApplicationDetail }) {
+  const t = useTheme()
+  const subtitle = [app.role === UNKNOWN_ROLE ? null : app.role, app.location].filter(Boolean).join(' · ')
+  return (
+    <View style={styles.hero}>
+      <View aria-hidden style={[styles.initial, { backgroundColor: t.ink }]}>
+        <Text style={[styles.initialText, { color: t.sheet }]}>{app.company.trim().charAt(0).toUpperCase()}</Text>
+      </View>
+      <Text variant="appTitle" testID="detail-title" accessibilityRole="header">
+        {app.company}
+      </Text>
+      <View style={styles.heroMeta}>
+        {subtitle ? (
+          <Text variant="body" tone="body2" testID="detail-subtitle">
+            {subtitle}
           </Text>
-          <StatusPill status={app.status} />
-        </View>
-        {rows.map((r) => (
-          <View key={r.label} style={{ gap: 2 }}>
-            <Text variant="small" tone="secondary">
-              {r.label}
-            </Text>
-            <Text testID={r.testID} variant="body" tone={r.onPress ? 'accent' : 'ink'} onPress={r.onPress}>
-              {r.value}
-            </Text>
-          </View>
-        ))}
-      </GroupBody>
-    </Group>
+        ) : null}
+        <StatusPill status={app.status} />
+      </View>
+    </View>
   )
 }
 
-const INTENT_LOOK: Record<EmailIntent, { tile: TileKind; label: string; Icon: typeof MailIcon }> = {
-  application_confirmation: { tile: 'applied', label: 'Confirmation', Icon: SendIcon },
-  interview_invite: { tile: 'interview', label: 'Interview invite', Icon: VideoIcon },
-  rejection: { tile: 'closed', label: 'Rejection', Icon: CrossIcon },
-  offer: { tile: 'offer', label: 'Offer', Icon: CheckIcon },
-  other: { tile: 'closed', label: 'Other', Icon: MailIcon },
+/** "Priya and Sam", "Priya, Sam and Lee". */
+function names(people: ReadonlyArray<{ name: string }>): string {
+  const first = people.map((p) => p.name.split(' ')[0] ?? p.name)
+  return first.length > 1 ? `${first.slice(0, -1).join(', ')} and ${first.at(-1)}` : (first[0] ?? '')
 }
 
-function Emails({ app }: { app: ApplicationDetail }) {
-  if (app.emails.length === 0) {
-    return (
-      <Text variant="meta" tone="secondary" testID="no-emails">
-        No emails matched yet. Emails from {app.companyDomain ?? 'this company'} show up here once your mailbox is
-        connected.
-      </Text>
-    )
+function until(at: Date, now: Date): string {
+  const days = daysBetween(now, at)
+  return days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`
+}
+
+/** The soonest round ahead. Its date tile drops in when a round is booked. */
+function NextRound({ app, now }: { app: ApplicationDetail; now: Date }) {
+  const t = useTheme()
+  const round = nextRound(app.interviews, now)
+  if (!round) {
+    return null
   }
+  const people = names(app.contacts)
   return (
-    <Group testID="emails-list">
-      {app.emails.map((e) => {
-        const look = INTENT_LOOK[e.intent ?? 'other']
-        return (
-          <Row
-            key={e.id}
-            testID={`email-${e.id}`}
-            leading={
-              <Tile kind={look.tile} size="md">
-                <look.Icon color="#fff" size={16} />
-              </Tile>
-            }
-            title={e.subject}
-            meta={`${e.fromName ?? e.fromAddress}${e.intent && e.intent !== 'other' ? ` · ${look.label}` : ''}`}
-            trailing={
-              <Text variant="small" tone="count">
-                {formatShort(e.receivedAt)}
-              </Text>
-            }
-          />
-        )
-      })}
-    </Group>
+    <View testID="next-round" style={[styles.nextRound, { backgroundColor: t.accentTint }]}>
+      <DropIn key={round.id} radius={11}>
+        <DateTile when={round.at} />
+      </DropIn>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="bodyMedium">{`${INTERVIEW_KIND_LABELS[round.kind]} round`}</Text>
+        <Text variant="rowMeta" tone="body2">
+          {people ? `${clock(round.at)} · with ${people}` : clock(round.at)}
+        </Text>
+        <Text variant="rowMeta" tone="accent" style={{ fontFamily: FONT.medium }}>
+          {until(round.at, now)}
+        </Text>
+      </View>
+    </View>
   )
 }
 
-function Timeline({ app }: { app: ApplicationDetail }) {
-  const events = statusHistory(app.activity)
-  if (events.length === 0) {
-    return (
-      <Text variant="meta" tone="secondary">
-        No status changes yet.
-      </Text>
-    )
-  }
+function Note({ body }: { body: string }) {
+  const t = useTheme()
   return (
-    <Group testID="history-list">
-      {events.map((ev, i) => (
-        <Row
-          key={ev.id}
-          testID={`event-${i}`}
-          leading={<StatusTile status={ev.toStatus} size="md" />}
-          // Newest first, so only the last event is the real "added". Others came in with a merged duplicate.
-          title={
-            ev.fromStatus || i < events.length - 1
-              ? `Moved to ${STATUS_LABELS[ev.toStatus]}`
-              : `Added as ${STATUS_LABELS[ev.toStatus]}`
-          }
-          meta={`${ev.actor.kind === 'inbox' ? 'From your inbox' : ev.actor.kind === 'agent' ? `By ${ev.actor.name}` : 'By you'}${ev.fromStatus ? ` · was ${STATUS_LABELS[ev.fromStatus]}` : ''}`}
-          trailing={
-            <Text variant="small" tone="count">
-              {formatShort(ev.at)}
-            </Text>
-          }
-        />
-      ))}
-    </Group>
+    <View style={[styles.note, { backgroundColor: t.sheet }]}>
+      <Text variant="quote" tone="body2">
+        {body}
+      </Text>
+    </View>
   )
 }
+
+/** "Open emails" and "Change status", fixed over a fade into the page. */
+function Footer({ onEmails, onStatus }: { onEmails: () => void; onStatus: () => void }) {
+  const t = useTheme()
+  const insets = useSafeAreaInsets()
+  return (
+    <LinearGradient
+      colors={[`${t.frame}00`, t.frame]}
+      locations={[0, 0.36]}
+      style={[styles.footer, { paddingBottom: insets.bottom + 8 }]}
+    >
+      <Button testID="open-emails" label="Open emails" size="large" style={{ flex: 1 }} onPress={onEmails} />
+      <Button
+        testID="change-status"
+        label="Change status"
+        variant="primary"
+        size="large"
+        style={{ flex: 1 }}
+        onPress={onStatus}
+      />
+    </LinearGradient>
+  )
+}
+
+const styles = StyleSheet.create({
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -6 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, marginLeft: -6 },
+  hero: { gap: 10, paddingHorizontal: 4 },
+  initial: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  initialText: { fontFamily: FONT.semibold, fontSize: 24, lineHeight: 28 },
+  heroMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  nextRound: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: RADIUS.card },
+  note: { borderRadius: RADIUS.card, paddingVertical: 14, paddingHorizontal: 16 },
+  footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 28,
+    paddingHorizontal: 16,
+  },
+})

@@ -1,162 +1,288 @@
-import { APPLICATION_STATUSES, INTERVIEW_KIND_LABELS, STATUS_LABELS } from '@job-tracker/contracts/types'
-import { upcomingRounds } from '@job-tracker/domain/upcoming'
+import type { ActivityEntry, Question } from '@job-tracker/contracts/models'
+import { comingUp } from '@job-tracker/domain/applications'
+import { byDay, describe } from '@job-tracker/domain/describe'
+import { actorName, ago, sure } from '@job-tracker/domain/format'
+import { LinearGradient } from 'expo-linear-gradient'
 import { useRouter } from 'expo-router'
-import { View } from 'react-native'
+import { useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 
-import { ApplicationRow } from '~/features/ApplicationRow'
 import { OnboardingCard } from '~/features/Mailbox'
+import { ReviewSheet } from '~/features/ReviewSheet'
 import { useApi } from '~/lib/connection'
-import { formatTime, greeting, summarize, useNow } from '~/lib/format'
+import { greeting, useNow } from '~/lib/format'
 import { useResource } from '~/lib/resource'
+import { useUnreadDots } from '~/lib/unread'
 import { useViewer } from '~/lib/viewer'
 import { Button, Notice } from '~/ui/controls'
-import { InboxIcon, MailIcon } from '~/ui/icons'
-import { Group, GroupBody, Loading, Row, Screen, Section } from '~/ui/layout'
-import { CalendarTile, StatusTile, Tile } from '~/ui/status'
+import { BellIcon, InboxIcon, QuestionIcon } from '~/ui/icons'
+import { Group, Loading, RoundButton, Row, Screen, Section, SectionLink } from '~/ui/layout'
+import { DropIn, Press, Rise, Roll, Sweep, animateNextLayout } from '~/ui/motion'
+import { CalendarTile, EventTile, Tile } from '~/ui/status'
 import { Text } from '~/ui/text'
+import { RADIUS, useTheme } from '~/ui/theme'
+
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
+
+/** "Two things need you", or "You’re all caught up". */
+function needsYouHeading(count: number): string {
+  if (count === 0) {
+    return 'You’re all caught up'
+  }
+  const n = NUMBER_WORDS[count] ?? String(count)
+  return count === 1 ? `${n} thing needs you` : `${n} things need you`
+}
 
 export default function Home() {
   const api = useApi()
   const router = useRouter()
   const viewer = useViewer()
   const now = useNow()
+  const t = useTheme()
   const apps = useResource(() => api((c) => c.applications.list()), ['applications'])
+  const questions = useResource(() => api((c) => c.questions.list()), ['questions'])
+  const activity = useResource(() => api((c) => c.activity.list({ query: { limit: 40 } })), ['activity'])
+  const [reviewing, setReviewing] = useState<Question | null>(null)
+  const isUnread = useUnreadDots(activity.data?.entries ?? [])
   const mailbox = viewer.mailbox
 
-  if (!apps.data) {
-    return apps.error ? (
-      <Screen top>
-        <Notice testID="home-error">{apps.error}</Notice>
+  const error = apps.error ?? questions.error ?? activity.error
+  if (!apps.data || !questions.data || !activity.data) {
+    return error ? (
+      <Screen top tabs>
+        <Notice testID="home-error">{error}</Notice>
       </Screen>
     ) : (
       <Loading />
     )
   }
 
-  const list = apps.data
-  const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, list.filter((a) => a.status === s).length]))
-  const active = (counts.applied ?? 0) + (counts.interviewing ?? 0)
-  const upcoming = upcomingRounds(list, now)
+  const open = questions.data
+  const upcoming = comingUp(apps.data, now).slice(0, 4)
+  const entries = activity.data.entries.filter((e) => e.undoneAt === null)
+  const today = byDay(entries, now).find((day) => day.key === 0)?.entries ?? []
+  const feed = today.length > 0 ? today.slice(0, 6) : entries.slice(0, 3)
+  const anyUnread = entries.some(isUnread)
   const syncing = mailbox?.startDate && !mailbox.caughtUp && mailbox.status === 'active'
-  const recent = [...list].sort((a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime()).slice(0, 5)
+  const refreshing = apps.refreshing || questions.refreshing || activity.refreshing
 
   return (
-    <Screen top testID="home-screen" refreshing={apps.refreshing} onRefresh={() => void apps.reload()}>
-      <View style={{ gap: 8 }}>
-        <Text variant="meta" tone="secondary" testID="home-date">
-          {now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-        </Text>
-        <Text variant="greeting" testID="home-greeting">
-          {greeting(now)}
-        </Text>
-        <Text variant="lead" tone="secondary" testID="home-summary">
-          {summarize({
-            total: list.length,
-            active,
-            offers: counts.offer ?? 0,
-            upcoming: upcoming.length,
-            mailboxStarted: Boolean(mailbox?.startDate),
-          })}
-        </Text>
-      </View>
-
-      {viewer.user.onboardedAt ? null : <OnboardingCard mailbox={mailbox} />}
-
-      <Button
-        testID="add-application-button"
-        label={list.length > 0 ? 'Add application' : 'Add your first application'}
-        variant="primary"
-        onPress={() => router.push('/applications/new')}
-      />
-
-      {syncing ? (
-        <Group testID="home-syncing">
-          <Row
-            leading={
-              <Tile kind="closed" size="md">
-                <InboxIcon color="#fff" size={16} />
-              </Tile>
-            }
-            title="Still reading your inbox"
-            meta="New finds show up here as they arrive."
-            trailing={
-              <Text variant="meta" tone="count">
-                {Math.round(mailbox.progress * 100)}%
+    <>
+      <Screen
+        top
+        tabs
+        sky
+        testID="home-screen"
+        refreshing={refreshing}
+        onRefresh={() => void Promise.all([apps.reload(), questions.reload(), activity.reload()])}
+      >
+        <View style={styles.header}>
+          <Press
+            testID="open-settings"
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            onPress={() => router.push('/settings')}
+          >
+            <LinearGradient colors={['#3b8bff', '#1d6ff2']} style={[styles.avatar, { borderColor: t.sheet }]}>
+              <Text variant="bodyMedium" style={styles.avatarText}>
+                {(viewer.user.name ?? viewer.user.email).slice(0, 1).toUpperCase()}
               </Text>
-            }
-          />
-        </Group>
-      ) : null}
+            </LinearGradient>
+          </Press>
+          <View style={{ flex: 1 }}>
+            <Text variant="meta" tone="body2" testID="home-greeting">
+              {greeting(now)}
+            </Text>
+            <Roll value={needsYouHeading(open.length)} variant="heading" testID="home-heading" />
+          </View>
+          <RoundButton
+            testID="open-activity"
+            label={anyUnread ? 'Activity, new changes' : 'Activity'}
+            onPress={() => router.navigate('/activity')}
+          >
+            <BellIcon color={t.ink} size={20} />
+            {anyUnread ? <View style={[styles.bellDot, { backgroundColor: t.accent, borderColor: t.sheet }]} /> : null}
+          </RoundButton>
+        </View>
 
-      {list.length < 5 && !mailbox?.startDate && viewer.user.onboardedAt ? (
-        <Group testID="home-import-card">
-          <Row
-            leading={
-              <Tile kind="applied" size="md">
-                <MailIcon color="#fff" size={16} />
-              </Tile>
-            }
-            title="Bring in jobs you applied to before"
-            meta="Import a Google Takeout file, or connect your mailbox in Settings."
-            onPress={() => router.push('/settings/import')}
-          />
-        </Group>
-      ) : null}
-
-      {upcoming.length > 0 ? (
-        <Section title="Coming up" count={upcoming.length}>
-          <Group testID="home-upcoming">
-            {upcoming.slice(0, 6).map(({ applicationId, company, interview: i }) => (
-              <Row
-                key={i.id}
-                testID={`upcoming-${i.id}`}
-                leading={<CalendarTile when={i.scheduledAt} />}
-                title={`${company} · ${INTERVIEW_KIND_LABELS[i.kind]}`}
-                meta={`${formatTime(i.scheduledAt)} · round ${i.round}`}
-                onPress={() => router.push({ pathname: '/applications/[id]', params: { id: applicationId } })}
-              />
+        {open.length > 0 ? (
+          <Group testID="needs-you">
+            {open.map((q, i) => (
+              <Rise key={q.id} index={i}>
+                <NeedsYouRow question={q} onReview={() => setReviewing(q)} />
+              </Rise>
             ))}
           </Group>
-        </Section>
-      ) : null}
+        ) : null}
 
-      <Section title="Pipeline">
-        <Group testID="home-pipeline">
-          {APPLICATION_STATUSES.map((status) => (
+        {viewer.user.onboardedAt ? null : <OnboardingCard mailbox={mailbox} />}
+
+        {syncing ? (
+          <Group testID="home-syncing">
             <Row
-              key={status}
-              testID={`pipeline-${status}`}
-              leading={<StatusTile status={status} size="md" />}
-              title={STATUS_LABELS[status]}
+              leading={
+                <Tile kind="closed">
+                  <InboxIcon color="#fff" size={18} />
+                </Tile>
+              }
+              title="Still reading your inbox"
+              meta="New finds show up here as they arrive."
               trailing={
-                <Text variant="cardTitle" tone="secondary" testID={`pipeline-${status}-count`}>
-                  {counts[status] ?? 0}
+                <Text variant="meta" tone="count">
+                  {Math.round(mailbox.progress * 100)}%
                 </Text>
               }
-              onPress={() => router.navigate({ pathname: '/applications', params: { status } })}
             />
-          ))}
-        </Group>
-      </Section>
-
-      {list.length > 0 ? (
-        <Section title="Recent activity">
-          <Group testID="home-recent">
-            {recent.map((app) => (
-              <ApplicationRow key={app.id} app={app} />
-            ))}
           </Group>
-        </Section>
-      ) : (
-        <Group>
-          <GroupBody gap={6}>
-            <Text variant="cardTitle">Nothing here yet</Text>
-            <Text variant="meta" tone="secondary">
-              One application at a time. You’ll always know where each one stands.
-            </Text>
-          </GroupBody>
-        </Group>
-      )}
-    </Screen>
+        ) : null}
+
+        {apps.data.length === 0 ? (
+          <Button
+            testID="add-application-button"
+            label="Add your first application"
+            variant="primary"
+            size="large"
+            onPress={() => router.push('/applications/new')}
+          />
+        ) : null}
+
+        {upcoming.length > 0 ? (
+          <Section
+            title="Coming up"
+            testID="home-upcoming"
+            end={<SectionLink label="View all" testID="view-all" onPress={() => router.navigate('/applications')} />}
+          >
+            <Group>
+              {upcoming.map((u, i) => (
+                <Row
+                  key={u.key}
+                  testID={`upcoming-${u.key}`}
+                  leading={
+                    <DropIn key={u.key} delay={i * 40}>
+                      <CalendarTile when={u.at} band={u.tile === 'interview' ? 'interview' : 'offer'} />
+                    </DropIn>
+                  }
+                  title={u.title}
+                  meta={u.meta}
+                  onPress={() => router.push({ pathname: '/applications/[id]', params: { id: u.applicationId } })}
+                />
+              ))}
+            </Group>
+          </Section>
+        ) : null}
+
+        {feed.length > 0 ? (
+          <Section title={today.length > 0 ? 'Today' : 'Latest'} testID="home-today">
+            <Group>
+              {feed.map((entry, i) => (
+                <Rise key={entry.id} index={i}>
+                  <FeedRow
+                    entry={entry}
+                    now={now}
+                    unread={isUnread(entry)}
+                    onPress={
+                      entry.applicationId
+                        ? () =>
+                            router.push({
+                              pathname: '/applications/[id]',
+                              params: { id: entry.applicationId ?? '' },
+                            })
+                        : undefined
+                    }
+                  />
+                </Rise>
+              ))}
+            </Group>
+          </Section>
+        ) : null}
+      </Screen>
+      <ReviewSheet
+        question={reviewing}
+        onClose={() => setReviewing(null)}
+        onAnswered={() => {
+          animateNextLayout(420)
+          void questions.reload()
+        }}
+      />
+    </>
   )
 }
+
+function NeedsYouRow({ question: q, onReview }: { question: Question; onReview: () => void }) {
+  const subject = q.company ? `${q.company}: ` : ''
+  return (
+    <Row
+      testID={`question-${q.id}`}
+      titleLines={2}
+      leading={
+        <Tile kind="ask">
+          <QuestionIcon color="#fff" size={18} />
+        </Tile>
+      }
+      title={`${subject}${q.text}`}
+      meta={
+        <>
+          {actorName(q.askedBy)}
+          {q.confidence === null ? null : (
+            <>
+              {' · '}
+              <Text variant="rowMeta" tone="warning">
+                {sure(q.confidence)}
+              </Text>
+            </>
+          )}
+        </>
+      }
+      trailing={<Button testID={`review-${q.id}`} label="Review" variant="review" onPress={onReview} />}
+    />
+  )
+}
+
+function FeedRow({
+  entry,
+  now,
+  unread,
+  onPress,
+}: {
+  entry: ActivityEntry
+  now: Date
+  unread: boolean
+  onPress?: () => void
+}) {
+  const t = useTheme()
+  const d = describe(entry)
+  const who = actorName(entry.actor)
+  const sureText = entry.confidence !== null && entry.actor.kind !== 'you' ? `, ${sure(entry.confidence)}` : ''
+  return (
+    <View>
+      {entry.actor.kind === 'agent' ? <Sweep token={entry.id} /> : null}
+      <Row
+        testID={`today-${entry.id}`}
+        leading={<EventTile tile={d.tile} entry={entry} />}
+        title={d.title}
+        meta={`${who}${sureText} · ${ago(entry.at, now)}`}
+        onPress={onPress}
+        trailing={
+          unread ? (
+            <View accessibilityLabel="Unread" style={[styles.unread, { backgroundColor: t.accent }]} />
+          ) : undefined
+        }
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: RADIUS.pill,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: '#ffffff', fontFamily: 'Inter_600SemiBold' },
+  bellDot: { position: 'absolute', top: 10, right: 11, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+  unread: { width: 8, height: 8, borderRadius: 4 },
+})

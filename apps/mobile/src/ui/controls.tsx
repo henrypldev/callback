@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import type { PressableProps, StyleProp, TextInputProps, ViewStyle } from 'react-native'
 
+import { SearchIcon } from './icons'
+import { Press } from './motion'
 import { Text } from './text'
 import { FONT, RADIUS, useTheme } from './theme'
 
@@ -13,6 +16,8 @@ export function Button({
   loading = false,
   disabled = false,
   compact = false,
+  size = 'regular',
+  icon,
   style,
   ...props
 }: Omit<PressableProps, 'children' | 'style'> & {
@@ -20,6 +25,9 @@ export function Button({
   variant?: ButtonVariant
   loading?: boolean
   compact?: boolean
+  /** `large` is the design's 52pt sheet and footer button. */
+  size?: 'regular' | 'large'
+  icon?: ReactNode
   style?: StyleProp<ViewStyle>
 }) {
   const t = useTheme()
@@ -32,25 +40,26 @@ export function Button({
   }[variant]
   const off = disabled || loading
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy: loading }}
       {...props}
       disabled={off}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         compact && styles.buttonCompact,
+        size === 'large' && styles.buttonLarge,
         variant === 'review' && styles.buttonReview,
-        { backgroundColor: look.bg, borderColor: look.border, opacity: off ? 0.45 : pressed ? 0.8 : 1 },
+        { backgroundColor: look.bg, borderColor: look.border, opacity: off ? 0.45 : 1 },
         style,
       ]}
     >
-      {loading ? <ActivityIndicator size="small" color={look.fg} /> : null}
-      <Text variant="small" style={{ color: look.fg, fontSize: 14 }}>
+      {loading ? <ActivityIndicator size="small" color={look.fg} /> : icon}
+      <Text variant="small" style={{ color: look.fg, fontSize: size === 'large' ? 16 : 14 }}>
         {label}
       </Text>
-    </Pressable>
+    </Press>
   )
 }
 
@@ -126,19 +135,14 @@ export function Choices<T extends string>({
         accessibilityLabel={o.label}
         accessibilityState={{ selected }}
         onPress={() => onChange(o.value)}
-        style={[
-          styles.choice,
-          selected
-            ? { backgroundColor: t.sheet, borderColor: t.accentTintBorder }
-            : { backgroundColor: t.frame, borderColor: 'transparent' },
-        ]}
+        style={[styles.choice, { backgroundColor: selected ? t.chipOn : t.sheet }]}
       >
         {o.dot ? <View style={[styles.dot, { backgroundColor: o.dot }]} /> : null}
-        <Text variant="small" tone={selected ? 'ink' : 'secondary'}>
+        <Text variant="small" style={{ fontSize: 14, color: selected ? t.chipOnText : t.body2 }}>
           {o.label}
         </Text>
         {o.count === undefined ? null : (
-          <Text variant="small" tone="count">
+          <Text variant="small" style={{ fontSize: 14, color: selected ? t.chipOnCount : t.count }}>
             {o.count}
           </Text>
         )}
@@ -185,8 +189,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.control,
     borderWidth: 1,
   },
-  buttonCompact: { minHeight: 36, paddingHorizontal: 12 },
-  buttonReview: { borderRadius: RADIUS.pill, minHeight: 32, paddingHorizontal: 12 },
+  buttonCompact: { minHeight: 36, paddingHorizontal: 14 },
+  buttonLarge: { minHeight: 52, borderRadius: 14 },
+  buttonReview: { borderRadius: RADIUS.pill, minHeight: 36, paddingHorizontal: 14 },
   field: { gap: 6 },
   input: {
     minHeight: 44,
@@ -199,8 +204,8 @@ const styles = StyleSheet.create({
   },
   inputMultiline: { minHeight: 88, textAlignVertical: 'top' },
   hint: { fontFamily: FONT.regular },
-  scrollRow: { marginHorizontal: -20, flexGrow: 0 },
-  row: { gap: 6, paddingHorizontal: 20 },
+  scrollRow: { marginHorizontal: -16, flexGrow: 0 },
+  row: { gap: 6, paddingHorizontal: 16 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   choice: {
     flexDirection: 'row',
@@ -209,8 +214,35 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 12,
     borderRadius: RADIUS.pill,
-    borderWidth: 1,
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   notice: { padding: 12, borderRadius: RADIUS.control },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+  },
+  searchInput: { flex: 1, fontFamily: FONT.regular, fontSize: 15, paddingVertical: 10 },
 })
+
+/** The search box: white, rounded, a glyph at the start. */
+export function SearchField({ style, ...props }: TextInputProps & { style?: StyleProp<ViewStyle> }) {
+  const t = useTheme()
+  return (
+    <View style={[styles.search, { backgroundColor: t.sheet }, style]}>
+      <SearchIcon color={t.secondary} size={18} />
+      <TextInput
+        placeholderTextColor={t.secondary}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+        returnKeyType="search"
+        {...props}
+        style={[styles.searchInput, { color: t.ink }]}
+      />
+    </View>
+  )
+}

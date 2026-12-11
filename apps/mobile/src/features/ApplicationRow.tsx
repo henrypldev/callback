@@ -1,31 +1,67 @@
 import type { ApplicationSummary } from '@job-tracker/contracts/models'
+import { changedAt } from '@job-tracker/domain/applications'
 import { useRouter } from 'expo-router'
+import { useState } from 'react'
 import { View } from 'react-native'
 
-import { daysAgo } from '~/lib/format'
+import { QuestionIcon } from '~/ui/icons'
 import { Row } from '~/ui/layout'
-import { StatusPill, StatusTile } from '~/ui/status'
+import { Rise, Sweep } from '~/ui/motion'
+import { StatusTile, Tile } from '~/ui/status'
 import { Text } from '~/ui/text'
 
-/** One application in a list: status tile, company, role, status and recency. */
-export function ApplicationRow({ app }: { app: ApplicationSummary }) {
+import { rowNext } from './ApplicationNext'
+
+/** Changes by an agent get the sweep; yours and the inbox's don't. */
+export const agentToken = (app: ApplicationSummary) =>
+  app.lastChange?.actor.kind === 'agent' ? `${changedAt(app).getTime()}:${app.lastChange.actor.name}` : null
+
+/**
+ * One application in a list: its tile (orange when it needs you), company, and
+ * "role · what's next". Rises in at `index` in its list.
+ */
+export function ApplicationRow({
+  app,
+  now,
+  index = 0,
+  sweepDelay = 0,
+}: {
+  app: ApplicationSummary
+  /** Pass the list's clock; without it the row keeps the time it was first drawn. */
+  now?: Date
+  index?: number
+  sweepDelay?: number
+}) {
   const router = useRouter()
-  const rounds = app.interviews.filter((i) => i.outcome !== 'cancelled').length
+  const [drawnAt] = useState(() => new Date())
+  const next = rowNext(app, now ?? drawnAt)
   return (
-    <Row
-      testID={`application-${app.id}`}
-      leading={<StatusTile status={app.status} />}
-      title={app.company}
-      onPress={() => router.push({ pathname: '/applications/[id]', params: { id: app.id } })}
-      meta={`${app.role}${app.source === 'email' ? ' · from your inbox' : ''}${rounds > 0 ? ` · ${rounds} ${rounds === 1 ? 'round' : 'rounds'}` : ''}`}
-      trailing={
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <StatusPill status={app.status} />
-          <Text variant="small" tone="count" style={{ fontWeight: '400' }}>
-            {daysAgo(app.lastActivityAt)}
-          </Text>
-        </View>
-      }
-    />
+    <Rise index={index}>
+      <View>
+        <Row
+          testID={`application-${app.id}`}
+          leading={
+            app.question ? (
+              <Tile kind="needs">
+                <QuestionIcon color="#fff" size={18} />
+              </Tile>
+            ) : (
+              <StatusTile status={app.status} />
+            )
+          }
+          title={app.company}
+          onPress={() => router.push({ pathname: '/applications/[id]', params: { id: app.id } })}
+          meta={
+            <>
+              {`${app.role} · `}
+              <Text variant="rowMeta" tone={next.needs ? 'warning' : 'secondary'}>
+                {next.text}
+              </Text>
+            </>
+          }
+        />
+        <Sweep token={agentToken(app)} delay={sweepDelay} />
+      </View>
+    </Rise>
   )
 }

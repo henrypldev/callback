@@ -20,7 +20,17 @@ export interface Connection {
 }
 
 /** The contract's errors have messages written for people; anything else doesn't. */
-const USER_FACING = new Set(['ApplicationNotFound', 'InterviewNotFound', 'NotSignedIn', 'WrongPassword', 'Forbidden'])
+const USER_FACING = new Set([
+  'ApplicationNotFound',
+  'InterviewNotFound',
+  'QuestionNotFound',
+  'ActivityNotFound',
+  'CannotUndo',
+  'AgentUnavailable',
+  'NotSignedIn',
+  'WrongPassword',
+  'Forbidden',
+])
 
 export class ApiError extends Error {
   constructor(

@@ -6,11 +6,11 @@ import {
   INTERVIEW_OUTCOMES,
   INTERVIEW_OUTCOME_LABELS,
 } from '@job-tracker/contracts/types'
+import { when } from '@job-tracker/domain/format'
 import { useState } from 'react'
 import { View } from 'react-native'
 
 import { errorMessage } from '~/lib/api'
-import { formatDateTime } from '~/lib/format'
 import { localDateTime, parseRound } from '~/lib/forms'
 import type { RoundDraft } from '~/lib/forms'
 import { Button, Choices, Field, Notice } from '~/ui/controls'
@@ -77,7 +77,7 @@ export function Interviews({ interviews, onAdd, onUpdate, onRemove }: Props) {
               muted={i.outcome === 'cancelled'}
               leading={
                 i.scheduledAt ? (
-                  <CalendarTile when={i.scheduledAt} month />
+                  <CalendarTile when={i.scheduledAt} />
                 ) : (
                   <Tile kind={i.outcome === 'scheduled' ? 'interview' : 'closed'}>
                     <Text variant="cardTitle" tone="onAccent">
@@ -87,7 +87,7 @@ export function Interviews({ interviews, onAdd, onUpdate, onRemove }: Props) {
                 )
               }
               title={`Round ${i.round} · ${INTERVIEW_KIND_LABELS[i.kind]}`}
-              meta={`${INTERVIEW_OUTCOME_LABELS[i.outcome]} · ${i.scheduledAt ? formatDateTime(i.scheduledAt) : 'Not scheduled'}${i.notes ? ` · ${i.notes}` : ''}`}
+              meta={`${INTERVIEW_OUTCOME_LABELS[i.outcome]} · ${i.scheduledAt ? when(i.scheduledAt) : 'Not scheduled'}${i.notes ? ` · ${i.notes}` : ''}`}
               onPress={() => setEditing({ kind: 'edit', interview: i })}
             />
           ))}

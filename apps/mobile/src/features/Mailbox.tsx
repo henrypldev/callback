@@ -1,10 +1,11 @@
 import type { MailboxView } from '@job-tracker/contracts/api'
+import { when } from '@job-tracker/domain/format'
 import { useState } from 'react'
 import { View } from 'react-native'
 
 import { errorMessage } from '~/lib/api'
 import { useApi } from '~/lib/connection'
-import { formatDateTime, formatDay } from '~/lib/format'
+import { formatDay } from '~/lib/format'
 import { Button, Field, Notice } from '~/ui/controls'
 import { InboxIcon, MailIcon } from '~/ui/icons'
 import { Confirm, Group, GroupBody, Row } from '~/ui/layout'
@@ -166,7 +167,7 @@ export function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
           {active ? (
             <Text variant="meta" tone="secondary" testID="mailbox-counts">
               {mailbox.scanned} emails checked · {mailbox.matched} matched
-              {mailbox.lastSyncedAt ? ` · last checked ${formatDateTime(mailbox.lastSyncedAt)}` : ''}
+              {mailbox.lastSyncedAt ? ` · last checked ${when(mailbox.lastSyncedAt)}` : ''}
             </Text>
           ) : (
             <Notice testID="mailbox-login-failed">
