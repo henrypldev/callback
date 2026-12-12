@@ -1,4 +1,4 @@
-# Callback (placeholder name)
+# Callback
 
 A job-hunt tracker you run on your own computer. It reads your mailbox, finds
 the jobs you applied to, moves them to Rejected when the rejection arrives,
