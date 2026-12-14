@@ -4,5 +4,5 @@ dist
 .env
 *.log
 .DS_Store
-apps/web/src/routeTree.gen.ts
 data
+.tanstack
