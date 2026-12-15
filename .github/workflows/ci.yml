@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       # This repository uses SHA-256 object names, which actions/checkout
@@ -36,11 +36,13 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # Format check, lint, typecheck and tests, the same as `bun run ci` locally.
-      - run: bun run ci
-
       # The build regenerates apps/web/src/routeTree.gen.ts. If a route was
       # added or renamed without committing the new route tree, this fails.
+      # It runs before lint: a stale route tree makes type-aware lint report
+      # unrelated "error typed value" errors in the route files.
       - run: bun run build
       - name: Route tree is up to date
         run: git diff --exit-code -- apps/web/src/routeTree.gen.ts
+
+      # Format check, lint, typecheck and tests, the same as `bun run ci` locally.
+      - run: bun run ci
