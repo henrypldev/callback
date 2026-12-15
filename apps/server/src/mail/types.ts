@@ -2,7 +2,8 @@ import type { EmailProvider } from '@job-tracker/contracts/types'
 import { Context } from 'effect'
 import type { Effect, Scope } from 'effect'
 
-import type { MailAuthError, MailError, NotConfigured } from '../errors'
+import type { ImapConfig } from '../config'
+import type { MailAuthError, MailError } from '../errors'
 
 // Seam for reading a mailbox. IMAP (./imap.ts) implements `MailProvider`;
 // the sync (./sync.ts) only sees these types, and tests provide a fake.
@@ -51,9 +52,7 @@ export interface MailFolder {
 export class MailProvider extends Context.Service<
   MailProvider,
   {
-    /** Null when no mailbox is configured. */
-    readonly account: { provider: 'imap'; address: string } | null
     /** Logs in and opens the folder; logs out when the scope closes. */
-    open(): Effect.Effect<MailFolder, MailError | MailAuthError | NotConfigured, Scope.Scope>
+    open(config: ImapConfig): Effect.Effect<MailFolder, MailError | MailAuthError, Scope.Scope>
   }
 >()('job-tracker/server/mail/MailProvider') {}

@@ -48,6 +48,7 @@ const topics = {
   setPreferences: ['preferences'],
   deleteEverything: ['applications', 'activity', 'questions', 'preferences', 'mailbox', 'tokens', 'agent'],
   markOnboarded: ['mailbox'],
+  saveImapLogin: ['mailbox'],
   connectMailbox: ['mailbox'],
   setMailboxPaused: ['mailbox'],
   startMailboxSync: ['mailbox'],

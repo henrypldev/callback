@@ -1,5 +1,9 @@
+import { Effect } from 'effect'
+
+import { Store } from './store/Store'
+
 // Server configuration, read from the environment (.env, passed in by
-// compose.yaml). One place, so the UI, the background sync and the server
+// compose.yaml), plus the IMAP login saved from the app. One place, so the UI, the background sync and the server
 // functions agree on what's turned on. Values are read on each call, which
 // is cheap and keeps tests free to set process.env.
 
@@ -33,8 +37,30 @@ export interface ImapConfig {
   folder: string | null
 }
 
-/** Null when IMAP_USER or IMAP_PASSWORD is missing: the tracker then works by hand and .mbox import only. */
-export function imapConfig(): ImapConfig | null {
+/** A login saved from the app (Store.saveImapLogin). Always port 993 with TLS. */
+export interface SavedImapLogin {
+  host: string
+  username: string
+  password: string
+}
+
+export const savedImapConfig = (login: SavedImapLogin): ImapConfig => ({
+  host: login.host,
+  port: 993,
+  secure: true,
+  user: login.username,
+  password: login.password,
+  folder: read('IMAP_FOLDER') ?? null,
+})
+
+/**
+ * The login saved in the app wins; otherwise IMAP_USER and IMAP_PASSWORD.
+ * Null when neither is there: the tracker then works by hand and .mbox import only.
+ */
+export function imapConfig(saved: SavedImapLogin | null): ImapConfig | null {
+  if (saved) {
+    return savedImapConfig(saved)
+  }
   const user = read('IMAP_USER')
   const password = read('IMAP_PASSWORD')
   if (!user || !password) {
@@ -51,6 +77,13 @@ export function imapConfig(): ImapConfig | null {
     folder: read('IMAP_FOLDER') ?? null,
   }
 }
+
+/** The login the sync uses right now: read on every call, so saving one in the app needs no restart. */
+export const currentImapConfig = (userId: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    return imapConfig(yield* store.getImapLogin(userId))
+  })
 
 /** How the mailbox is identified in the database. Changing any part of it restarts the sync. */
 export const imapAddress = (c: ImapConfig) => `${c.host}/${c.user.toLowerCase()}/${c.folder ?? '*all*'}`

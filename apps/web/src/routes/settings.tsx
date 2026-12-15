@@ -16,7 +16,7 @@ import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
 import { APP_NAME } from '~/brand'
-import { PickStartDate } from '~/components/MailboxOnboarding'
+import { MailboxLogin, PickStartDate, SavedLoginWithoutSync } from '~/components/MailboxOnboarding'
 import { Page, useNowDate } from '~/components/Shell'
 import { StatusPicker } from '~/components/status'
 import { DownloadIcon, MailIcon } from '~/components/ui/icons'
@@ -67,14 +67,11 @@ function Settings() {
             Inbox
           </h2>
           {viewer.mailbox ? (
-            <Inbox mailbox={viewer.mailbox} />
+            <Inbox mailbox={viewer.mailbox} login={viewer.imapLogin} />
+          ) : viewer.imapLogin ? (
+            <SavedLoginWithoutSync login={viewer.imapLogin} />
           ) : (
-            <div className="cb-group cb-group__body space-y-3">
-              <p className="text-meta text-secondary">
-                No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env and run <code>bun run serve</code>. See
-                the README for Gmail app passwords and other providers.
-              </p>
-            </div>
+            <MailboxLogin login={null} />
           )}
           <p className="cb-footnote">{APP_NAME} reads job emails only and never sends anything from your account.</p>
         </section>
@@ -234,12 +231,13 @@ function span(from: Date, now: Date): string {
   return `${days} days`
 }
 
-function Inbox({ mailbox }: { mailbox: MailboxView }) {
+function Inbox({ mailbox, login }: { mailbox: MailboxView; login: Viewer['imapLogin'] }) {
   const router = useRouter()
   const now = useNowDate()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [changingDate, setChangingDate] = useState(false)
+  const [changingLogin, setChangingLogin] = useState(false)
   const [confirmingRescan, setConfirmingRescan] = useState(false)
   const paused = mailbox.status === 'paused'
   const provider = mailbox.host.includes('gmail') ? 'Gmail' : mailbox.host
@@ -327,7 +325,7 @@ function Inbox({ mailbox }: { mailbox: MailboxView }) {
           </div>
           {mailbox.status === 'login_failed' && (
             <p className="cb-help mt-3 sm:ml-[60px]" role="alert">
-              The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in .env, then run <code>bun run serve</code>.
+              The server refused the login. Enter the app password again below.
             </p>
           )}
           {mailbox.status === 'active' && mailbox.lastError && (
@@ -390,6 +388,9 @@ function Inbox({ mailbox }: { mailbox: MailboxView }) {
             </Button>
           </div>
         </div>
+      )}
+      {(changingLogin || mailbox.status === 'login_failed') && (
+        <MailboxLogin login={login} submitLabel="Save login" onSaved={() => setChangingLogin(false)} />
       )}
       {changingDate && <PickStartDate address={mailbox.user} submitLabel="Rescan from this date" />}
     </div>

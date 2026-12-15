@@ -1,23 +1,21 @@
-import type { ImportedMessage, MailboxView } from '@job-tracker/contracts/api'
+import type { ImapLoginInput, ImportedMessage, MailboxView } from '@job-tracker/contracts/api'
+import { MailLoginFailed } from '@job-tracker/contracts/errors'
 import type { Mailbox } from '@job-tracker/contracts/models'
 import { Effect } from 'effect'
 
 import { wakeBackgroundSync } from './background'
-import { imapConfig } from './config'
+import { currentImapConfig, imapAddress, savedImapConfig } from './config'
+import type { ImapConfig } from './config'
 import { ingestParsedMessage } from './ingest'
+import { checkLogin } from './mail/imap'
 import { syncStep } from './mail/sync'
-import { MailProvider } from './mail/types'
 import { Store } from './store'
 
 // The mailbox as the owner drives it: onboarding's start date, "Check now",
 // "Rescan from scratch" and the .mbox import, behind the HTTP API's mailbox
 // endpoints.
 
-function toView(m: Mailbox): MailboxView | null {
-  const config = imapConfig()
-  if (!config) {
-    return null
-  }
+function toView(m: Mailbox, config: ImapConfig): MailboxView {
   const caughtUp = m.lastUid !== null && m.remaining === 0
   const total = m.scanned + m.remaining
   return {
@@ -38,23 +36,52 @@ function toView(m: Mailbox): MailboxView | null {
 }
 
 /**
- * The mailbox for the configured IMAP account, or null when none is set.
- * The row is created (or replaced, if .env now names another account) here
- * and at startup, so a client never sees a mailbox for an account that's gone.
+ * The mailbox for the current IMAP login, or null when there is none.
+ * The row is created (or replaced, if the login now names another account)
+ * here and at startup, so a client never sees a mailbox for an account that's gone.
  */
 export const loadMailbox = Effect.fn('loadMailbox')(function* (userId: string) {
-  const provider = yield* MailProvider
   const store = yield* Store
-  const account = provider.account
-  if (!account) {
+  const config = yield* currentImapConfig(userId)
+  if (!config) {
     return null
   }
+  const address = imapAddress(config)
   const existing = yield* store.getMailbox(userId)
   const mailbox =
-    existing && existing.address === account.address
+    existing && existing.address === address
       ? existing
-      : yield* store.connectMailbox({ userId, provider: account.provider, address: account.address })
-  return toView(mailbox)
+      : yield* store.connectMailbox({ userId, provider: 'imap', address })
+  return toView(mailbox, config)
+})
+
+/**
+ * Tries the login, saves it, and points the mailbox at it. A refused login
+ * goes back to active (connectMailbox), and the background sync wakes up.
+ */
+export const saveImapLogin = Effect.fn('saveImapLogin')(function* (userId: string, input: ImapLoginInput) {
+  const store = yield* Store
+  const login = {
+    host: input.host.trim().toLowerCase(),
+    username: input.user.trim(),
+    // Gmail shows app passwords in groups of four ("abcd efgh ijkl mnop"); spaces aren't part of it.
+    password: input.password.replaceAll(' ', ''),
+  }
+  const config = savedImapConfig(login)
+  yield* checkLogin(config).pipe(
+    Effect.mapError(
+      (e) =>
+        new MailLoginFailed({
+          reason:
+            e._tag === 'MailAuthError'
+              ? `${login.host} refused the login for ${login.username}. Check the app password.`
+              : `Couldn't reach ${login.host}. Check the server name.`,
+        }),
+    ),
+  )
+  yield* store.saveImapLogin(userId, login)
+  yield* store.connectMailbox({ userId, provider: 'imap', address: imapAddress(config) })
+  wakeBackgroundSync()
 })
 
 const TWO_YEARS_MS = 2 * 365 * 24 * 3600 * 1000

@@ -34,6 +34,7 @@ import {
   companyAliases,
   contacts,
   emails,
+  imapLogins,
   interviews,
   mailboxes,
   notes,
@@ -340,6 +341,22 @@ export function makeSqliteStore(db: Db): StoreShape {
       }),
 
     // Mailboxes
+
+    getImapLogin: (userId) =>
+      query(() =>
+        db
+          .select({ host: imapLogins.host, username: imapLogins.username, password: imapLogins.password })
+          .from(imapLogins)
+          .where(eq(imapLogins.userId, userId)),
+      ).pipe(Effect.map(([row]) => row ?? null)),
+
+    saveImapLogin: (userId, login) =>
+      query(() =>
+        db
+          .insert(imapLogins)
+          .values({ userId, ...login })
+          .onConflictDoUpdate({ target: imapLogins.userId, set: { ...login, updatedAt: new Date() } }),
+      ).pipe(Effect.asVoid),
 
     getMailbox: (userId) =>
       query(() => db.select().from(mailboxes).where(eq(mailboxes.userId, userId))).pipe(

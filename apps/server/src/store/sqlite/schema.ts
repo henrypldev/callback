@@ -135,6 +135,22 @@ export const mailboxes = sqliteTable(
   (t) => [uniqueIndex('mailboxes_user_uq').on(t.userId)],
 )
 
+/**
+ * The IMAP login entered in the app. It wins over IMAP_USER and
+ * IMAP_PASSWORD in the environment. The password is kept as typed (minus
+ * spaces) because the server must send it to log in; it never goes back to
+ * a client.
+ */
+export const imapLogins = sqliteTable('imap_logins', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  host: text('host').notNull(),
+  username: text('username').notNull(),
+  password: text('password').notNull(),
+  updatedAt: updatedAt(),
+})
+
 export const applications = sqliteTable(
   'applications',
   {
@@ -412,6 +428,7 @@ export const schema = {
   sessions,
   agentTokens,
   mailboxes,
+  imapLogins,
   applications,
   interviews,
   emails,

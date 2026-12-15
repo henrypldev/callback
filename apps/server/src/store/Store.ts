@@ -29,6 +29,7 @@ import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 
+import type { SavedImapLogin } from '../config'
 import type { DatabaseError } from '../errors'
 
 // The storage seam, as an Effect service.
@@ -213,6 +214,10 @@ export interface StoreShape {
   search(userId: string, q: string): Op<typeof SearchResults.Type>
 
   // Mailbox
+  /** The IMAP login saved from the app, or null to use the environment's. */
+  getImapLogin(userId: string): Op<SavedImapLogin | null>
+  /** Saves (or replaces) the IMAP login. The caller has already tried it. */
+  saveImapLogin(userId: string, login: SavedImapLogin): Op<void>
   getMailbox(userId: string): Op<Mailbox | null>
   /**
    * Creates the user's mailbox, or refreshes it: the same address keeps its

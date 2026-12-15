@@ -1,9 +1,8 @@
 import { Effect, Exit } from 'effect'
 
 import { ensureOwner } from './auth/owner'
-import { syncIntervalMinutes } from './config'
+import { currentImapConfig, imapAddress, syncIntervalMinutes } from './config'
 import { syncStep } from './mail/sync'
-import { MailProvider } from './mail/types'
 import { runExit } from './runtime'
 import { Store } from './store'
 
@@ -37,13 +36,13 @@ export function wakeBackgroundSync() {
   shared[wakeKey]?.()
 }
 
-/** On boot: the owner exists, and the mailbox row matches .env (a fixed password clears "login failed"). */
+/** On boot: the owner exists, and the mailbox row matches the login (a fixed password clears "login failed"). */
 const prepare = Effect.gen(function* () {
   const owner = yield* ensureOwner
-  const provider = yield* MailProvider
-  if (provider.account) {
+  const config = yield* currentImapConfig(owner.id)
+  if (config) {
     const store = yield* Store
-    yield* store.connectMailbox({ userId: owner.id, ...provider.account })
+    yield* store.connectMailbox({ userId: owner.id, provider: 'imap', address: imapAddress(config) })
   }
   return owner.id
 })

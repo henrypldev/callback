@@ -2,9 +2,8 @@ import { Effect, Layer } from 'effect'
 import { ImapFlow } from 'imapflow'
 import type { SearchObject } from 'imapflow'
 
-import { imapAddress, imapConfig } from '../config'
 import type { ImapConfig } from '../config'
-import { MailAuthError, MailError, NotConfigured } from '../errors'
+import { MailAuthError, MailError } from '../errors'
 import { MailProvider } from './types'
 import type { MailFolder, RawMessage } from './types'
 
@@ -38,32 +37,39 @@ async function allMailFolder(client: ImapFlow): Promise<string> {
 const isAuthFailure = (cause: unknown) =>
   typeof cause === 'object' && cause !== null && 'authenticationFailed' in cause && !!cause.authenticationFailed
 
+/** Logs in; logs out when the scope closes. */
+const connect = (config: ImapConfig) =>
+  Effect.acquireRelease(
+    Effect.tryPromise({
+      try: async () => {
+        const c = new ImapFlow({
+          host: config.host,
+          port: config.port,
+          secure: config.secure,
+          auth: { user: config.user, pass: config.password },
+          logger: false,
+          // Don't hang a sync step on a stalled server.
+          connectionTimeout: 30_000,
+          greetingTimeout: 15_000,
+          socketTimeout: 120_000,
+        })
+        // A dropped connection emits 'error'; unhandled it would crash the process.
+        c.on('error', (error: unknown) => Effect.runFork(Effect.logWarning('IMAP connection error', error)))
+        await c.connect()
+        return c
+      },
+      catch: (cause) =>
+        isAuthFailure(cause) ? new MailAuthError({ cause }) : new MailError({ operation: 'connect', cause }),
+    }),
+    (c) => Effect.promise(() => c.logout().catch(() => c.close())),
+  )
+
+/** Logs in and straight back out, to try a login before saving it. */
+export const checkLogin = (config: ImapConfig) => Effect.scoped(connect(config)).pipe(Effect.asVoid)
+
 function openFolder(config: ImapConfig) {
   return Effect.gen(function* () {
-    const client = yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: async () => {
-          const c = new ImapFlow({
-            host: config.host,
-            port: config.port,
-            secure: config.secure,
-            auth: { user: config.user, pass: config.password },
-            logger: false,
-            // Don't hang a sync step on a stalled server.
-            connectionTimeout: 30_000,
-            greetingTimeout: 15_000,
-            socketTimeout: 120_000,
-          })
-          // A dropped connection emits 'error'; unhandled it would crash the process.
-          c.on('error', (error: unknown) => Effect.runFork(Effect.logWarning('IMAP connection error', error)))
-          await c.connect()
-          return c
-        },
-        catch: (cause) =>
-          isAuthFailure(cause) ? new MailAuthError({ cause }) : new MailError({ operation: 'connect', cause }),
-      }),
-      (c) => Effect.promise(() => c.logout().catch(() => c.close())),
-    )
+    const client = yield* connect(config)
 
     const mailbox = yield* Effect.tryPromise({
       try: async () => client.mailboxOpen(config.folder ?? (await allMailFolder(client)), { readOnly: true }),
@@ -114,10 +120,4 @@ function openFolder(config: ImapConfig) {
   })
 }
 
-export const ImapProviderLive = Layer.sync(MailProvider, () => {
-  const config = imapConfig()
-  return MailProvider.of({
-    account: config ? { provider: 'imap', address: imapAddress(config) } : null,
-    open: () => (config ? openFolder(config) : Effect.fail(new NotConfigured({ name: 'IMAP_USER / IMAP_PASSWORD' }))),
-  })
-})
+export const ImapProviderLive = Layer.succeed(MailProvider, MailProvider.of({ open: openFolder }))

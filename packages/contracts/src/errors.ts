@@ -91,3 +91,14 @@ export class AgentUnavailable extends Schema.TaggedError<AgentUnavailable>()(
     return this.reason
   }
 }
+
+/** Saving an IMAP login: the mail server refused it, or couldn't be reached. `reason` says which, for the person. */
+export class MailLoginFailed extends Schema.TaggedError<MailLoginFailed>()(
+  'MailLoginFailed',
+  { reason: Schema.String },
+  { httpApiStatus: 422 },
+) {
+  override get message() {
+    return this.reason
+  }
+}

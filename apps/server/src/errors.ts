@@ -28,12 +28,12 @@ export class NotConfigured extends Schema.TaggedError<NotConfigured>()('NotConfi
   }
 }
 
-/** The mail server refused our login (wrong app password, IMAP turned off). Retrying won't help until the config changes. */
+/** The mail server refused our login (wrong app password, IMAP turned off). Retrying won't help until the login changes. */
 export class MailAuthError extends Schema.TaggedError<MailAuthError>()('MailAuthError', {
   cause: Schema.Defect(),
 }) {
   override get message() {
-    return 'The mail server refused the login. Check IMAP_USER and IMAP_PASSWORD in .env, then restart.'
+    return 'The mail server refused the login. Enter your email and app password again in Settings.'
   }
 }
 

@@ -3,6 +3,7 @@ import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { EmailClassifier } from '../classifier/EmailClassifier'
+import { imapAddress, savedImapConfig } from '../config'
 import { MailAuthError } from '../errors'
 import { testDatabase } from '../store/sqlite/testing'
 import { Store } from '../store/Store'
@@ -53,36 +54,40 @@ const SubjectClassifier = Layer.succeed(
   }),
 )
 
-const ADDRESS = 'imap.example.com/me@x.com/INBOX'
+const LOGIN = { host: 'imap.example.com', username: 'me@x.com', password: 'app-password' }
+const ADDRESS = imapAddress(savedImapConfig(LOGIN))
 
 /** A folder that behaves like an IMAP server: UID search after a UID, or since a (day-granular) date. */
 function fakeFolder(messages: Array<RawMessage>, opts: { uidValidity?: string; loginFails?: boolean } = {}) {
-  const calls = { fetched: [] as Array<number> }
+  const calls = { fetched: [] as Array<number>, logins: [] as Array<string> }
   const layer = Layer.succeed(
     MailProvider,
     MailProvider.of({
-      account: { provider: 'imap', address: ADDRESS },
-      open: () =>
-        opts.loginFails
-          ? Effect.fail(new MailAuthError({ cause: 'AUTHENTICATIONFAILED' }))
-          : Effect.succeed({
-              uidValidity: opts.uidValidity ?? '1',
-              uidNext: Math.max(0, ...messages.map((m) => m.uid)) + 1,
-              listUids: ({ afterUid, since }) =>
-                Effect.sync(() => {
-                  const sinceDay = new Date(since.toISOString().slice(0, 10))
-                  return messages
-                    .flatMap((m) =>
-                      (afterUid === null ? m.internalDate >= sinceDay : m.uid > afterUid) ? [m.uid] : [],
-                    )
-                    .toSorted((a, b) => a - b)
+      open: (config) =>
+        Effect.sync(() => calls.logins.push(`${config.user}:${config.password}@${config.host}`)).pipe(
+          Effect.andThen(() =>
+            opts.loginFails
+              ? Effect.fail(new MailAuthError({ cause: 'AUTHENTICATIONFAILED' }))
+              : Effect.succeed({
+                  uidValidity: opts.uidValidity ?? '1',
+                  uidNext: Math.max(0, ...messages.map((m) => m.uid)) + 1,
+                  listUids: ({ afterUid, since }) =>
+                    Effect.sync(() => {
+                      const sinceDay = new Date(since.toISOString().slice(0, 10))
+                      return messages
+                        .flatMap((m) =>
+                          (afterUid === null ? m.internalDate >= sinceDay : m.uid > afterUid) ? [m.uid] : [],
+                        )
+                        .toSorted((a, b) => a - b)
+                    }),
+                  fetch: (uids) =>
+                    Effect.sync(() => {
+                      calls.fetched.push(...uids)
+                      return messages.filter((m) => uids.includes(m.uid))
+                    }),
                 }),
-              fetch: (uids) =>
-                Effect.sync(() => {
-                  calls.fetched.push(...uids)
-                  return messages.filter((m) => uids.includes(m.uid))
-                }),
-            }),
+          ),
+        ),
     }),
   )
   return { layer, calls }
@@ -105,6 +110,7 @@ describe('mailbox sync', () => {
   beforeEach(async () => {
     await database.reset()
     userId = (await store((s) => s.upsertUser({ email: 'me@x.com', name: null }))).id
+    await store((s) => s.saveImapLogin(userId, LOGIN))
     await store((s) => s.connectMailbox({ userId, provider: 'imap', address: ADDRESS }))
     await store((s) => s.startMailboxSync(userId, day('2026-09-01')))
   })
@@ -123,6 +129,7 @@ describe('mailbox sync', () => {
     const result = await run(syncStep(userId, { now }), folder.layer)
     expect(result).toMatchObject({ kind: 'ran', caughtUp: true, fetched: 4, matched: 3 })
     expect(folder.calls.fetched).toEqual([2, 3, 4, 5])
+    expect(folder.calls.logins).toEqual(['me@x.com:app-password@imap.example.com'])
 
     const [app, ...others] = await store((s) => s.listApplications(userId))
     expect(others).toEqual([])

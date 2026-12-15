@@ -8,6 +8,7 @@ import {
   CannotUndo,
   Forbidden,
   InterviewNotFound,
+  MailLoginFailed,
   NotSignedIn,
   QuestionNotFound,
   WrongPassword,
@@ -157,12 +158,20 @@ export const MailboxView = Schema.Struct({
 })
 export type MailboxView = typeof MailboxView.Type
 
+/** An IMAP login typed into the app. The server tries it before saving it. */
+export const ImapLoginInput = Schema.Struct({
+  user: Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(320)),
+  password: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  host: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(253)),
+})
+export type ImapLoginInput = typeof ImapLoginInput.Type
+
 export const Viewer = Schema.Struct({
   user: User,
   /** Null when the server has no IMAP account configured. */
   mailbox: Schema.NullOr(MailboxView),
-  /** IMAP_USER and IMAP_PASSWORD are set. */
-  imapConfigured: Schema.Boolean,
+  /** Whose mail the server reads: the login saved in the app, else IMAP_USER from the environment. Never the password. */
+  imapLogin: Schema.NullOr(Schema.Struct({ user: Schema.String, host: Schema.String })),
   passwordRequired: Schema.Boolean,
   /** Jev when TYPESAFE_API_KEY works; otherwise the heuristic, and why. */
   classifier: Schema.Struct({
@@ -388,6 +397,8 @@ export class AgentGroup extends HttpApiGroup.make('agent')
 
 export class MailboxGroup extends HttpApiGroup.make('mailbox')
   .add(
+    /** Logs in to try the login, then saves it in place of the environment's. Restarts the sync if the account changed. */
+    HttpApiEndpoint.put('saveLogin', '/login', { payload: ImapLoginInput, error: MailLoginFailed }),
     HttpApiEndpoint.post('start', '/start', {
       payload: Schema.Struct({ startDate: Schema.Date }),
       success: Schema.NullOr(MailboxView),

@@ -9,11 +9,12 @@ import { secretsMatch } from '../auth/crypto'
 import { ensureOwner, passwordRequired } from '../auth/owner'
 import { SESSION_COOKIE, createSession, deleteSession } from '../auth/session'
 import { Changes } from '../changes'
-import { appPassword, classifierConfig, imapConfig } from '../config'
+import { appPassword, classifierConfig, currentImapConfig } from '../config'
 import {
   importMessages,
   loadMailbox,
   rescanMailbox,
+  saveImapLogin,
   setMailboxPaused,
   startMailboxSync,
   syncMailboxNow,
@@ -38,6 +39,9 @@ const caller = Effect.gen(function* () {
   const { user, actor } = yield* CurrentUser
   return { userId: user.id, by: { actor } }
 })
+
+const imapLogin = (id: string) =>
+  currentImapConfig(id).pipe(Effect.map((c) => (c ? { user: c.user, host: c.host } : null)))
 
 const SessionLive = HttpApiBuilder.group(Api, 'session', (handlers) =>
   handlers
@@ -77,7 +81,7 @@ const AccountLive = HttpApiBuilder.group(Api, 'account', (handlers) =>
         return {
           user,
           mailbox: yield* loadMailbox(user.id),
-          imapConfigured: imapConfig() !== null,
+          imapLogin: yield* imapLogin(user.id),
           passwordRequired: passwordRequired(),
           classifier:
             classifier.kind === 'jev'
@@ -299,6 +303,9 @@ const AgentLive = HttpApiBuilder.group(Api, 'agent', (handlers) =>
 
 const MailboxLive = HttpApiBuilder.group(Api, 'mailbox', (handlers) =>
   handlers
+    .handle('saveLogin', ({ payload }) =>
+      Effect.flatMap(userId, (id) => saveImapLogin(id, payload)).pipe(Effect.catchTag('DatabaseError', Effect.die)),
+    )
     .handle('start', ({ payload }) =>
       Effect.flatMap(userId, (id) => startMailboxSync(id, payload.startDate)).pipe(Effect.orDie),
     )

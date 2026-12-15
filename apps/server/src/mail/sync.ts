@@ -2,6 +2,8 @@ import { looksJobRelated } from '@job-tracker/domain/inbound'
 import { parseMessage } from '@job-tracker/domain/mime'
 import { Effect } from 'effect'
 
+import { currentImapConfig } from '../config'
+import { NotConfigured } from '../errors'
 import { ingestParsedMessage } from '../ingest'
 import { Store } from '../store/Store'
 import { MailProvider } from './types'
@@ -63,7 +65,11 @@ export const syncStep = Effect.fn('syncStep')(function* (
   const walk = Effect.scoped(
     Effect.gen(function* () {
       const provider = yield* MailProvider
-      const folder = yield* provider.open()
+      const config = yield* currentImapConfig(userId)
+      if (!config) {
+        return yield* new NotConfigured({ name: 'an IMAP login' })
+      }
+      const folder = yield* provider.open(config)
       const sameFolder = mailbox.uidValidity === folder.uidValidity
       const afterUid = sameFolder ? mailbox.lastUid : null
 
@@ -112,7 +118,7 @@ export const syncStep = Effect.fn('syncStep')(function* (
     Effect.tap(() => store.releaseMailbox(mailbox.id, { syncedAt: now, error: null })),
     // The server refused the login: retrying every few minutes won't fix a
     // wrong password (and can get the account rate-limited), so stop until
-    // the config changes and the app restarts.
+    // someone saves another login.
     Effect.catchTag(['MailAuthError', 'NotConfigured'], (e) =>
       store
         .releaseMailbox(mailbox.id, { syncedAt: now, error: e.message, status: 'login_failed' })

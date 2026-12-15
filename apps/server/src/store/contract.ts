@@ -396,6 +396,17 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
       expect((await run((s) => s.findSession('h2', now)))?.user.onboardedAt?.toISOString()).toBe(now.toISOString())
     })
 
+    it('keeps one IMAP login, the latest saved', async () => {
+      expect(await run((s) => s.getImapLogin(me))).toBeNull()
+      await run((s) => s.saveImapLogin(me, { host: 'imap.gmail.com', username: 'me@x.com', password: 'old' }))
+      await run((s) => s.saveImapLogin(me, { host: 'imap.fastmail.com', username: 'me@y.com', password: 'new' }))
+      expect(await run((s) => s.getImapLogin(me))).toEqual({
+        host: 'imap.fastmail.com',
+        username: 'me@y.com',
+        password: 'new',
+      })
+    })
+
     it('leases a mailbox to one sync run at a time', async () => {
       const now = new Date('2026-12-01T00:00:00Z')
       const later = (ms: number) => new Date(now.getTime() + ms)

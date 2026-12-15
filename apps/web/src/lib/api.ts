@@ -30,6 +30,7 @@ const USER_FACING = new Set([
   'ActivityNotFound',
   'CannotUndo',
   'AgentUnavailable',
+  'MailLoginFailed',
 ])
 
 export class ApiError extends Error {

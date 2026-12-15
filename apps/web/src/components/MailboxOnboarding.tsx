@@ -1,17 +1,18 @@
-import type { MailboxView } from '@job-tracker/contracts/api'
+import type { MailboxView, Viewer } from '@job-tracker/contracts/api'
+import { imapHostFor } from '@job-tracker/domain/imapHost'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { DateField } from '~/components/ui/fields'
+import { DateField, TextField } from '~/components/ui/fields'
 import { CrossIcon, SendIcon, VideoIcon } from '~/components/ui/icons'
 import { api } from '~/lib/api'
 import { errorMessage, formText } from '~/lib/form'
 
-// Onboarding: the mailbox comes from .env, so all that's left is to pick a
-// start date and watch the first scan. Without IMAP settings, explain where
-// they go and offer to add jobs by hand.
+// Onboarding: enter your email and app password (the server tries them
+// before saving), pick a start date and watch the first scan. Or skip it
+// and add jobs by hand.
 
 export function onboardingStep(mailbox: MailboxView | null) {
   return !mailbox || mailbox.status === 'login_failed' ? 1 : mailbox.startDate ? 3 : 2
@@ -42,29 +43,108 @@ export function WhatItDoes() {
   )
 }
 
-/** Step 1 when the mailbox isn't usable: no IMAP settings, or the server refused them. */
-export function ConfigureMailbox({ mailbox }: { mailbox: MailboxView | null }) {
+type Login = Viewer['imapLogin']
+
+/**
+ * Email, app password and IMAP server. The server logs in with them before
+ * saving, so a wrong password shows up here, not at the next sync.
+ */
+export function MailboxLogin({
+  login,
+  submitLabel = 'Connect',
+  onSaved,
+}: {
+  login: Login
+  submitLabel?: string
+  onSaved?: () => void
+}) {
+  const router = useRouter()
+  const [user, setUser] = useState(login?.user ?? '')
+  // Follows the email's domain until you type a server yourself.
+  const [host, setHost] = useState<string | null>(login?.host ?? null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    setPending(true)
+    setError(null)
+    try {
+      await api((c) =>
+        c.mailbox.saveLogin({
+          payload: { user: formText(form, 'user'), password: formText(form, 'password'), host: formText(form, 'host') },
+        }),
+      )
+      await router.invalidate()
+      onSaved?.()
+    } catch (error_) {
+      setError(errorMessage(error_))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void submit(e)} className="cb-group cb-group__body space-y-4">
+      <p className="text-meta text-secondary">
+        The server reads your mail over IMAP, read-only. For Gmail: turn on 2-Step Verification, then create an app
+        password at{' '}
+        <a className="cb-link" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">
+          myaccount.google.com/apppasswords
+        </a>{' '}
+        and paste the 16 letters below.
+      </p>
+      <TextField
+        label="Email"
+        name="user"
+        type="email"
+        autoComplete="username"
+        required
+        value={user}
+        onChange={(e) => setUser(e.currentTarget.value)}
+      />
+      <TextField
+        label="App password"
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        placeholder="abcd efgh ijkl mnop"
+        required
+      />
+      <TextField
+        label="IMAP server"
+        name="host"
+        required
+        value={host ?? imapHostFor(user)}
+        onChange={(e) => setHost(e.currentTarget.value)}
+        description="Filled in from your email. Outlook is outlook.office365.com, iCloud imap.mail.me.com (with an app-specific password), Fastmail imap.fastmail.com."
+      />
+      {error && (
+        <p role="alert" className="cb-alert">
+          {error}
+        </p>
+      )}
+      <Button type="submit" className="cb-btn cb-btn--primary w-full" disabled={pending}>
+        {pending ? 'Checking the login…' : submitLabel}
+      </Button>
+    </form>
+  )
+}
+
+/** Step 1 when the mailbox isn't usable: no login yet, or the server refused it. */
+export function ConfigureMailbox({ mailbox, login }: { mailbox: MailboxView | null; login: Login }) {
   const navigate = useNavigate()
   const router = useRouter()
   return (
     <div className="space-y-6">
       <WhatItDoes />
-      {mailbox?.status === 'login_failed' ? (
+      {mailbox?.status === 'login_failed' && (
         <p role="alert" className="cb-alert">
-          {mailbox.host} refused the login for {mailbox.user}. Check IMAP_USER and IMAP_PASSWORD in your .env, then run{' '}
-          <code>bun run serve</code> again.
+          {mailbox.host} refused the login for {mailbox.user}. Enter the app password again.
         </p>
-      ) : (
-        <div className="cb-group cb-group__body space-y-3">
-          <p className="cb-row__title">Connect your mailbox in .env</p>
-          <p className="text-meta text-secondary">
-            The server reads your mail over IMAP, read-only. For Gmail: turn on 2-Step Verification, create an app
-            password at myaccount.google.com/apppasswords, then set these in .env and run <code>bun run serve</code>:
-          </p>
-          <pre className="cb-code">{'IMAP_USER=you@gmail.com\nIMAP_PASSWORD=abcd efgh ijkl mnop'}</pre>
-          <p className="cb-help">Outlook, iCloud and Fastmail work too: also set IMAP_HOST. See the README.</p>
-        </div>
       )}
+      {login && !mailbox ? <SavedLoginWithoutSync login={login} /> : <MailboxLogin login={login} />}
       <Button
         className="cb-btn cb-btn--ghost w-full"
         onClick={async () => {
@@ -75,6 +155,30 @@ export function ConfigureMailbox({ mailbox }: { mailbox: MailboxView | null }) {
       >
         Skip for now, I’ll add jobs by hand
       </Button>
+    </div>
+  )
+}
+
+/** The Larimar server saves and checks the login but doesn't read mail yet, so it reports no mailbox. */
+export function SavedLoginWithoutSync({ login }: { login: NonNullable<Login> }) {
+  const [changing, setChanging] = useState(false)
+  return (
+    <div className="space-y-3">
+      <div className="cb-group cb-group__body space-y-2">
+        <p className="cb-row__title">
+          Signed in to {login.host} as {login.user}
+        </p>
+        <p className="text-meta text-secondary">
+          This version of the server doesn’t read your mailbox yet, so there’s nothing to scan. Your login is saved for
+          when it does.
+        </p>
+        {!changing && (
+          <Button className="cb-btn cb-btn--ghost" onClick={() => setChanging(true)}>
+            Use another login
+          </Button>
+        )}
+      </div>
+      {changing && <MailboxLogin login={login} submitLabel="Save login" onSaved={() => setChanging(false)} />}
     </div>
   )
 }

@@ -15,8 +15,8 @@ import { useMaybeRootData } from '~/lib/root'
 import { useViewer } from '~/lib/viewer'
 
 // Three steps, as the header shows them:
-//   1. Connect your inbox: IMAP settings live in .env, so this explains them
-//      (or that the server refused them), then asks for a start date;
+//   1. Connect your inbox: your email and an app password (or again, if the
+//      server refused them), then a start date;
 //   2. First scan: watch applications appear, or leave it to the background;
 //   3. Connect an agent: optional, and skippable.
 
@@ -58,7 +58,7 @@ function Onboarding() {
 
       {current === 1 && inboxStep === 1 && (
         <Card title="Let your inbox do the tracking.">
-          <ConfigureMailbox mailbox={mailbox} />
+          <ConfigureMailbox mailbox={mailbox} login={viewer.imapLogin} />
         </Card>
       )}
       {current === 1 && inboxStep === 2 && mailbox && (

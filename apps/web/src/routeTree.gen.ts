@@ -10,17 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as AgentsRouteImport } from './routes/agents'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SigninRouteImport } from './routes/signin'
+import { Route as ApplicationsIndexRouteImport } from './routes/applications/index'
 import { Route as ApplicationsIdRouteImport } from './routes/applications/$id'
 import { Route as ApplicationsNewRouteImport } from './routes/applications/new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivityRoute = ActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgentsRoute = AgentsRouteImport.update({
@@ -48,6 +55,11 @@ const SigninRoute = SigninRouteImport.update({
   path: '/signin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApplicationsIndexRoute = ApplicationsIndexRouteImport.update({
+  id: '/applications/',
+  path: '/applications/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApplicationsIdRoute = ApplicationsIdRouteImport.update({
   id: '/applications/$id',
   path: '/applications/$id',
@@ -61,6 +73,7 @@ const ApplicationsNewRoute = ApplicationsNewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/agents': typeof AgentsRoute
   '/import': typeof ImportRoute
   '/onboarding': typeof OnboardingRoute
@@ -68,9 +81,11 @@ export interface FileRoutesByFullPath {
   '/signin': typeof SigninRoute
   '/applications/$id': typeof ApplicationsIdRoute
   '/applications/new': typeof ApplicationsNewRoute
+  '/applications/': typeof ApplicationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/agents': typeof AgentsRoute
   '/import': typeof ImportRoute
   '/onboarding': typeof OnboardingRoute
@@ -78,10 +93,12 @@ export interface FileRoutesByTo {
   '/signin': typeof SigninRoute
   '/applications/$id': typeof ApplicationsIdRoute
   '/applications/new': typeof ApplicationsNewRoute
+  '/applications': typeof ApplicationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/agents': typeof AgentsRoute
   '/import': typeof ImportRoute
   '/onboarding': typeof OnboardingRoute
@@ -89,11 +106,13 @@ export interface FileRoutesById {
   '/signin': typeof SigninRoute
   '/applications/$id': typeof ApplicationsIdRoute
   '/applications/new': typeof ApplicationsNewRoute
+  '/applications/': typeof ApplicationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/activity'
     | '/agents'
     | '/import'
     | '/onboarding'
@@ -101,9 +120,11 @@ export interface FileRouteTypes {
     | '/signin'
     | '/applications/$id'
     | '/applications/new'
+    | '/applications/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/activity'
     | '/agents'
     | '/import'
     | '/onboarding'
@@ -111,9 +132,11 @@ export interface FileRouteTypes {
     | '/signin'
     | '/applications/$id'
     | '/applications/new'
+    | '/applications'
   id:
     | '__root__'
     | '/'
+    | '/activity'
     | '/agents'
     | '/import'
     | '/onboarding'
@@ -121,10 +144,12 @@ export interface FileRouteTypes {
     | '/signin'
     | '/applications/$id'
     | '/applications/new'
+    | '/applications/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ActivityRoute: typeof ActivityRoute
   AgentsRoute: typeof AgentsRoute
   ImportRoute: typeof ImportRoute
   OnboardingRoute: typeof OnboardingRoute
@@ -132,6 +157,7 @@ export interface RootRouteChildren {
   SigninRoute: typeof SigninRoute
   ApplicationsIdRoute: typeof ApplicationsIdRoute
   ApplicationsNewRoute: typeof ApplicationsNewRoute
+  ApplicationsIndexRoute: typeof ApplicationsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -141,6 +167,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activity': {
+      id: '/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof ActivityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agents': {
@@ -178,6 +211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SigninRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/applications/': {
+      id: '/applications/'
+      path: '/applications'
+      fullPath: '/applications/'
+      preLoaderRoute: typeof ApplicationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/applications/$id': {
       id: '/applications/$id'
       path: '/applications/$id'
@@ -197,6 +237,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ActivityRoute: ActivityRoute,
   AgentsRoute: AgentsRoute,
   ImportRoute: ImportRoute,
   OnboardingRoute: OnboardingRoute,
@@ -204,6 +245,7 @@ const rootRouteChildren: RootRouteChildren = {
   SigninRoute: SigninRoute,
   ApplicationsIdRoute: ApplicationsIdRoute,
   ApplicationsNewRoute: ApplicationsNewRoute,
+  ApplicationsIndexRoute: ApplicationsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

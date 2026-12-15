@@ -82,10 +82,15 @@ moves or deletes anything. For Gmail:
 
 1. Turn on 2-Step Verification for your Google account.
 2. Create an app password at https://myaccount.google.com/apppasswords.
-3. In `.env`, set `IMAP_USER=you@gmail.com` and `IMAP_PASSWORD=` the 16
-   letters Google shows (spaces are fine). Run `bun run serve`.
+3. Open the app and enter your email and the 16 letters Google shows
+   (spaces are fine) on the first page, or later under **Settings → Inbox**.
 
-Then open the app, pick when your job search started, and watch it read
+The server logs in with them before it saves them, so a wrong password
+shows up right away. It keeps the login in the database and never sends
+the password back to the app. `IMAP_USER` and `IMAP_PASSWORD` in `.env`
+still work; a login saved in the app wins over them.
+
+Then pick when your job search started, and watch it read
 your mail from that date on. It reads the "all mail" folder (Gmail's
 `[Gmail]/All Mail`), so archived mail counts too; what you sent, drafts and
 the Promotions and Forums tabs are skipped. After the first pass it checks
