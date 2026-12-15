@@ -15,7 +15,7 @@ import { UNKNOWN_ROLE } from '@job-tracker/domain/emailPlan'
 import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { nextStatusForEmail } from '@job-tracker/domain/status'
 import { createClient } from '@libsql/client'
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/libsql'
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
@@ -100,12 +100,21 @@ async function summarize(db: Db, userId: string, apps: Array<SummaryRow>): Promi
     return []
   }
   const ids = apps.map((a) => a.id)
-  // SQLite fills bare columns (actor) from the row that has the max().
-  const latest = await db
-    .select({ applicationId: activity.applicationId, at: max(activity.at), actor: activity.actor })
+  // Newest entry per application. Entries can share a millisecond, so ties go
+  // to the later insert, the same order the activity feed uses.
+  const ranked = db
+    .select({
+      applicationId: activity.applicationId,
+      at: activity.at,
+      actor: activity.actor,
+      rank: sql<number>`row_number() over (partition by ${activity.applicationId} order by ${activity.at} desc, ${activity}.rowid desc)`.as(
+        'rank',
+      ),
+    })
     .from(activity)
     .where(and(eq(activity.userId, userId), inArray(activity.applicationId, ids)))
-    .groupBy(activity.applicationId)
+    .as('ranked')
+  const latest = await db.select().from(ranked).where(eq(ranked.rank, 1))
   const open = await db
     .select({ id: questions.id, text: questions.text, applicationId: questions.applicationId })
     .from(questions)

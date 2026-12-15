@@ -4,7 +4,7 @@ import type { EmailPlan } from '@job-tracker/domain/emailPlan'
 import { DEFAULT_PREFERENCES } from '@job-tracker/domain/policy'
 import { Effect } from 'effect'
 import type { Layer } from 'effect'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Store } from './Store'
 import type { By, NewEmail, NewQuestion, StoreShape } from './Store'
@@ -853,6 +853,19 @@ export function storeContract(name: string, setup: () => Promise<Setup>) {
         await expect(run((s) => s.answerQuestion(me, q?.id ?? '', 'no', you.actor))).rejects.toMatchObject({
           _tag: 'QuestionNotFound',
         })
+      })
+
+      it('shows the newest change on the list when two land in the same millisecond', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T08:00:00Z') })
+        try {
+          const app = await run((s) => s.createApplication(me, base, you))
+          await ask({ applicationId: app.id, proposal: { kind: 'status', to: 'offer', interviewKind: null } })
+          expect((await run((s) => s.listApplications(me)))[0]).toMatchObject({
+            lastChange: { at: new Date('2026-12-15T08:00:00Z'), actor: { kind: 'agent', name: 'Claude' } },
+          })
+        } finally {
+          vi.useRealTimers()
+        }
       })
 
       it('records a no and changes nothing; an agent can relay your answer', async () => {
