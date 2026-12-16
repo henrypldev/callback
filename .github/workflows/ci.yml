@@ -17,18 +17,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
-      # This repository uses SHA-256 object names, which actions/checkout
-      # can't fetch, so check out the commit with plain git.
-      - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
-          git checkout --quiet --detach FETCH_HEAD
-          git log --oneline -1
+      - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
         with:
