@@ -16,7 +16,7 @@ import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
 import { APP_NAME } from '~/brand'
-import { MailboxLogin, PickStartDate, SavedLoginWithoutSync } from '~/components/MailboxOnboarding'
+import { MailboxLogin, PickStartDate } from '~/components/MailboxOnboarding'
 import { Page, useNowDate } from '~/components/Shell'
 import { StatusPicker } from '~/components/status'
 import { DownloadIcon, MailIcon } from '~/components/ui/icons'
@@ -68,10 +68,8 @@ function Settings() {
           </h2>
           {viewer.mailbox ? (
             <Inbox mailbox={viewer.mailbox} login={viewer.imapLogin} />
-          ) : viewer.imapLogin ? (
-            <SavedLoginWithoutSync login={viewer.imapLogin} />
           ) : (
-            <MailboxLogin login={null} />
+            <MailboxLogin login={viewer.imapLogin} />
           )}
           <p className="cb-footnote">{APP_NAME} reads job emails only and never sends anything from your account.</p>
         </section>
@@ -332,6 +330,21 @@ function Inbox({ mailbox, login }: { mailbox: MailboxView; login: Viewer['imapLo
             <p className="cb-help mt-3 sm:ml-[60px]">Last error: {mailbox.lastError}</p>
           )}
         </div>
+        {mailbox.status !== 'login_failed' && (
+          <div className="cb-row cb-setting">
+            <div className="cb-row__main">
+              <p className="text-body font-medium">Login</p>
+              <p className="cb-row__meta">Your email and app password</p>
+            </div>
+            <Button
+              className="cb-btn cb-btn--ghost"
+              aria-label="Change login"
+              onClick={() => setChangingLogin((v) => !v)}
+            >
+              Change
+            </Button>
+          </div>
+        )}
         <div className="cb-row cb-setting">
           <div className="cb-row__main">
             <p className="text-body font-medium">Look back</p>

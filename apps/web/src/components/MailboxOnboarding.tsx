@@ -144,7 +144,7 @@ export function ConfigureMailbox({ mailbox, login }: { mailbox: MailboxView | nu
           {mailbox.host} refused the login for {mailbox.user}. Enter the app password again.
         </p>
       )}
-      {login && !mailbox ? <SavedLoginWithoutSync login={login} /> : <MailboxLogin login={login} />}
+      <MailboxLogin login={login} />
       <Button
         className="cb-btn cb-btn--ghost w-full"
         onClick={async () => {
@@ -155,30 +155,6 @@ export function ConfigureMailbox({ mailbox, login }: { mailbox: MailboxView | nu
       >
         Skip for now, I’ll add jobs by hand
       </Button>
-    </div>
-  )
-}
-
-/** The Larimar server saves and checks the login but doesn't read mail yet, so it reports no mailbox. */
-export function SavedLoginWithoutSync({ login }: { login: NonNullable<Login> }) {
-  const [changing, setChanging] = useState(false)
-  return (
-    <div className="space-y-3">
-      <div className="cb-group cb-group__body space-y-2">
-        <p className="cb-row__title">
-          Signed in to {login.host} as {login.user}
-        </p>
-        <p className="text-meta text-secondary">
-          This version of the server doesn’t read your mailbox yet, so there’s nothing to scan. Your login is saved for
-          when it does.
-        </p>
-        {!changing && (
-          <Button className="cb-btn cb-btn--ghost" onClick={() => setChanging(true)}>
-            Use another login
-          </Button>
-        )}
-      </div>
-      {changing && <MailboxLogin login={login} submitLabel="Save login" onSaved={() => setChanging(false)} />}
     </div>
   )
 }
