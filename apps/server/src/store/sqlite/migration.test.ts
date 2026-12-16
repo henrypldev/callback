@@ -1,42 +1,18 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createClient } from '@libsql/client'
 import { drizzle } from 'drizzle-orm/libsql'
 import { migrate } from 'drizzle-orm/libsql/migrator'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer } from 'effect'
 import { expect, it } from 'vitest'
 
 import { makeSqliteStore, openDatabase } from '.'
-import { migrateDatabase } from '../../migrate'
+import { migrateDatabase, migrationsUpTo } from '../../migrate'
 import { Store } from '../Store'
 
-const migrations = join(import.meta.dirname, '..', '..', '..', 'migrations')
-
-const Entry = Schema.Struct({
-  idx: Schema.Number,
-  version: Schema.String,
-  when: Schema.Number,
-  tag: Schema.String,
-  breakpoints: Schema.Boolean,
-})
-const Journal = Schema.fromJsonString(
-  Schema.Struct({ version: Schema.String, dialect: Schema.String, entries: Schema.Array(Entry) }),
-)
-
 const at = (iso: string) => new Date(iso).getTime()
-
-/** The migrations folder as it was at `tag`: the same SQL, a journal that stops there. */
-function migrationsUpTo(tag: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'migrations-'))
-  cpSync(migrations, dir, { recursive: true })
-  const journalPath = join(dir, 'meta', '_journal.json')
-  const journal = Schema.decodeUnknownSync(Journal)(readFileSync(journalPath, 'utf8'))
-  const end = journal.entries.findIndex((e) => e.tag === tag)
-  writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, end + 1) }))
-  return dir
-}
 
 // A database from before the activity log, with history in status_events,
 // upgraded in place: every event becomes an activity entry.

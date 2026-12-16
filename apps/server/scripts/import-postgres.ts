@@ -18,7 +18,7 @@ import type { InStatement } from '@libsql/client'
 import { Client, types } from 'pg'
 
 import { databasePath } from '../src/config'
-import { migrateDatabase } from '../src/migrate'
+import { migrateDatabase, migrationsUpTo } from '../src/migrate'
 
 // Parents before children, so foreign keys hold at every insert.
 const TABLES = [
@@ -32,6 +32,13 @@ const TABLES = [
   'status_events',
   'company_aliases',
 ] as const
+
+/**
+ * The last SQLite schema with the Postgres version's tables. Rows go in at
+ * this point, so later migrations convert them as they would an old SQLite
+ * file: 0002 turns status_events into the activity log.
+ */
+const POSTGRES_SCHEMA = '0001_token_access'
 
 // int8 (mailboxes.last_uid) arrives as a string by default; UIDs fit a JS number.
 types.setTypeParser(types.builtins.INT8, Number)
@@ -71,7 +78,7 @@ async function main() {
   // The password comes from PGPASSWORD (see import-postgres.sh), not the URL.
   const pg = new Client({ connectionString: url })
   await pg.connect()
-  await migrateDatabase(temp)
+  await migrateDatabase(temp, migrationsUpTo(POSTGRES_SCHEMA))
   const sqlite = createClient({ url: `file:${temp}` })
   let imported = false
   try {
@@ -121,8 +128,12 @@ async function main() {
       }
       console.log(`${table}: ${count}`)
     }
+    sqlite.close()
+    await migrateDatabase(temp)
+    const migrated = createClient({ url: `file:${temp}` })
     // Fold the WAL into the main file, so renaming that one file moves everything.
-    await sqlite.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    await migrated.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    migrated.close()
     imported = true
   } finally {
     sqlite.close()
