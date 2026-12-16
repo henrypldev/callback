@@ -27,8 +27,8 @@ quick look. A browser has no Keychain, so the web build keeps the token in
 
 ### Connect it to your server
 
-1. Start the tracker (`bun run serve` at the root) and, to reach it from the
-   phone, publish it with Tailscale (see the root README).
+1. Install and start the tracker (see the root README). `callback status`
+   prints its tailnet address.
 2. In the web app go to **Settings → Agents**, name a token ("iPhone") and
    choose **Device: everything**. Copy it; it is shown once.
 3. Open the phone app, enter the server address (`https://your-mac.your-tailnet.ts.net`,

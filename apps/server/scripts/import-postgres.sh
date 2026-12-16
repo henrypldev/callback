@@ -52,4 +52,4 @@ say "Copying your data…"
 mkdir -p data
 bun apps/server/scripts/import-postgres.ts "postgres://postgres@127.0.0.1:$port/job_tracker" "$target"
 
-say "Done. Start the tracker again with: bun run serve"
+say "Done. Install it with ./install.sh, which moves this data into ~/.callback."

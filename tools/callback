@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# `callback`: run and manage the installed tracker. install.sh puts this
+# file on your PATH and the app in $CALLBACK_HOME/app.
+#
+#   callback start      start it now and at every login (or restart it)
+#   callback stop       stop it, and don't start it at login (data stays)
+#   callback restart    the same as start
+#   callback status     is it running, and where
+#   callback logs       follow its log
+#   callback config     edit the settings, then restart
+#   callback backup     copy the database to a dated file next to it
+#   callback upgrade    install the newest version from GitHub
+#   callback run        run the server in this terminal (what the service runs)
+#
+# Everything lives in $CALLBACK_HOME (~/.callback): config.env (settings),
+# callback.db (your data) and app/ (the built app). On a Mac it runs as a
+# launchd agent, on Linux as a systemd user service.
+set -euo pipefail
+
+home=${CALLBACK_HOME:-$HOME/.callback}
+config="$home/config.env"
+app="$home/app"
+repo=henrypldev/callback
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
+
+if [ "$(uname)" = Darwin ]; then
+  service=launchd
+  label=local.callback
+  unit="$HOME/Library/LaunchAgents/$label.plist"
+  log="$HOME/Library/Logs/callback.log"
+elif systemctl --user show-environment >/dev/null 2>&1; then
+  service=systemd
+  unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/callback.service"
+  log="$home/callback.log"
+else
+  service=none
+  log="$home/callback.log"
+fi
+
+# The value of KEY in config.env, or a default. Read line by line rather
+# than with `source`, because values like app passwords can contain spaces.
+config_value() {
+  local line
+  line=$(grep -E "^(export )?$1=" "$config" 2>/dev/null | tail -n 1 || true)
+  local value=${line#*=}
+  case "$value" in
+    \"*\") value=${value#\"} value=${value%\"} ;;
+    \'*\') value=${value#\'} value=${value%\'} ;;
+  esac
+  printf '%s' "${value:-$2}"
+}
+
+# Exports every KEY=value in config.env that the environment doesn't
+# already set: a later line wins over an earlier one, and a variable set
+# before this ran wins over both.
+load_config() {
+  [ -f "$config" ] || return 0
+  local line key value ours=" "
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line#export }
+    case "$line" in '' | '#'*) continue ;; esac
+    key=${line%%=*}
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    value=${line#*=}
+    case "$value" in
+      \"*\") value=${value#\"} value=${value%\"} ;;
+      \'*\') value=${value#\'} value=${value%\'} ;;
+    esac
+    case "$ours" in
+      *" $key "*) ;;
+      *)
+        [ -z "${!key+set}" ] || continue
+        ours="$ours$key "
+        ;;
+    esac
+    export "$key=$value"
+  done <"$config"
+}
+
+# APP_PORT is what settings from the checkout version (`bun run serve`) used.
+port() { config_value PORT "$(config_value APP_PORT 3000)"; }
+database() { config_value DATABASE_PATH "$home/callback.db"; }
+healthy() { curl -fsS "http://127.0.0.1:$(port)/healthz" >/dev/null 2>&1; }
+
+# The unit records the Bun the installer used (BUN), since a service's PATH
+# misses version managers like mise or asdf.
+bun_path() {
+  [ -z "${BUN:-}" ] || [ ! -x "$BUN" ] || {
+    printf '%s' "$BUN"
+    return
+  }
+  command -v bun 2>/dev/null || { [ -x "$HOME/.bun/bin/bun" ] && printf '%s' "$HOME/.bun/bin/bun"; } || {
+    warn "Bun isn't installed. Install Callback again: curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | bash"
+    exit 1
+  }
+}
+
+run() {
+  if [ ! -f "$app/apps/server/src/main.ts" ]; then
+    warn "No app in $app. Install it: curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | bash"
+    exit 1
+  fi
+  load_config
+  export NODE_ENV=production
+  export DATABASE_PATH="${DATABASE_PATH:-$home/callback.db}"
+  export PORT="${PORT:-$(port)}"
+  # Only this computer can connect; Tailscale publishes it to your tailnet.
+  export HOST="${HOST:-127.0.0.1}"
+  local bun
+  bun=$(bun_path)
+  # From $home, so a relative DATABASE_PATH lands next to config.env rather
+  # than in app/, which every upgrade replaces.
+  cd "$home"
+  exec "$bun" "$app/apps/server/src/main.ts"
+}
+
+# What the service runs: this script, wherever it is on the PATH.
+self() { command -v callback 2>/dev/null || printf '%s' "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"; }
+
+write_unit() {
+  mkdir -p "$(dirname "$unit")" "$(dirname "$log")"
+  if [ "$service" = launchd ]; then
+    # HOME and USER are where the built-in agent finds your Claude Code
+    # sign-in (~/.claude and your login Keychain); launchd sets them too,
+    # this is to be sure. The settings themselves stay in config.env, which
+    # `callback run` reads at each start.
+    cat >"$unit" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array><string>$(self)</string><string>run</string></array>
+  <key>WorkingDirectory</key><string>$home</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CALLBACK_HOME</key><string>$home</string>
+    <key>BUN</key><string>$(bun_path)</string>
+    <key>PATH</key><string>$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>$HOME</string>
+    <key>USER</key><string>$(id -un)</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>$log</string>
+  <key>StandardErrorPath</key><string>$log</string>
+</dict>
+</plist>
+EOF
+  else
+    cat >"$unit" <<EOF
+[Unit]
+Description=Callback job tracker
+After=network-online.target
+
+[Service]
+ExecStart=$(self) run
+Environment=CALLBACK_HOME=$home
+Environment=BUN=$(bun_path)
+Environment=PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=10
+StandardOutput=append:$log
+StandardError=append:$log
+
+[Install]
+WantedBy=default.target
+EOF
+  fi
+}
+
+no_service() {
+  warn "There's no launchd or systemd user session here to keep Callback running."
+  warn "Run \`callback run\` under your own service manager, or in a terminal."
+}
+
+start_service() {
+  if [ "$service" = launchd ]; then
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    # bootout can return before the old service is gone; bootstrap then
+    # fails with an I/O error for a moment.
+    for attempt in 1 2 3 4 5; do
+      launchctl bootstrap "gui/$(id -u)" "$unit" 2>/dev/null && break
+      [ "$attempt" = 5 ] && launchctl bootstrap "gui/$(id -u)" "$unit"
+      sleep 1
+    done
+  else
+    systemctl --user daemon-reload
+    systemctl --user enable callback.service >/dev/null 2>&1
+    systemctl --user restart callback.service
+  fi
+}
+
+tailscale_cli() {
+  if command -v tailscale >/dev/null 2>&1; then
+    tailscale "$@"
+  elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"
+  else
+    return 127
+  fi
+}
+
+tailnet_address() {
+  # shellcheck disable=SC2016 # JavaScript, not shell
+  tailscale_cli status --json 2>/dev/null | "$(bun_path)" -e 'const s = await Bun.stdin.json(); const n = (s.Self?.DNSName ?? "").replace(/\.$/, ""); if (n) console.log(`https://${n}`)' 2>/dev/null || true
+}
+
+# Publishes the app to your tailnet with `tailscale serve`: your devices
+# only (never funnel, which is the public internet), over HTTPS. Tailscale
+# remembers it across restarts.
+publish() {
+  [ "$(config_value TAILSCALE on)" != off ] || return 0
+  if ! tailscale_cli version >/dev/null 2>&1; then
+    warn "Tailscale isn't installed, so Callback is only reachable on this computer."
+    warn "To open it on your phone, install Tailscale (https://tailscale.com/download) and run: callback start"
+    return 0
+  fi
+  # If HTTPS isn't enabled for the tailnet yet, Tailscale prints a link to
+  # enable it and waits, so its output stays visible.
+  if ! tailscale_cli serve --bg "$(port)" >&2; then
+    warn "Couldn't publish it with \`tailscale serve\`. Is Tailscale signed in? Then run: callback start"
+    return 0
+  fi
+  local address
+  address=$(tailnet_address)
+  [ -z "$address" ] || say "On your tailnet: $address"
+}
+
+start() {
+  if [ "$service" = none ]; then
+    no_service
+    return 0
+  fi
+  [ -n "$(config_value APP_PASSWORD '')" ] || warn "No APP_PASSWORD in $config: anyone who can reach the URL gets in. Set one with: callback config"
+  write_unit
+  say "Starting Callback…"
+  local started
+  started=$( (cat "$log" 2>/dev/null || true) | wc -l)
+  start_service
+  for _ in $(seq 1 60); do
+    healthy && break
+    sleep 1
+  done
+  if ! healthy; then
+    warn "Callback didn't come up. The end of its log:"
+    tail -n "+$((started + 1))" "$log" 2>/dev/null | tail -n 20 >&2
+    warn "Full log: callback logs"
+    exit 1
+  fi
+  say "Running on http://127.0.0.1:$(port)"
+  publish
+  if [ "$service" = systemd ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
+    warn "It stops when you log out. To keep it running, run: loginctl enable-linger $(id -un)"
+  fi
+}
+
+stop() {
+  case "$service" in
+    launchd)
+      launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+      rm -f "$unit"
+      ;;
+    systemd)
+      systemctl --user disable --now callback.service 2>/dev/null || true
+      rm -f "$unit"
+      systemctl --user daemon-reload
+      ;;
+    none)
+      no_service
+      return 0
+      ;;
+  esac
+  say "Stopped. Your data is still in $home. Start again with: callback start"
+}
+
+status() {
+  if healthy; then
+    say "Running on http://127.0.0.1:$(port)"
+    local address
+    address=$(tailnet_address)
+    [ -z "$address" ] || say "On your tailnet: $address"
+  else
+    warn "Not running. Start it with: callback start"
+  fi
+  echo "Settings: $config"
+  echo "Data:     $(database)"
+  echo "Log:      $log"
+}
+
+edit_config() {
+  local before after
+  before=$(cksum <"$config" 2>/dev/null || true)
+  "${VISUAL:-${EDITOR:-vi}}" "$config"
+  after=$(cksum <"$config" 2>/dev/null || true)
+  if [ "$before" != "$after" ] && [ -f "${unit:-}" ]; then
+    start
+  fi
+}
+
+backup() {
+  local db copy
+  db=$(database)
+  copy="$(dirname "$db")/backup-$(date +%F-%H%M%S).db"
+  # Safe while it runs; `cp` isn't, since recent writes live in the -wal file.
+  "$(bun_path)" -e 'import { Database } from "bun:sqlite"; new Database(process.argv[1], { readonly: true }).run("VACUUM INTO ?", [process.argv[2]])' "$db" "$copy"
+  say "Backed up to $copy"
+}
+
+upgrade() {
+  curl -fsSL "https://raw.githubusercontent.com/$repo/main/install.sh" | bash
+}
+
+case "${1:-status}" in
+  start | restart) start ;;
+  stop) stop ;;
+  status) status ;;
+  logs) exec tail -n 100 -f "$log" ;;
+  config) edit_config ;;
+  backup) backup ;;
+  upgrade) upgrade ;;
+  run) run ;;
+  *)
+    warn "Unknown command: $1"
+    sed -n '5,13p' "$0" | sed 's/^# //' >&2
+    exit 1
+    ;;
+esac

@@ -34,7 +34,7 @@ export function PairingCode({ token }: { token: string }) {
     return (
       <p className="cb-alert">
         This page is open at {origin}, which your phone can’t reach, so there’s no QR code. Open it at your tailnet
-        address (<code>bun run serve</code> prints it), make a device token there, and revoke this one.
+        address (<code>callback status</code> prints it), make a device token there, and revoke this one.
       </p>
     )
   }

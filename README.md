@@ -14,66 +14,90 @@ SQLite via Drizzle, Tailwind v4. IMAP for mail,
 
 ## Run it
 
-You need [Bun](https://bun.com) and, to reach it from your phone,
-[Tailscale](https://tailscale.com). On a Mac that's all. Elsewhere it runs
-in Docker, so you need that too.
+On a Mac or Linux, one command installs it and starts it:
 
 ```sh
-git clone https://github.com/henrypldev/job-tracker && cd job-tracker
-bun run serve
+curl -fsSL https://raw.githubusercontent.com/henrypldev/callback/main/install.sh | bash
 ```
 
-The first run creates `.env` from `.env.example`; fill it in (see below) and
-run `bun run serve` again. Each run builds the app, starts it, waits until
-it's healthy, publishes it to your tailnet with `tailscale serve`, and
-prints the URL. Run it again after a `git pull` to upgrade; otherwise it
-changes nothing.
+It installs [Bun](https://bun.com) if you don't have it, downloads and
+builds the newest version, starts the server, and prints its address. Open
+that address, and the app walks you through connecting your mailbox. The
+server starts again by itself when you log in, and restarts if it crashes.
 
-On a Mac the server runs with Bun as a launchd agent
-(`~/Library/LaunchAgents/local.job-tracker.plist`, log in
-`~/Library/Logs/job-tracker.log`). macOS starts it when you log in and
-restarts it if it crashes, so there's nothing to start by hand. The app
-applies database migrations whenever it starts, and Tailscale remembers the
-`serve` setting. There's no Docker and no VM, just one Bun process.
+To open it on your phone, install [Tailscale](https://tailscale.com/download)
+on both and run `callback start`: it publishes the app to your tailnet and
+prints the `https://…ts.net` address (see "Reach it from your phone").
 
-Elsewhere (a Linux box, a NAS), or on a Mac with `SERVE_WITH=docker bun run
-serve`, it runs in one Docker container instead (`compose.yaml`,
-`restart: unless-stopped`). On Linux, `data/` must be writable by uid 1000,
-the user the container runs as.
+Everything lives in `~/.callback`:
 
-Your data is one SQLite file, `data/job-tracker.db` in this folder
-(`data/` is git-ignored).
+| Path                      | What it is                                |
+| ------------------------- | ----------------------------------------- |
+| `~/.callback/config.env`  | Your settings (`callback config` to edit) |
+| `~/.callback/callback.db` | Your data, one SQLite file                |
+| `~/.callback/app/`        | The built app; replaced on every upgrade  |
+| `~/.local/bin/callback`   | The command below                         |
+
+| Command            | What it does                                                       |
+| ------------------ | ------------------------------------------------------------------ |
+| `callback start`   | Start it now and at every login, or restart it                     |
+| `callback stop`    | Stop it, and don't start it at login (data stays)                  |
+| `callback status`  | Is it running, and its addresses                                   |
+| `callback logs`    | Watch the server and the mailbox sync                              |
+| `callback config`  | Edit the settings, then restart                                    |
+| `callback backup`  | Copy the database to a dated file next to it, safely while it runs |
+| `callback upgrade` | Install the newest version (the same as the install command)       |
+| `callback run`     | Run the server in this terminal (what the service runs)            |
+
+On a Mac it runs as a launchd agent (`~/Library/LaunchAgents/local.callback.plist`,
+log in `~/Library/Logs/callback.log`). On Linux it runs as a systemd user
+service (`~/.config/systemd/user/callback.service`, log in
+`~/.callback/callback.log`); run `loginctl enable-linger` once so it keeps
+running after you log out. Without either, run `callback run` under your own
+service manager. The app applies database migrations whenever it starts, so
+an upgrade is just `callback upgrade`.
+
+**Why Bun and not one binary.** `bun build --compile` can pack a server into
+one executable, but two of ours load native code from `node_modules` at run
+time: the SQLite driver (`@libsql/client`) and the built-in agent, which runs
+Claude Code's own executable. A compiled build can't find either. So the
+installer builds the app and runs it with Bun, and `bun install` picks the
+right native packages for your computer.
+
+From a checkout, `./install.sh` installs that checkout instead. Set
+`CALLBACK_HOME` or `CALLBACK_BIN_DIR` to install somewhere else.
+
+**Docker** (a NAS, a server): `cp .env.example .env`, fill it in, then
+`docker compose up -d`. The data is `data/job-tracker.db` next to
+`compose.yaml`, which must be writable by uid 1000, the user the container
+runs as.
 
 ### Back up
 
-```sh
-sqlite3 data/job-tracker.db ".backup backup-$(date +%F).db"
-```
-
-This is safe while the app runs (`sqlite3` ships with macOS). Don't copy
+`callback backup` writes `backup-<date>.db` next to your database. Don't copy
 the `.db` file with `cp` while the app runs: recent writes live in the
-`-wal` file next to it. To restore, `bun run serve:stop`, replace
-`data/job-tracker.db` with the backup (and delete any `-wal` and `-shm`
-files), then `bun run serve`. With Docker on a Mac, stop the app before
-opening the file from the host at all.
+`-wal` file next to it. To restore, `callback stop`, replace
+`~/.callback/callback.db` with the backup (and delete any `-wal` and `-shm`
+files), then `callback start`.
 
-| Command                   | What it does                                               |
-| ------------------------- | ---------------------------------------------------------- |
-| `bun run serve`           | Start, apply a changed `.env`, or upgrade after `git pull` |
-| `bun run serve:logs`      | Watch the server and the mailbox sync                      |
-| `bun run serve:stop`      | Stop, and don't start at login (data stays)                |
-| `bun run import:postgres` | One-time: copy data from the old Postgres version          |
+### Coming from an older version
 
-### Coming from the Postgres version
+The installer moves you over by itself, and copies rather than moves, so
+the old files stay where they were:
 
-Earlier versions kept data in a Postgres container. After `git pull`, run
-`bun run import:postgres` once (Docker must be running for this step, since
-the old data is in a Docker volume), then `bun run serve`. The import stops the
-tracker, starts the old Postgres from its `job-tracker_pgdata` volume,
-copies every row into a new `data/job-tracker.db`, and stops Postgres
-again. The file appears only once every row is copied, and the import
-refuses to run if it already exists, so running it twice is safe. The old volume is left alone; once you're happy,
-delete it with `docker volume rm job-tracker_pgdata`.
+- **The checkout version** (`bun run serve`): it stops the old
+  `local.job-tracker` agent and copies `.env` to `config.env` and
+  `data/job-tracker.db` to `callback.db`.
+- **The Larimar version** (callback-rs): it uses the same folder, settings
+  and database, so the installer only replaces its server. The app is then
+  on your tailnet under this computer's name, not `callback`.
+- **The Postgres version**: in a checkout, run `bun run import:postgres` once
+  (Docker must be running, since the old data is in a Docker volume), then
+  `./install.sh`. The import starts the old Postgres from its
+  `job-tracker_pgdata` volume, copies every row into a new
+  `data/job-tracker.db`, and stops Postgres again. It refuses to run if that
+  file already exists, so running it twice is safe. Delete the old volume
+  once you're happy with `docker volume rm job-tracker_pgdata`.
 
 ### Your mailbox (IMAP)
 
@@ -87,7 +111,7 @@ moves or deletes anything. For Gmail:
 
 The server logs in with them before it saves them, so a wrong password
 shows up right away. It keeps the login in the database and never sends
-the password back to the app. `IMAP_USER` and `IMAP_PASSWORD` in `.env`
+the password back to the app. `IMAP_USER` and `IMAP_PASSWORD` in `config.env`
 still work; a login saved in the app wins over them.
 
 Then pick when your job search started, and watch it read
@@ -109,7 +133,7 @@ from a Google Takeout `.mbox` file at **Settings → Past emails**.
 ### The classifier (Jev)
 
 Jev decides what each job email means. Create an API key at
-https://console.typesafe.ai/keys and set `TYPESAFE_API_KEY` in `.env`. Calls
+https://console.typesafe.ai/keys and set `TYPESAFE_API_KEY` with `callback config`. Calls
 are billed to your TypeSafe account; only emails that pass the job-word
 filter are sent.
 
@@ -121,7 +145,7 @@ Settings shows which one is active.
 
 The app only listens on `127.0.0.1:3000`, so nothing on your Wi-Fi or the
 internet can reach it. Tailscale's `serve` publishes it to your tailnet
-only, with a real HTTPS certificate. `bun run serve` sets this up; by hand
+only, with a real HTTPS certificate. `callback start` sets this up; by hand
 it's `tailscale serve --bg 3000`.
 
 (On a Mac with the App Store version of Tailscale, the CLI is
@@ -133,7 +157,7 @@ not `funnel`: Funnel would put it on the public internet. If Tailscale says
 HTTPS isn't enabled, turn on MagicDNS and HTTPS certificates in the admin
 console's DNS page.
 
-**Password (recommended).** Set `APP_PASSWORD` in `.env` and the app asks
+**Password (recommended).** Set `APP_PASSWORD` with `callback config` and the app asks
 for it once per device (sessions last 30 days and renew while you use it).
 Without it, anyone who can reach the URL is you. On your own tailnet that's
 only your devices, but the password also covers shared tailnets and other
@@ -147,7 +171,7 @@ work for you without any outside AI app. It uses the
 It needs no API key: it runs as Claude Code signed in on the computer that
 runs the server, with your Claude account. To set it up, run `claude` once
 and sign in with /login, as the same user that runs the server (with
-`bun run serve` on a Mac, that's you). Until then, `GET /api/v1/agent` and
+the installed app, that's you). Until then, `GET /api/v1/agent` and
 Settings › Agents say Claude isn't signed in, nothing starts on its own, and
 starting a job is refused. The server checks again every minute, so signing
 in later needs no restart.
@@ -350,7 +374,8 @@ packages/
   contracts/               @job-tracker/contracts: the HTTP API, its models (Effect Schemas) and errors
   domain/                  @job-tracker/domain: pure types + rules (status machine, email → plan,
                            job-mail filter, MIME and .mbox parsing), no I/O; shared by server and clients
-tools/serve.sh             build, run under launchd (Mac) or Docker, publish with Tailscale
+install.sh                 one-command install and upgrade into ~/.callback
+tools/callback             the `callback` command: launchd or systemd service, Tailscale, backups
 ```
 
 Packages import each other by name (`@job-tracker/server/store/index`);

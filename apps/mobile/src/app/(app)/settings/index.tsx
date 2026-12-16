@@ -27,8 +27,8 @@ export default function Settings() {
           <Group>
             <GroupBody testID="no-mailbox">
               <Text variant="meta" tone="secondary">
-                No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in .env on the server and run bun run serve. See
-                the README for Gmail app passwords and other providers.
+                No mailbox connected. Sign in to your mailbox in the web app, or set IMAP_USER and IMAP_PASSWORD with
+                callback config on the server. See the README for Gmail app passwords and other providers.
               </Text>
             </GroupBody>
           </Group>
