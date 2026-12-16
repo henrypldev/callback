@@ -944,6 +944,13 @@ html {
   }
 
   /* A command or config with a copy button in its corner. */
+  .cb-qr {
+    width: 11rem;
+    height: 11rem;
+    flex: none;
+    border-radius: 0.75rem;
+  }
+
   .cb-snippet {
     position: relative;
     & .cb-code {

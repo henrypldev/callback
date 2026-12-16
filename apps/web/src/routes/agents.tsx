@@ -13,6 +13,7 @@ import { APP_NAME } from '~/brand'
 import { AgentMark } from '~/components/Actor'
 import { runLine } from '~/components/AgentJobs'
 import { AgentSetup } from '~/components/AgentSetup'
+import { PairingCode } from '~/components/PairingCode'
 import { Page, useNowDate } from '~/components/Shell'
 import { CopyButton } from '~/components/ui/CopyButton'
 import { TextField } from '~/components/ui/fields'
@@ -76,7 +77,7 @@ function Agents() {
   const now = useNowDate()
   const mcpUrl = useMcpUrl()
   const [adding, setAdding] = useState<Connectable | null>(null)
-  const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
+  const [created, setCreated] = useState<{ name: string; token: string; device: boolean } | null>(null)
   const rules = preferences.agents
   const builtin = preferences.builtinAgent
   const setRule = (key: keyof AgentRules, value: boolean | number) =>
@@ -163,7 +164,11 @@ function Agents() {
                   className="cb-btn cb-btn--secondary cb-snippet__copy"
                 />
               </div>
-              <p className="text-meta text-secondary">It’s filled into the setup below, ready to copy.</p>
+              {created.device ? (
+                <PairingCode token={created.token} />
+              ) : (
+                <p className="text-meta text-secondary">It’s filled into the setup below, ready to copy.</p>
+              )}
               <Button className="cb-btn cb-btn--ghost" onClick={() => setCreated(null)}>
                 Done
               </Button>
@@ -264,7 +269,7 @@ function ClientRow({
   now: Date | null
   adding: boolean
   onAdd: () => void
-  onCreated: (created: { name: string; token: string }) => void
+  onCreated: (created: { name: string; token: string; device: boolean }) => void
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -286,7 +291,7 @@ function ClientRow({
           },
         }),
       )
-      onCreated({ name: result.name, token: result.token })
+      onCreated({ name: result.name, token: result.token, device })
       await router.invalidate()
     } catch (error_) {
       setError(errorMessage(error_))
