@@ -7,14 +7,18 @@
 // (/api/v1/events) bumps `changes`, and every resource re-asks when it does,
 // so edits from the web app, the inbox sync and agents show up live.
 use Badge, EmptyState from "exact:content"
+use getSupportedFormats, detectedBarcodes, BarcodeFormats, BarcodeScan from "@exact/barcode-detection"
+use getUserMedia, stopTrack, cameraStatus, MediaStream, MediaStreamTrack, CameraStatus, MediaTrackConstraints from "@exact/media-capture"
 
 routes nav
   tab home "/"
     connect "/connect"
+      scan "/connect/scan"
     review "/review/:qid"
     settings "/settings"
       start "/settings/start"
       import "/settings/import"
+      mailLogin "/settings/login"
   tab applications "/applications"
     add "/applications/new"
     detail "/application/:id"
@@ -59,6 +63,9 @@ shape Viewer
   cursorMs: number
   classifier: string
   fallback: string
+  // Whose mail the server reads, saved in the app or set on the server. Never the password.
+  loginUser: string
+  loginHost: string
 
 shape Said
   ok: bool
@@ -323,6 +330,13 @@ fn clientLabel(c: string): string = c == "claude" ? "Claude" : c == "chatgpt" ? 
 fn jobTitle(j: string): string = j == "prep_notes" ? "Write prep notes" : j == "feedback_request" ? "Draft a feedback request" : j == "follow_up" ? "Draft a follow-up" : "Tidy up"
 fn runState(r: Run): string = r.status == "queued" ? "Waiting to start" : r.status == "running" ? "Working on it…" : r.status == "failed" ? (r.error == "" ? "Didn’t finish" : r.error) : (r.summary == "" ? "Done" : r.summary)
 
+// The IMAP server for an email address, as the web app fills it in. Your own
+// domain gets Gmail's: it is most often Google Workspace.
+fn imapHostFor(email: string): string = match email.trim().toLowerCase().split("@").at(1) {
+  case some(d) => d == "outlook.com" or d == "hotmail.com" or d == "live.com" or d == "msn.com" ? "outlook.office365.com" : d == "icloud.com" or d == "me.com" or d == "mac.com" ? "imap.mail.me.com" : d == "fastmail.com" or d == "fastmail.fm" ? "imap.fastmail.com" : d == "yahoo.com" or d == "ymail.com" ? "imap.mail.yahoo.com" : "imap.gmail.com",
+  case none => "imap.gmail.com"
+}
+
 component App
   state draftServer = ""
   state draftToken = ""
@@ -342,6 +356,8 @@ component App
   state mboxPath = ""
   state mboxSince = ""
   state copied = false
+  // The QR scan's camera track.
+  state scanTrack = ""
   resource time = exactTime() as shape Time
   resource conn = loadConnection() as shape Connection else empty()
   resource changes = watchChanges(conn.server) when conn.connected as shape Changes else empty()
@@ -363,6 +379,11 @@ component App
   resource viewer = loadViewer(conn.server, changes.count) when conn.connected as shape Viewer else empty()
   resource tokens = loadTokens(conn.server, changes.count) when conn.connected and access.full as shape Token[] else empty()
   resource agent = loadAgent(conn.server, changes.count) when conn.connected and access.full as shape AgentInfo else empty()
+  resource formats = getSupportedFormats() as shape BarcodeFormats else empty()
+  resource camera = cameraStatus() as shape CameraStatus else empty()
+  mutation cameraOpened as shape MediaStream then arm
+  mutation stopped as shape MediaStreamTrack
+  mutation mailLoginSaved as shape Reply refreshes viewer then afterMailLogin
   mutation onboarded as shape Reply refreshes viewer
   mutation mailboxStarted as shape Said refreshes viewer then afterStarted
   mutation mailboxRan as shape Said refreshes viewer
@@ -407,6 +428,9 @@ component App
   derive roundRemoveError = match roundRemoved { case some(r) => r.error, case none => "" }
   derive removeError = match removed { case some(r) => r.error, case none => "" }
   derive connectError = match connected { case some(r) => r.error, case none => "" }
+  derive mailLoginError = match mailLoginSaved { case some(r) => r.error, case none => "" }
+  derive canScan = formats.tracks and formats.formats.includes("qr_code") and camera.available
+  derive backCamera = MediaTrackConstraints(deviceId=none, groupId=none, facingMode=some("environment"), width=none, height=none, aspectRatio=none, frameRate=none, resizeMode=none, zoom=none, torch=none, sampleRate=none, sampleSize=none, channelCount=none, echoCancellation=none, autoGainControl=none, noiseSuppression=none, latency=none)
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive undoError = match undid { case some(r) => r.error, case none => "" }
   derive ruleError = match ruleSaved { case some(r) => r.error, case none => "" }
@@ -475,7 +499,45 @@ component App
     if draftServer.trim() != "" and draftToken.trim() != ""
       send connected = saveConnection(draftServer.trim(), draftToken.trim())
   action afterConnect
-    if connectError == "" and top(nav).name == "connect"
+    if connectError == "" and top(nav).name == "scan"
+      endTrack()
+      nav = back(back(nav))
+    else if connectError == "" and top(nav).name == "connect"
+      nav = back(nav)
+  // Scan QR Code: the back camera, a screen over the connect form, and the
+  // code the web app shows when it makes a device token.
+  action openScan
+    send cameraOpened = getUserMedia(video=true, videoConstraints=backCamera)
+    nav = push(nav, "/connect/scan")
+  // The camera opened; if the scan screen was left while it was asked, it stops.
+  action arm
+    match cameraOpened
+      case some(s)
+        let track = match s.tracks.at(0) { case some(t) => t.id, case none => "" }
+        if top(nav).name == "scan"
+          scanTrack = track
+        else if track != ""
+          send stopped = stopTrack(track=track)
+      case none
+        scanTrack = ""
+  action endTrack
+    if scanTrack != ""
+      send stopped = stopTrack(track=scanTrack)
+    scanTrack = ""
+  action endScan
+    endTrack()
+    nav = back(nav)
+  action useCode(code: string)
+    if not pending(connected)
+      send connected = connectWithCode(code)
+  // The mailbox login: email, app password and IMAP server, tried by the server before it saves them.
+  action openMailLogin
+    nav = push(nav, "/settings/login")
+  action saveMailLogin(user: string, password: string, host: string)
+    if not pending(mailLoginSaved)
+      send mailLoginSaved = saveMailboxLogin(conn.server, user, password, host)
+  action afterMailLogin
+    if mailLoginError == "" and top(nav).name == "mailLogin"
       nav = back(nav)
   action disconnect
     send disconnected = forgetConnection()
@@ -669,10 +731,14 @@ component App
                           header
                             text "Let your inbox do the tracking"
                           row
-                            text (viewer.hasMailbox and viewer.status == "active" ? "Pick when your job search started. The server reads your email from then on and keeps up with new mail on its own." : "Connect your mailbox in the server’s .env (IMAP_USER and IMAP_PASSWORD), then restart it. Settings has the details.") flex=1 min-width=0 testId="onboarding-text"
+                            text (viewer.hasMailbox and viewer.status == "active" ? "Pick when your job search started. The server reads your email from then on and keeps up with new mail on its own." : "Connect your mailbox with your email and an app password.") flex=1 min-width=0 testId="onboarding-text"
                           if viewer.hasMailbox and viewer.status == "active" and full
                             button press=openStart testId="onboarding-start"
                               text "Choose a Start Date" flex=1
+                          else if viewer.loginUser == "" or viewer.status == "login_failed"
+                            if full
+                              button press=openMailLogin testId="onboarding-login"
+                                text "Connect Mailbox" flex=1
                           button press=skipOnboarding testId="onboarding-skip"
                             text "Skip for now, I’ll add jobs by hand" flex=1
                       if syncing
@@ -1239,9 +1305,18 @@ component App
                       else if not current(viewer)
                         row
                           progress aria-label="Loading"
+                      else if not viewer.hasMailbox and viewer.loginUser != ""
+                        row
+                          column flex=1 min-width=0 gap=2
+                            text viewer.loginUser testId="mailbox-user"
+                            text `${viewer.loginHost} · not read yet: this version of the server doesn’t sync mail` font="-exact-subheadline" color="-exact-secondary-label" testId="login-no-sync"
+                        button press=openMailLogin testId="mailbox-login"
+                          text "Change Login…" flex=1
                       else if not viewer.hasMailbox
                         row
-                          text "No mailbox connected. Set IMAP_USER and IMAP_PASSWORD in the server’s .env and restart it." color="-exact-secondary-label" testId="no-mailbox"
+                          text "No mailbox connected." color="-exact-secondary-label" testId="no-mailbox"
+                        button press=openMailLogin testId="mailbox-login"
+                          text "Connect Mailbox…" flex=1
                       else
                         row
                           column flex=1 min-width=0 gap=2
@@ -1250,7 +1325,7 @@ component App
                           Badge(label=mailboxStatus(viewer), tint=some(viewer.status == "login_failed" ? "-exact-system-orange" : viewer.caughtUp ? "-exact-system-green" : "-exact-system-blue"))
                         if viewer.status == "login_failed"
                           row
-                            text `The server refused the login. Fix IMAP_USER or IMAP_PASSWORD in its .env and restart it.` font="-exact-footnote" color="waits" flex=1 min-width=0 testId="mailbox-login-failed"
+                            text "The server refused the login. Enter the app password again." font="-exact-footnote" color="waits" flex=1 min-width=0 testId="mailbox-login-failed"
                         else
                           row
                             text `${plural(viewer.scanned, "email", "emails")} checked · ${viewer.matched} matched` flex=1 min-width=0 testId="mailbox-counts"
@@ -1272,6 +1347,8 @@ component App
                         if viewer.status == "active" and viewer.startDay != ""
                           button press=askRescan destructive=true disabled=pending(mailboxRan) testId="mailbox-rescan"
                             text "Rescan From Scratch" flex=1
+                        button press=openMailLogin testId="mailbox-login"
+                          text (viewer.status == "login_failed" ? "Enter Login Again…" : "Change Login…") flex=1
                     if full and current(viewer)
                       section
                         header
@@ -1412,6 +1489,10 @@ component App
                           text `Done. Checked ${plural(importResult.read, "email", "emails")}, found ${plural(importResult.found, "job email", "job emails")}, ${importResult.matched} matched to applications.` flex=1 min-width=0 testId="import-done"
               if e.name == "start"
                 StartSheet(route=e.id, clock=clock, offset=offset, address=(current(viewer) ? viewer.user : ""), changing=(current(viewer) and viewer.startDay != ""), start=startScan, cancel=back, error=startError, busy=pending(mailboxStarted))
+              if e.name == "mailLogin"
+                LoginSheet(route=e.id, initialUser=(current(viewer) ? viewer.loginUser : ""), initialHost=(current(viewer) ? viewer.loginHost : ""), save=saveMailLogin, cancel=back, error=mailLoginError, busy=pending(mailLoginSaved))
+              if e.name == "scan"
+                Scan(entry=e.id, track=scanTrack, cancel=endScan, use=useCode, error=connectError, busy=pending(connected))
               if e.name == "connect"
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="connect-form" position="absolute" inset=0
                   header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
@@ -1434,6 +1515,13 @@ component App
                             text connectError font="-exact-footnote" color="-exact-system-red" testId="connect-error"
                       footer
                         text "Make a token with Device access on the tracker’s Agents page, or ask for one on a phone that is already connected."
+                    if canScan
+                      section
+                        button press=openScan testId="open-scan"
+                          image "symbol:camera"
+                          text "Scan QR Code" flex=1
+                        footer
+                          text "The Agents page shows a QR code when it makes a Device token."
       row role="tablist" display=(conn.connected ? "flex" : "none") testId="tabs"
         button role="tab" aria-controls="panel-home" aria-selected=(nav.tab == "home") press=pick("home") testId="tab-home" flex=1
           image "symbol:home"
@@ -1722,6 +1810,116 @@ component StartSheet
           section
             row
               text error font="-exact-footnote" color="waits" testId="start-error"
+
+// The mailbox login sheet: email, app password and IMAP server. The server
+// logs in with them before it saves them, so a wrong password shows here.
+// The server field follows the email's domain until you type in it.
+component LoginSheet
+  props
+    route: number
+    initialUser: string
+    initialHost: string
+    save: action
+    cancel: action
+    error: string
+    busy: bool
+  state user = initialUser
+  state password = ""
+  state host = initialHost
+  derive server = host.trim() == "" ? imapHostFor(user) : host
+  action setUser(v: string)
+    user = v
+  action setPassword(v: string)
+    password = v
+  action setHost(v: string)
+    host = v
+  action submit
+    if user.trim() != "" and password.trim() != "" and not busy
+      save(user.trim(), password, server.trim())
+  view
+    column navigationKey=`${route}` navigationPresentation="modal" navigationScroll="login-form" position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Cancel" testId="login-cancel"
+          image "symbol:close"
+        text "Mailbox" role="heading"
+        button press=submit buttonStyle="bordered-prominent" aria-label="Save login" testId="login-save" disabled=(user.trim() == "" or password.trim() == "" or busy)
+          image "symbol:checkmark"
+      list id="login-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          header
+            text "Your email"
+          row
+            input type="email" value=user input=setUser placeholder="you@gmail.com" aria-label="Email" autofocus=(initialUser == "") testId="login-user" flex=1 min-width=0
+          row
+            input type="password" value=password input=setPassword submit=submit placeholder="abcd efgh ijkl mnop" aria-label="App password" testId="login-password" flex=1 min-width=0
+          footer
+            text "The server reads your mail over IMAP, read-only. For Gmail: turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords and paste the 16 letters here."
+        section
+          link href="https://myaccount.google.com/apppasswords" testId="login-app-passwords"
+            text "Create a Gmail App Password" flex=1
+        section
+          header
+            text "IMAP server"
+          row
+            input value=server input=setHost aria-label="IMAP server" testId="login-host" flex=1 min-width=0
+          footer
+            text "Filled in from your email. Outlook is outlook.office365.com, iCloud imap.mail.me.com (with an app-specific password), Fastmail imap.fastmail.com."
+        if busy
+          section
+            row
+              progress aria-label="Checking the login" testId="login-checking"
+        else if error != ""
+          section
+            row
+              text error font="-exact-footnote" color="waits" flex=1 min-width=0 testId="login-error"
+
+// Scan QR Code: the code the web app's Agents page shows for a new Device
+// token. The scan owns what it sees; the camera stays the root's.
+component Scan
+  props
+    entry: number
+    track: string
+    cancel: action
+    use: action
+    error: string
+    busy: bool
+  resource scan = detectedBarcodes(track=track, formats=["qr_code"]) as shape BarcodeScan else empty()
+  // The newest Callback code the camera has seen.
+  derive code = track == "" ? "" : match scan.seen.filter(s => s.rawValue.startsWith("callback://connect?")).at(-1) { case some(s) => s.rawValue, case none => "" }
+  view
+    column navigationKey=`${entry}`
+      testId="route-scan"
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      --viewfinder-left="var(--exact-layout-margins-inset-left, var(--exact-safe-area-inset-left))"
+      --viewfinder-right="var(--exact-layout-margins-inset-right, var(--exact-safe-area-inset-right))"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=cancel aria-label="Back" testId="scan-cancel"
+          image "symbol:back"
+        text "Scan QR Code" role="heading" aria-level=2
+      exact-camera srcObject=track
+        aria-label="Viewfinder"
+        testId="scan-viewfinder"
+        object-fit="cover"
+        flex=1
+        min-height=0
+        margin-left="max(space.md, var(--viewfinder-left))"
+        margin-right="max(space.md, var(--viewfinder-right))"
+        border-radius="radius.lg"
+        corner-shape="-exact-continuous"
+        overflow="hidden"
+      column gap=8 padding=16 align-items="center" testId="scan-result"
+        if code == ""
+          text "Point the camera at the QR code on the tracker’s Agents page" text-align="center" testId="scan-hint"
+        else if busy
+          progress aria-label="Connecting" testId="scan-connecting"
+        else
+          if error != ""
+            text error font="-exact-footnote" color="-exact-system-red" text-align="center" testId="scan-error"
+          button press=use(code) buttonStyle="bordered-prominent" testId="scan-use"
+            text "Connect to This Server"
 
 // The welcome before this phone is connected: the design's three promises and one way in.
 component Welcome

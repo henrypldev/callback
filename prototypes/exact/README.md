@@ -18,7 +18,7 @@ the server's own data; nothing is made up on the phone.
 | Application | Status, open questions, next interview, follow-up (set, change, clear), "Ask Callback" jobs and the last run, prep notes by author, people, history with actors, emails, rounds, details (salary), notes, and for a Device token Delete, Merge and the duplicate hint |
 | Activity | Who-filter chips (Everyone, Inbox, each agent, You), days as sections; a row opens to why (the quote, the sender) with Undo, Open email and Open application. A refused undo says why. Leaving the tab marks it seen |
 | Agents | Built in: Callback's status, its switches and "Tidy up now", recent runs. Connected agent tokens with a live dot and Revoke. What agents can do (switches, and the confidence below which they ask). Where to ask when unsure. The MCP address with Copy, and a link to make a token |
-| Settings | Mailbox, start date, check now, rescan, import a Takeout `.mbox`, what the inbox tracks, the server and token, and Tokens (agent or device, for Claude, ChatGPT or another client) |
+| Settings | Mailbox (enter your email and app password; the server tries them before saving), start date, check now, rescan, import a Takeout `.mbox`, what the inbox tracks, the server and token, and Tokens (agent or device, for Claude, ChatGPT or another client) |
 
 The tab bar shows the open question count on Home and the unread count on
 Activity. Live updates: the app follows `GET /api/v1/events`, and every screen
@@ -47,8 +47,9 @@ Differences from the web app, all on purpose:
   the design's gradient tiles aren't expressible in Contract, so they are left
   out. The filters are wrapping chips, not a segmented control, because a
   segmented control spills at the largest text size.
-- The design's "Connect Gmail / Outlook" is the server address and a token:
-  the mailbox is configured on the server.
+- The design's "Connect Gmail / Outlook" is an email and app password sheet
+  under Settings → Mailbox. It is the server's one login, the same the web app
+  sets, not one per phone.
 
 ## Files
 
@@ -91,9 +92,12 @@ toolchain and aren't an npm package.
    bun exact.mjs web                                    # a URL for the browser
    bun exact.mjs ios --run                              # on a Mac: the iOS simulator
    ```
-3. On the tracker's Agents page, make a token with **Device** access. In the
-   app, tap the gear, then Server, and enter the server address (your tailnet
-   name, such as `https://your-mac.tailnet.ts.net`) and that token.
+3. On the tracker's Agents page, open it at your tailnet address and make a
+   token with **Device** access: the page shows a QR code. In the app, tap
+   Connect, then **Scan QR Code** (iOS and Android; it needs the camera). Or
+   type the server address (your tailnet name, such as
+   `https://your-mac.tailnet.ts.net`) and the token. The code is
+   `callback://connect?server=…&token=…`.
 
 `bun exact.mjs feedback never` stops Exact sending feedback notes about the
 project to Expo.

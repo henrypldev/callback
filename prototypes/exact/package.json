@@ -6,6 +6,9 @@
     "start": "bun exact.mjs serve dist"
   },
   "dependencies": {
-    "postal-mime": "4.2.1"
+    "postal-mime": "4.2.1",
+    "@exact/barcode-detection": "file:.exact/checkout/packages/barcode-detection",
+    "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
+    "@exact/camera": "file:.exact/checkout/packages/camera"
   }
 }

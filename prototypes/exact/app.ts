@@ -7,7 +7,7 @@ import { scanMbox } from './mbox.ts';
 // secret: the Keychain on iOS, Keystore-wrapped on Android, localStorage on
 // the web build.
 
-export const grants = ['net.fetch https:', 'net.fetch http:', 'secret.keep server', 'secret.keep token', 'fs.read app:/tmp/picked'].join('\n');
+export const grants = ['net.fetch https:', 'net.fetch http:', 'secret.keep server', 'secret.keep token', 'fs.read app:/tmp/picked', 'device.camera scanPurpose'].join('\n');
 
 const ok = { ok: true, error: '' };
 const refused = (error: string) => ({ ok: false, error });
@@ -36,7 +36,7 @@ async function write(store: Store, server: string, path: string, method: string,
   try {
     const res = await request(store, server, path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.ok) return { ...ok, res };
-    if (res.status === 409 || res.status === 503) {
+    if (res.status === 409 || res.status === 422 || res.status === 503) {
       const body: unknown = await res.json().catch(() => null);
       if (isObj(body) && str(body.reason) !== '') return refused(str(body.reason));
     }
@@ -238,6 +238,25 @@ const sources: Sources = {
     return ok;
   },
 
+  // A Device token's QR code from the web app's Agents page:
+  // callback://connect?server=<address>&token=<token>.
+  connectWithCode: async ([code], store, storage, native) => {
+    const query = code.startsWith('callback://connect?') ? code.slice('callback://connect?'.length) : '';
+    // By hand: the data module's runtime may have no URLSearchParams.
+    const param = (name: string) => {
+      const pair = query.split('&').find((p) => p.startsWith(`${name}=`));
+      try {
+        return pair ? decodeURIComponent(pair.slice(name.length + 1).replaceAll('+', ' ')) : '';
+      } catch {
+        return '';
+      }
+    };
+    const server = param('server');
+    const token = param('token');
+    if (server === '' || token === '') return refused('That isn’t a Callback code. Make one on the tracker’s Agents page.');
+    return sources.saveConnection([server, token], store, storage, native);
+  },
+
   forgetConnection: async (_args, store) => {
     store.forget('token');
     return ok;
@@ -359,6 +378,7 @@ const sources: Sources = {
     const user = isObj(v.user) ? v.user : {};
     const m = isObj(v.mailbox) ? v.mailbox : null;
     const classifier = isObj(v.classifier) ? v.classifier : {};
+    const login = isObj(v.imapLogin) ? v.imapLogin : null;
     return {
       onboarded: user.onboardedAt != null,
       hasMailbox: m !== null,
@@ -376,11 +396,19 @@ const sources: Sources = {
       cursorMs: ms(m?.cursor),
       classifier: str(classifier.kind),
       fallback: str(classifier.fallbackReason),
+      loginUser: str(login?.user),
+      loginHost: str(login?.host),
     };
   },
 
   finishOnboarding: async ([server], store) => {
     const { ok: done, error } = await write(store, server, '/onboarding/finish', 'POST');
+    return { ok: done, error };
+  },
+
+  // The server logs in with these before it saves them; a refusal says why (422 { reason }).
+  saveMailboxLogin: async ([server, user, password, host], store) => {
+    const { ok: done, error } = await write(store, server, '/mailbox/login', 'PUT', { user, password, host });
     return { ok: done, error };
   },
 

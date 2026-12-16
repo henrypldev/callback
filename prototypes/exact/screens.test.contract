@@ -6,7 +6,7 @@ time-zone "UTC"
 answer source loadConnection with {"server": "http://127.0.0.1:4798", "connected": true}
 answer source watchChanges with {"count": 1, "down": false}
 answer source loadAccess with {"full": true}
-answer source loadViewer with {"onboarded": true, "hasMailbox": false, "user": "", "host": "", "folder": "", "status": "", "startDay": "", "scanned": 0, "matched": 0, "lastSyncedMs": 0, "lastError": "", "progress": 0, "caughtUp": false, "cursorMs": 0, "classifier": "heuristic", "fallback": ""}
+answer source loadViewer with {"onboarded": true, "hasMailbox": false, "user": "", "host": "", "folder": "", "status": "", "startDay": "", "scanned": 0, "matched": 0, "lastSyncedMs": 0, "lastError": "", "progress": 0, "caughtUp": false, "cursorMs": 0, "classifier": "heuristic", "fallback": "", "loginUser": "", "loginHost": ""}
 answer source loadTokens with [{"id": "t1", "name": "Claude on my Mac", "hint": "abcd", "access": "agent", "client": "claude", "createdMs": 1795176000000, "usedMs": 1796979300000, "current": false}, {"id": "t2", "name": "Phone", "hint": "wxyz", "access": "full", "client": "other", "createdMs": 1795176000000, "usedMs": 1796979600000, "current": true}]
 answer source loadMergeTargets with []
 answer source loadAgent with {"available": false, "reason": "Claude isn't signed in on this computer. Run `claude` and /login as the user the server runs as, then try again.", "model": "claude-opus-5-5", "runs": []}
@@ -96,3 +96,26 @@ test "before connecting, the welcome offers to connect"
   tap "connect-first"
   clock settle
   expect tree has "server"
+
+test "Settings takes an email and app password, and shows why the server refused them"
+  clock data
+  tap "open-settings"
+  clock settle
+  expect text "no-mailbox" == "No mailbox connected."
+  tap "mailbox-login"
+  clock settle
+  expect disabled "login-save"
+  type "login-user" "me@outlook.com"
+  type "login-password" "abcd efgh ijkl mnop"
+  expect enabled "login-save"
+  answer source saveMailboxLogin with {"ok": false, "error": "outlook.office365.com refused the login for me@outlook.com. Check the app password."}
+  tap "login-save"
+  clock data
+  expect text "login-error" == "outlook.office365.com refused the login for me@outlook.com. Check the app password."
+  answer source saveMailboxLogin with {"ok": true, "error": ""}
+  answer source loadViewer with {"onboarded": true, "hasMailbox": false, "user": "", "host": "", "folder": "", "status": "", "startDay": "", "scanned": 0, "matched": 0, "lastSyncedMs": 0, "lastError": "", "progress": 0, "caughtUp": false, "cursorMs": 0, "classifier": "heuristic", "fallback": "", "loginUser": "me@outlook.com", "loginHost": "outlook.office365.com"}
+  tap "login-save"
+  clock data
+  clock settle
+  expect tree missing "login-save"
+  expect text "mailbox-user" == "me@outlook.com"

@@ -5,11 +5,20 @@
     "": {
       "name": "callback",
       "dependencies": {
+        "@exact/barcode-detection": "file:.exact/checkout/packages/barcode-detection",
+        "@exact/camera": "file:.exact/checkout/packages/camera",
+        "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
         "postal-mime": "4.2.1",
       },
     },
   },
   "packages": {
+    "@exact/barcode-detection": ["@exact/barcode-detection@file:.exact/checkout/packages/barcode-detection", { "peerDependencies": { "@exact/media-capture": "1.0.0" }, "optionalPeers": ["@exact/media-capture"] }],
+
+    "@exact/camera": ["@exact/camera@file:.exact/checkout/packages/camera", { "peerDependencies": { "@exact/media-capture": "1.0.0" }, "optionalPeers": ["@exact/media-capture"] }],
+
+    "@exact/media-capture": ["@exact/media-capture@file:.exact/checkout/packages/media-capture", {}],
+
     "postal-mime": ["postal-mime@4.2.1", "", {}, "sha512-uFQnu6TPJe5IGzj3ZIjzAYCk7qnVYM3KFvo0JpRFftJKtxJcUSMgTaWsIXDakTKfN71fUULhjNNVbNonim5f0Q=="],
   }
 }
