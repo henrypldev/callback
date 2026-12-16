@@ -109,6 +109,12 @@ export function classifierConfig(): ClassifierConfig {
 /** Minutes between mailbox checks once the backfill is done. */
 export const syncIntervalMinutes = () => Math.max(1, Number(read('SYNC_INTERVAL_MINUTES') ?? 5) || 5)
 
+/**
+ * The Claude Code executable the built-in agent runs. Unset, the Agent SDK uses the copy it
+ * ships with; the compiled server can't reach that one, so it sets this to yours (bin.ts).
+ */
+export const claudeExecutable = () => read('CLAUDE_CODE_PATH')
+
 /** The built-in agent's model. */
 export const agentModel = () => read('CALLBACK_AGENT_MODEL') ?? 'claude-opus-5-5'
 

@@ -8,7 +8,7 @@ import type { AgentRunRequest } from '@job-tracker/contracts/api'
 import { Context, Effect, Layer } from 'effect'
 
 import { randomToken, sha256 } from '../auth/crypto'
-import { agentMcpUrl, agentModel } from '../config'
+import { agentMcpUrl, agentModel, claudeExecutable } from '../config'
 import type { DatabaseError } from '../errors'
 import { TOKEN_PREFIX } from '../mcp/token'
 import { Store } from '../store'
@@ -87,6 +87,7 @@ async function runQuery(task: AgentTask, token: string, model: string, signal: A
         persistSession: false,
         cwd: scratch,
         env: claudeEnv(),
+        pathToClaudeCodeExecutable: claudeExecutable(),
         maxTurns: MAX_TURNS,
         maxBudgetUsd: MAX_BUDGET_USD,
         abortController,

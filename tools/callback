@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `callback`: run and manage the installed tracker. install.sh puts this
-# file on your PATH and the app in $CALLBACK_HOME/app.
+# file on your PATH and the server in $CALLBACK_HOME/bin.
 #
 #   callback start      start it now and at every login (or restart it)
 #   callback stop       stop it, and don't start it at login (data stays)
@@ -13,14 +13,14 @@
 #   callback run        run the server in this terminal (what the service runs)
 #
 # Everything lives in $CALLBACK_HOME (~/.callback): config.env (settings),
-# callback.db (your data) and app/ (the built app). On a Mac it runs as a
-# launchd agent, on Linux as a systemd user service.
+# callback.db (your data), bin/callback-server and web/ (the web app). On a
+# Mac it runs as a launchd agent, on Linux as a systemd user service.
 set -euo pipefail
 
 home=${CALLBACK_HOME:-$HOME/.callback}
 config="$home/config.env"
-app="$home/app"
-repo=henrypldev/callback
+server="$home/bin/callback-server"
+install_command="curl -fsSL https://raw.githubusercontent.com/henrypldev/callback/main/install.sh | bash"
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
@@ -84,36 +84,20 @@ port() { config_value PORT "$(config_value APP_PORT 3000)"; }
 database() { config_value DATABASE_PATH "$home/callback.db"; }
 healthy() { curl -fsS "http://127.0.0.1:$(port)/healthz" >/dev/null 2>&1; }
 
-# The unit records the Bun the installer used (BUN), since a service's PATH
-# misses version managers like mise or asdf.
-bun_path() {
-  [ -z "${BUN:-}" ] || [ ! -x "$BUN" ] || {
-    printf '%s' "$BUN"
-    return
-  }
-  command -v bun 2>/dev/null || { [ -x "$HOME/.bun/bin/bun" ] && printf '%s' "$HOME/.bun/bin/bun"; } || {
-    warn "Bun isn't installed. Install Callback again: curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | bash"
-    exit 1
-  }
-}
-
 run() {
-  if [ ! -f "$app/apps/server/src/main.ts" ]; then
-    warn "No app in $app. Install it: curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | bash"
+  if [ ! -x "$server" ]; then
+    warn "No server at $server. Install it: $install_command"
     exit 1
   fi
   load_config
-  export NODE_ENV=production
   export DATABASE_PATH="${DATABASE_PATH:-$home/callback.db}"
+  export WEB_ROOT="${WEB_ROOT:-$home/web}"
   export PORT="${PORT:-$(port)}"
   # Only this computer can connect; Tailscale publishes it to your tailnet.
   export HOST="${HOST:-127.0.0.1}"
-  local bun
-  bun=$(bun_path)
-  # From $home, so a relative DATABASE_PATH lands next to config.env rather
-  # than in app/, which every upgrade replaces.
+  # From $home, so a relative DATABASE_PATH lands next to config.env.
   cd "$home"
-  exec "$bun" "$app/apps/server/src/main.ts"
+  exec "$server"
 }
 
 # What the service runs: this script, wherever it is on the PATH.
@@ -122,9 +106,9 @@ self() { command -v callback 2>/dev/null || printf '%s' "$(cd "$(dirname "$0")" 
 write_unit() {
   mkdir -p "$(dirname "$unit")" "$(dirname "$log")"
   if [ "$service" = launchd ]; then
-    # HOME and USER are where the built-in agent finds your Claude Code
-    # sign-in (~/.claude and your login Keychain); launchd sets them too,
-    # this is to be sure. The settings themselves stay in config.env, which
+    # PATH is yours, so the built-in agent finds the claude you use. HOME
+    # and USER are where it finds your Claude Code sign-in (~/.claude and
+    # your login Keychain); launchd sets them too, this is to be sure. The settings themselves stay in config.env, which
     # `callback run` reads at each start.
     cat >"$unit" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -138,8 +122,7 @@ write_unit() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>CALLBACK_HOME</key><string>$home</string>
-    <key>BUN</key><string>$(bun_path)</string>
-    <key>PATH</key><string>$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>HOME</key><string>$HOME</string>
     <key>USER</key><string>$(id -un)</string>
   </dict>
@@ -160,8 +143,7 @@ After=network-online.target
 [Service]
 ExecStart=$(self) run
 Environment=CALLBACK_HOME=$home
-Environment=BUN=$(bun_path)
-Environment=PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$PATH:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=always
 RestartSec=10
 StandardOutput=append:$log
@@ -205,9 +187,11 @@ tailscale_cli() {
   fi
 }
 
+# This computer's name on the tailnet: the first DNSName in the status is Self's.
 tailnet_address() {
-  # shellcheck disable=SC2016 # JavaScript, not shell
-  tailscale_cli status --json 2>/dev/null | "$(bun_path)" -e 'const s = await Bun.stdin.json(); const n = (s.Self?.DNSName ?? "").replace(/\.$/, ""); if (n) console.log(`https://${n}`)' 2>/dev/null || true
+  local name
+  name=$(tailscale_cli status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/; s/\.$//' || true)
+  [ -z "$name" ] || printf 'https://%s\n' "$name"
 }
 
 # Publishes the app to your tailnet with `tailscale serve`: your devices
@@ -279,6 +263,7 @@ stop() {
 }
 
 status() {
+  [ ! -f "$home/bin/VERSION" ] || cat "$home/bin/VERSION"
   if healthy; then
     say "Running on http://127.0.0.1:$(port)"
     local address
@@ -307,12 +292,12 @@ backup() {
   db=$(database)
   copy="$(dirname "$db")/backup-$(date +%F-%H%M%S).db"
   # Safe while it runs; `cp` isn't, since recent writes live in the -wal file.
-  "$(bun_path)" -e 'import { Database } from "bun:sqlite"; new Database(process.argv[1], { readonly: true }).run("VACUUM INTO ?", [process.argv[2]])' "$db" "$copy"
+  sqlite3 "$db" ".backup '$copy'"
   say "Backed up to $copy"
 }
 
 upgrade() {
-  curl -fsSL "https://raw.githubusercontent.com/$repo/main/install.sh" | bash
+  eval "$install_command"
 }
 
 case "${1:-status}" in

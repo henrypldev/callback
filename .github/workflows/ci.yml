@@ -41,6 +41,9 @@ jobs:
       # It runs before lint: a stale route tree makes type-aware lint report
       # unrelated "error typed value" errors in the route files.
       - run: bun run build
+      # The installed server is this build compiled into one executable
+      # (install.sh). It breaks if libsql changes how it loads its native module.
+      - run: bun tools/build-server.ts dist/callback-server
       - name: Route tree is up to date
         run: git diff --exit-code -- apps/web/src/routeTree.gen.ts
 

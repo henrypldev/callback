@@ -2,11 +2,16 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { AccountInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { Effect } from 'effect'
 
+import { claudeExecutable } from '../config'
+
 // The built-in agent runs as Claude Code signed in on this computer: the
 // account you used for `claude` and /login, as the user the server runs as.
 // It never needs an API key. This file asks Claude Code whether it is signed
 // in, so the app can say so before anything is queued, instead of a job
 // failing later.
+
+const NOT_INSTALLED =
+  "Claude Code isn't installed on this computer. Install it (https://claude.com/claude-code), run `claude` and /login, then restart Callback (`callback restart`)."
 
 export const NOT_SIGNED_IN =
   "Claude isn't signed in on this computer. Run `claude` and /login as the user the server runs as, then try again."
@@ -68,10 +73,23 @@ async function probe(): Promise<SignIn> {
   const noPrompt: AsyncIterable<SDKUserMessage> = {
     [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
   }
-  const session = query({
-    prompt: noPrompt,
-    options: { tools: [], settingSources: [], persistSession: false, env: claudeEnv() },
-  })
+  let session: ReturnType<typeof query>
+  try {
+    session = query({
+      prompt: noPrompt,
+      options: {
+        tools: [],
+        settingSources: [],
+        persistSession: false,
+        env: claudeEnv(),
+        pathToClaudeCodeExecutable: claudeExecutable(),
+      },
+    })
+  } catch {
+    // The SDK throws right away when it finds no Claude Code to run: the
+    // compiled server uses the one you installed (bin.ts), and there may be none.
+    return { signedIn: false, reason: NOT_INSTALLED }
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const account = await Promise.race([

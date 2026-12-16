@@ -9,13 +9,15 @@
 # `callback upgrade`, to upgrade: your settings and data stay.
 #
 # What goes where:
-#   ~/.local/bin/callback      the command you use (start, stop, logs, …)
-#   ~/.callback/app/           the built app, run by Bun
-#   ~/.callback/config.env     your settings
-#   ~/.callback/callback.db    your data
+#   ~/.local/bin/callback               the command you use (start, stop, logs, …)
+#   ~/.callback/bin/callback-server     the server (one executable)
+#   ~/.callback/web/                    the web app it serves
+#   ~/.callback/config.env              your settings
+#   ~/.callback/callback.db             your data
 #
-# Set CALLBACK_HOME or CALLBACK_BIN_DIR to put them elsewhere. It needs Bun,
-# and installs it (into ~/.bun) if it's missing.
+# Set CALLBACK_HOME or CALLBACK_BIN_DIR to put them elsewhere. Building
+# needs Bun, which it installs (into ~/.bun) if it's missing; running the
+# result doesn't.
 set -euo pipefail
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -50,27 +52,35 @@ if ! command -v bun >/dev/null 2>&1; then
   export PATH="$HOME/.bun/bin:$PATH"
 fi
 
-# 2. Build: the web app needs the dev tools (Vite, Tailwind), the result doesn't.
+# 2. Build
 say "Building Callback…"
+build=$(mktemp -d)
 bun install --frozen-lockfile
 bun run build
+bun tools/build-server.ts "$build/callback-server"
 
-# 3. Install. Assemble the new app next to the old one with only what runs
-# (the same files as the Docker image), then swap the folders.
-stage="$home/.app.new"
-rm -rf "$stage" "$home/.app.old"
-mkdir -p "$stage/apps/web" "$stage/packages" "$bin_dir"
-cp package.json bun.lock bunfig.toml "$stage/"
-cp -R apps/server "$stage/apps/server"
-cp apps/web/package.json "$stage/apps/web/"
-cp -R apps/web/dist "$stage/apps/web/dist"
-cp -R packages/contracts packages/domain "$stage/packages/"
-(cd "$stage" && bun install --frozen-lockfile --production >/dev/null)
-[ ! -d "$home/app" ] || mv "$home/app" "$home/.app.old"
-mv "$stage" "$home/app"
+# 3. Install next to the old version, which stays (as .old) until the new
+# one is running. Renaming a running executable is safe: the old process
+# keeps running until the restart below. The web app's file names carry a
+# hash of their contents, so the old and new ones never ask for each
+# other's files.
+#
+# callback-rs used this same folder, settings and database, and bin/ and
+# web/ the same way; it's the one without a bin/VERSION.
+from_rs=""
+[ ! -e "$home/bin/callback-server" ] || [ -f "$home/bin/VERSION" ] || from_rs=1
+mkdir -p "$home/bin" "$bin_dir"
+rm -rf "$home/bin/callback-server.old" "$home/web.new" "$home/web.old"
+install -m 755 "$build/callback-server" "$home/bin/.callback-server.new"
+rm -rf "$build"
+[ ! -e "$home/bin/callback-server" ] || mv "$home/bin/callback-server" "$home/bin/callback-server.old"
+mv "$home/bin/.callback-server.new" "$home/bin/callback-server"
+cp -R apps/web/dist/client "$home/web.new"
+[ ! -d "$home/web" ] || mv "$home/web" "$home/web.old"
+mv "$home/web.new" "$home/web"
 install -m 755 tools/callback "$bin_dir/.callback.new"
 mv -f "$bin_dir/.callback.new" "$bin_dir/callback"
-say "Installed $bin_dir/callback and $home/app"
+say "Installed $bin_dir/callback, $home/bin/callback-server and $home/web"
 
 # Copies a SQLite database, including what's still in its -wal file (cp
 # would miss that), and only if the target doesn't exist yet.
@@ -119,20 +129,22 @@ esac
 # 6. Start (or restart) it. If the new version doesn't come up, put the
 # previous one back and start that.
 if ! CALLBACK_HOME=$home "$bin_dir/callback" start; then
-  if [ -d "$home/.app.old" ]; then
+  if [ -e "$home/bin/callback-server.old" ]; then
     warn "Going back to the version you had."
-    rm -rf "$home/app"
-    mv "$home/.app.old" "$home/app"
+    mv -f "$home/bin/callback-server.old" "$home/bin/callback-server"
+    if [ -d "$home/web.old" ]; then
+      rm -rf "$home/web"
+      mv "$home/web.old" "$home/web"
+    fi
     CALLBACK_HOME=$home "$bin_dir/callback" start || true
   fi
   exit 1
 fi
-rm -rf "$home/.app.old"
+rm -rf "$home/bin/callback-server.old" "$home/web.old"
+version=$(git rev-parse --short HEAD 2>/dev/null || printf '%s' "$ref")
+printf 'callback %s, installed %s\n' "$version" "$(date +%F)" >"$home/bin/VERSION"
 
-# callback-rs used the same folder, database and settings file, so only
-# its server and web files go, once this version runs.
-if [ -e "$home/bin/callback-server" ]; then
-  rm -rf "${home:?}/bin" "${home:?}/web"
+if [ -n "$from_rs" ]; then
   say "Replaced the Larimar version (callback-rs). Your settings and data stay."
   warn "It had its own tailnet machine, \`callback\`. The app is now at the address above: pair your phone again, and remove the old machine in the Tailscale admin console."
 fi

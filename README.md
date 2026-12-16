@@ -20,8 +20,10 @@ On a Mac or Linux, one command installs it and starts it:
 curl -fsSL https://raw.githubusercontent.com/henrypldev/callback/main/install.sh | bash
 ```
 
-It installs [Bun](https://bun.com) if you don't have it, downloads and
-builds the newest version, starts the server, and prints its address. Open
+It downloads the newest version and builds the server into one executable
+(with [Bun](https://bun.com), which it installs if you don't have it; the
+server itself doesn't need Bun to run). Then it starts the server and
+prints its address. Open
 that address, and the app walks you through connecting your mailbox. The
 server starts again by itself when you log in, and restarts if it crashes.
 
@@ -31,12 +33,13 @@ prints the `https://…ts.net` address (see "Reach it from your phone").
 
 Everything lives in `~/.callback`:
 
-| Path                      | What it is                                |
-| ------------------------- | ----------------------------------------- |
-| `~/.callback/config.env`  | Your settings (`callback config` to edit) |
-| `~/.callback/callback.db` | Your data, one SQLite file                |
-| `~/.callback/app/`        | The built app; replaced on every upgrade  |
-| `~/.local/bin/callback`   | The command below                         |
+| Path                              | What it is                                   |
+| --------------------------------- | -------------------------------------------- |
+| `~/.callback/config.env`          | Your settings (`callback config` to edit)    |
+| `~/.callback/callback.db`         | Your data, one SQLite file                   |
+| `~/.callback/bin/callback-server` | The server, one executable                   |
+| `~/.callback/web/`                | The web app's files, which the server serves |
+| `~/.local/bin/callback`           | The command below                            |
 
 | Command            | What it does                                                       |
 | ------------------ | ------------------------------------------------------------------ |
@@ -57,12 +60,16 @@ running after you log out. Without either, run `callback run` under your own
 service manager. The app applies database migrations whenever it starts, so
 an upgrade is just `callback upgrade`.
 
-**Why Bun and not one binary.** `bun build --compile` can pack a server into
-one executable, but two of ours load native code from `node_modules` at run
-time: the SQLite driver (`@libsql/client`) and the built-in agent, which runs
-Claude Code's own executable. A compiled build can't find either. So the
-installer builds the app and runs it with Bun, and `bun install` picks the
-right native packages for your computer.
+**One executable.** `tools/build-server.ts` compiles the server with
+`bun build --compile`: the HTTP API, MCP, the mailbox sync, the web app's
+server rendering and the migrations, plus the Bun runtime. Two pieces needed
+help. The SQLite driver picks its native module by platform at run time,
+which a bundler can't follow, so the build names this computer's module and
+Bun embeds it. The built-in agent runs Claude Code, whose executable is
+300 MB; rather than embed it, the server runs the `claude` you installed and
+signed in to (`CLAUDE_CODE_PATH` to choose another). The web app's static
+files stay a folder next to the executable, so `callback run` is the whole
+server.
 
 From a checkout, `./install.sh` installs that checkout instead. Set
 `CALLBACK_HOME` or `CALLBACK_BIN_DIR` to install somewhere else.
@@ -169,9 +176,11 @@ Callback has an agent of its own that runs inside the server, so it can do
 work for you without any outside AI app. It uses the
 [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk).
 It needs no API key: it runs as Claude Code signed in on the computer that
-runs the server, with your Claude account. To set it up, run `claude` once
+runs the server, with your Claude account. To set it up,
+[install Claude Code](https://claude.com/claude-code), run `claude` once
 and sign in with /login, as the same user that runs the server (with
-the installed app, that's you). Until then, `GET /api/v1/agent` and
+the installed app, that's you). The installed server runs that `claude`; if
+you install it after starting Callback, run `callback restart`. Until then, `GET /api/v1/agent` and
 Settings › Agents say Claude isn't signed in, nothing starts on its own, and
 starting a job is refused. The server checks again every minute, so signing
 in later needs no restart.
@@ -344,7 +353,9 @@ A Bun workspace. Run every command from the repository root: `.env` and
 ```
 apps/
   server/                  @job-tracker/server: owns the data, the mail sync and the rules
-    src/main.ts            production entry: migrate, serve the web build, hand the rest to TanStack
+    src/main.ts            entry with Bun (checkout, Docker): migrate, then serve.ts
+    src/bin.ts             entry of the compiled server: embedded migrations, then serve.ts
+    src/serve.ts           serves the web build's files and hands the rest to TanStack
     src/migrate.ts         applies migrations/ (on start, and `bun run db:migrate`)
     src/api/               the /api/v1 HTTP API: auth middleware, handlers, web handler
     src/operations.ts      operations with a rule attached, shared by the API, the UI and MCP
@@ -376,6 +387,7 @@ packages/
                            job-mail filter, MIME and .mbox parsing), no I/O; shared by server and clients
 install.sh                 one-command install and upgrade into ~/.callback
 tools/callback             the `callback` command: launchd or systemd service, Tailscale, backups
+tools/build-server.ts      compiles apps/server/src/bin.ts into ~/.callback/bin/callback-server
 ```
 
 Packages import each other by name (`@job-tracker/server/store/index`);
