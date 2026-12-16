@@ -18,6 +18,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/reac
 import { useEffect, useState } from 'react'
 
 import { api } from '~/lib/api'
+import { copyText } from '~/lib/clipboard'
 
 import { useNowDate } from './Shell'
 import { StatusTile } from './status'
@@ -161,7 +162,7 @@ export function SearchDialog({
     )
   }
   actions.set('copy-mcp', async () => {
-    await navigator.clipboard.writeText(`${window.location.origin}/mcp`)
+    await copyText(`${window.location.origin}/mcp`)
     setNotice('Copied the MCP link')
   })
   for (const p of pages) {

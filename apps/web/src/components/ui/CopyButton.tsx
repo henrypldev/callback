@@ -1,6 +1,8 @@
 import { Button } from '@ui-sdk/react/button'
 import { useState } from 'react'
 
+import { copyText } from '~/lib/clipboard'
+
 import { CheckIcon, CopyIcon } from './icons'
 
 /** Copies text; the icon turns into a tick. With `visible`, it shows that text beside the icon. */
@@ -19,7 +21,7 @@ export function CopyButton({
   const [copied, setCopied] = useState(false)
 
   async function copy() {
-    await navigator.clipboard.writeText(typeof text === 'string' ? text : text())
+    await copyText(typeof text === 'string' ? text : text())
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
   }
