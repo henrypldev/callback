@@ -11,13 +11,15 @@
 # What goes where:
 #   ~/.local/bin/callback               the command you use (start, stop, logs, …)
 #   ~/.callback/bin/callback-server     the server (one executable)
+#   ~/.callback/bin/callback-tailnet    puts it on your tailnet as `callback`
+#   ~/.callback/tailnet/                that tailnet machine's keys
 #   ~/.callback/web/                    the web app it serves
 #   ~/.callback/config.env              your settings
 #   ~/.callback/callback.db             your data
 #
 # Set CALLBACK_HOME or CALLBACK_BIN_DIR to put them elsewhere. Building
-# needs Bun, which it installs (into ~/.bun) if it's missing; running the
-# result doesn't.
+# needs Bun and Go, which it fetches if they're missing (Bun into ~/.bun,
+# Go into ~/.cache/callback); running the result needs neither.
 set -euo pipefail
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -52,14 +54,41 @@ if ! command -v bun >/dev/null 2>&1; then
   export PATH="$HOME/.bun/bin:$PATH"
 fi
 
-# 2. Build
+# 2. Go, for the tailnet node (tailnet/). Without it, from Go's module
+# proxy: the same download `go` itself uses to switch versions.
+go_bin=$(command -v go || true)
+if [ -z "$go_bin" ]; then
+  go_version=1.27.5
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/callback"
+  go_bin="$cache/go$go_version/bin/go"
+  if [ ! -x "$go_bin" ]; then
+    os=$(uname -s | tr '[:upper:]' '[:lower:]')
+    case "$(uname -m)" in
+      x86_64 | amd64) arch=amd64 ;;
+      arm64 | aarch64) arch=arm64 ;;
+      *) arch=$(uname -m) ;;
+    esac
+    say "Downloading Go $go_version (once, to build the tailnet node)…"
+    fetch=$(mktemp -d)
+    curl -fsSL -o "$fetch/go.zip" "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$go_version.$os-$arch.zip"
+    unzip -q "$fetch/go.zip" -d "$fetch"
+    mkdir -p "$cache"
+    rm -rf "$cache/go$go_version"
+    mv "$fetch"/golang.org/toolchain@* "$cache/go$go_version"
+    chmod -R u+x "$cache/go$go_version/bin" "$cache/go$go_version/pkg/tool"
+    rm -rf "$fetch"
+  fi
+fi
+
+# 3. Build
 say "Building Callback…"
 build=$(mktemp -d)
 bun install --frozen-lockfile
 bun run build
 bun tools/build-server.ts "$build/callback-server"
+(cd tailnet && CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags=-s -o "$build/callback-tailnet" .)
 
-# 3. Install next to the old version, which stays (as .old) until the new
+# 4. Install next to the old version, which stays (as .old) until the new
 # one is running. Renaming a running executable is safe: the old process
 # keeps running until the restart below. The web app's file names carry a
 # hash of their contents, so the old and new ones never ask for each
@@ -70,17 +99,20 @@ bun tools/build-server.ts "$build/callback-server"
 from_rs=""
 [ ! -e "$home/bin/callback-server" ] || [ -f "$home/bin/VERSION" ] || from_rs=1
 mkdir -p "$home/bin" "$bin_dir"
-rm -rf "$home/bin/callback-server.old" "$home/web.new" "$home/web.old"
-install -m 755 "$build/callback-server" "$home/bin/.callback-server.new"
+rm -rf "$home/web.new" "$home/web.old"
+for exe in callback-server callback-tailnet; do
+  rm -f "$home/bin/$exe.old"
+  install -m 755 "$build/$exe" "$home/bin/.$exe.new"
+  [ ! -e "$home/bin/$exe" ] || mv "$home/bin/$exe" "$home/bin/$exe.old"
+  mv "$home/bin/.$exe.new" "$home/bin/$exe"
+done
 rm -rf "$build"
-[ ! -e "$home/bin/callback-server" ] || mv "$home/bin/callback-server" "$home/bin/callback-server.old"
-mv "$home/bin/.callback-server.new" "$home/bin/callback-server"
 cp -R apps/web/dist/client "$home/web.new"
 [ ! -d "$home/web" ] || mv "$home/web" "$home/web.old"
 mv "$home/web.new" "$home/web"
 install -m 755 tools/callback "$bin_dir/.callback.new"
 mv -f "$bin_dir/.callback.new" "$bin_dir/callback"
-say "Installed $bin_dir/callback, $home/bin/callback-server and $home/web"
+say "Installed $bin_dir/callback, $home/bin/ and $home/web/"
 
 # Copies a SQLite database, including what's still in its -wal file (cp
 # would miss that), and only if the target doesn't exist yet.
@@ -90,7 +122,7 @@ copy_db() {
   say "Copied your data from $1"
 }
 
-# 4. Move over from the checkout version. Copies, so the old files stay.
+# 5. Move over from the checkout version. Copies, so the old files stay.
 # Its launchd agent (`bun run serve`) ran in the
 # checkout, with .env and data/job-tracker.db there.
 old_plist="$HOME/Library/LaunchAgents/local.job-tracker.plist"
@@ -114,7 +146,7 @@ if [ -n "$old_dir" ]; then
   fi
 fi
 
-# 5. Settings
+# 6. Settings
 if [ ! -f "$home/config.env" ]; then
   cp .env.example "$home/config.env"
   say "Created $home/config.env. Change settings any time with: callback config"
@@ -126,12 +158,14 @@ case ":$PATH:" in
   *) warn "$bin_dir isn't on your PATH. Add this to your shell profile: export PATH=\"$bin_dir:\$PATH\"" ;;
 esac
 
-# 6. Start (or restart) it. If the new version doesn't come up, put the
+# 7. Start (or restart) it. If the new version doesn't come up, put the
 # previous one back and start that.
 if ! CALLBACK_HOME=$home "$bin_dir/callback" start; then
   if [ -e "$home/bin/callback-server.old" ]; then
     warn "Going back to the version you had."
-    mv -f "$home/bin/callback-server.old" "$home/bin/callback-server"
+    for exe in callback-server callback-tailnet; do
+      [ ! -e "$home/bin/$exe.old" ] || mv -f "$home/bin/$exe.old" "$home/bin/$exe"
+    done
     if [ -d "$home/web.old" ]; then
       rm -rf "$home/web"
       mv "$home/web.old" "$home/web"
@@ -140,11 +174,11 @@ if ! CALLBACK_HOME=$home "$bin_dir/callback" start; then
   fi
   exit 1
 fi
-rm -rf "$home/bin/callback-server.old" "$home/web.old"
+rm -rf "$home/bin/callback-server.old" "$home/bin/callback-tailnet.old" "$home/web.old"
 version=$(git rev-parse --short HEAD 2>/dev/null || printf '%s' "$ref")
 printf 'callback %s, installed %s\n' "$version" "$(date +%F)" >"$home/bin/VERSION"
 
 if [ -n "$from_rs" ]; then
   say "Replaced the Larimar version (callback-rs). Your settings and data stay."
-  warn "It had its own tailnet machine, \`callback\`. The app is now at the address above: pair your phone again, and remove the old machine in the Tailscale admin console."
+  warn "Its tailnet machine was also called \`callback\`, so this one may be \`callback-1\`. Remove the old one in the Tailscale admin console, rename this one, and run: callback restart"
 fi

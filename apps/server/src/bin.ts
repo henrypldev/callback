@@ -13,6 +13,7 @@ import migrations from 'callback:migrations'
 
 import { migrateDatabase } from './migrate'
 import { serve } from './serve'
+import { startTailnet } from './tailnet'
 
 /** The embedded migrations, written out for drizzle's migrator, which reads a folder. */
 function migrationsFolder() {
@@ -43,4 +44,5 @@ console.log('Database is up to date.')
 
 // Loaded only now: its module starts the mailbox sync and the agent, which need the migrated database.
 const { default: app } = await import('callback:web-server')
-serve(app, process.env.WEB_ROOT ?? join(dirname(process.execPath), '../web'))
+const server = serve(app, process.env.WEB_ROOT ?? join(dirname(process.execPath), '../web'))
+startTailnet(server.port ?? 3000)

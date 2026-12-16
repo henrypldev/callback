@@ -27,9 +27,10 @@ prints its address. Open
 that address, and the app walks you through connecting your mailbox. The
 server starts again by itself when you log in, and restarts if it crashes.
 
-To open it on your phone, install [Tailscale](https://tailscale.com/download)
-on both and run `callback start`: it publishes the app to your tailnet and
-prints the `https://…ts.net` address (see "Reach it from your phone").
+It also joins your [Tailscale](https://tailscale.com) tailnet as its own
+machine, `callback`. The first time, the installer prints a link to approve
+that machine; after that, open `https://callback.<your-tailnet>.ts.net` on
+any of your devices (see "Reach it from your phone").
 
 Everything lives in `~/.callback`:
 
@@ -150,19 +151,25 @@ Settings shows which one is active.
 
 ### Reach it from your phone (Tailscale)
 
-The app only listens on `127.0.0.1:3000`, so nothing on your Wi-Fi or the
-internet can reach it. Tailscale's `serve` publishes it to your tailnet
-only, with a real HTTPS certificate. `callback start` sets this up; by hand
-it's `tailscale serve --bg 3000`.
+The server only listens on `127.0.0.1:3000`, so nothing on your Wi-Fi or the
+internet can reach it. Next to it, `callback-tailnet` joins your tailnet as
+its own machine, `callback`, and passes requests from the tailnet to the
+server. It's [tsnet](https://tailscale.com/kb/1244/tsnet), Tailscale as a
+library, so it needs neither the Tailscale app on this computer nor admin
+rights. Your phone needs the Tailscale app, signed in to the same tailnet.
 
-(On a Mac with the App Store version of Tailscale, the CLI is
-`/Applications/Tailscale.app/Contents/MacOS/Tailscale`.) It prints a URL
-like `https://your-mac.your-tailnet.ts.net`; open that on any device signed
-in to your tailnet. `--bg` keeps it on across reboots; `tailscale serve
-status` shows it, `tailscale serve reset` removes it. Use `serve`,
-not `funnel`: Funnel would put it on the public internet. If Tailscale says
-HTTPS isn't enabled, turn on MagicDNS and HTTPS certificates in the admin
-console's DNS page.
+On the first start it prints a link to approve the new machine (the
+installer and `callback start` show it). To skip that, create an auth key
+in the admin console and set `TS_AUTH_KEY` with `callback config`. Its keys
+live in `~/.callback/tailnet`. With HTTPS certificates turned on (the admin
+console's DNS page) the address is `https://callback.<your-tailnet>.ts.net`;
+without them it's `http://`, still encrypted by WireGuard.
+
+| Setting        | Default    | What it does                         |
+| -------------- | ---------- | ------------------------------------ |
+| `TAILNET`      | `on`       | `off` keeps it on this computer only |
+| `TAILNET_NAME` | `callback` | The machine's name on the tailnet    |
+| `TS_AUTH_KEY`  |            | Join without approving               |
 
 **Password (recommended).** Set `APP_PASSWORD` with `callback config` and the app asks
 for it once per device (sessions last 30 days and renew while you use it).
@@ -386,7 +393,8 @@ packages/
   domain/                  @job-tracker/domain: pure types + rules (status machine, email → plan,
                            job-mail filter, MIME and .mbox parsing), no I/O; shared by server and clients
 install.sh                 one-command install and upgrade into ~/.callback
-tools/callback             the `callback` command: launchd or systemd service, Tailscale, backups
+tools/callback             the `callback` command: launchd or systemd service, logs, backups
+tailnet/                   callback-tailnet (Go, tsnet): the `callback` machine on your tailnet
 tools/build-server.ts      compiles apps/server/src/bin.ts into ~/.callback/bin/callback-server
 ```
 
@@ -403,7 +411,7 @@ it. Data rows still carry `user_id` and every Store method filters on it, so
 adding people back later would be an auth change, not a data migration.
 
 **Security comes from the network first.** The port is bound to 127.0.0.1,
-so only this computer can connect; `tailscale serve` extends that to your
+so only this computer can connect; the tailnet node extends that to your
 tailnet over WireGuard, with HTTPS on top. Nothing is exposed to the
 internet, so there's no public login page to attack. `APP_PASSWORD` is the
 second layer. The API refuses browser requests marked as cross-site

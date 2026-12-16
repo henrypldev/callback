@@ -177,42 +177,35 @@ start_service() {
   fi
 }
 
-tailscale_cli() {
-  if command -v tailscale >/dev/null 2>&1; then
-    tailscale "$@"
-  elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
-    /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"
+# The server puts itself on your tailnet as its own machine (TAILNET_NAME,
+# `callback` by default) and logs its address, or the link to approve the
+# new machine on the first run.
+tailnet_address() { grep -o 'on your tailnet at [^ ]*' | tail -n 1 | sed 's/.* at //'; }
+
+wait_for_tailnet() {
+  local started=$1 told="" address="" approve name
+  [ "$(config_value TAILNET on)" != off ] || return 0
+  name=$(config_value TAILNET_NAME callback)
+  since_start() { tail -n "+$((started + 1))" "$log"; }
+  for _ in $(seq 1 300); do
+    address=$(since_start | tailnet_address || true)
+    [ -n "$address" ] && break
+    approve=$(since_start | grep -o 'to your tailnet, open [^ ]*' | tail -n 1 | sed 's/.* open //' || true)
+    if [ -n "$approve" ] && [ -z "$told" ]; then
+      say "Approve the new tailnet machine \`$name\`: $approve"
+      say "(Or set TS_AUTH_KEY with \`callback config\`.) Waiting…"
+      told=1
+    fi
+    sleep 1
+  done
+  if [ -n "$address" ]; then
+    say "On your tailnet: $address"
   else
-    return 127
+    warn "It isn't on your tailnet yet. Watch for its address with: callback logs"
   fi
-}
-
-# This computer's name on the tailnet: the first DNSName in the status is Self's.
-tailnet_address() {
-  local name
-  name=$(tailscale_cli status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/; s/\.$//' || true)
-  [ -z "$name" ] || printf 'https://%s\n' "$name"
-}
-
-# Publishes the app to your tailnet with `tailscale serve`: your devices
-# only (never funnel, which is the public internet), over HTTPS. Tailscale
-# remembers it across restarts.
-publish() {
-  [ "$(config_value TAILSCALE on)" != off ] || return 0
-  if ! tailscale_cli version >/dev/null 2>&1; then
-    warn "Tailscale isn't installed, so Callback is only reachable on this computer."
-    warn "To open it on your phone, install Tailscale (https://tailscale.com/download) and run: callback start"
-    return 0
-  fi
-  # If HTTPS isn't enabled for the tailnet yet, Tailscale prints a link to
-  # enable it and waits, so its output stays visible.
-  if ! tailscale_cli serve --bg "$(port)" >&2; then
-    warn "Couldn't publish it with \`tailscale serve\`. Is Tailscale signed in? Then run: callback start"
-    return 0
-  fi
-  local address
-  address=$(tailnet_address)
-  [ -z "$address" ] || say "On your tailnet: $address"
+  case "$address" in
+    http://*) warn "Turn on HTTPS Certificates on the DNS page of the Tailscale admin console for https, then run: callback restart" ;;
+  esac
 }
 
 start() {
@@ -226,18 +219,21 @@ start() {
   local started
   started=$( (cat "$log" 2>/dev/null || true) | wc -l)
   start_service
+  # Up means this start logged that it listens and answers: an old server
+  # still holding the port would answer too.
+  up() { tail -n "+$((started + 1))" "$log" 2>/dev/null | grep -q '^Listening on port' && healthy; }
   for _ in $(seq 1 60); do
-    healthy && break
+    up && break
     sleep 1
   done
-  if ! healthy; then
+  if ! up; then
     warn "Callback didn't come up. The end of its log:"
     tail -n "+$((started + 1))" "$log" 2>/dev/null | tail -n 20 >&2
     warn "Full log: callback logs"
     exit 1
   fi
   say "Running on http://127.0.0.1:$(port)"
-  publish
+  wait_for_tailnet "$started"
   if [ "$service" = systemd ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
     warn "It stops when you log out. To keep it running, run: loginctl enable-linger $(id -un)"
   fi
@@ -267,7 +263,7 @@ status() {
   if healthy; then
     say "Running on http://127.0.0.1:$(port)"
     local address
-    address=$(tailnet_address)
+    address=$(tailnet_address <"$log" 2>/dev/null || true)
     [ -z "$address" ] || say "On your tailnet: $address"
   else
     warn "Not running. Start it with: callback start"

@@ -38,7 +38,7 @@ export const Route = createFileRoute('/agents')({
 
 const noSubscription = () => () => {}
 
-/** The URL agents use is wherever you're reading this page from (your tailnet name, behind `tailscale serve`). */
+/** The URL agents use is wherever you're reading this page from (your tailnet address). */
 const useMcpUrl = () =>
   useSyncExternalStore(
     noSubscription,

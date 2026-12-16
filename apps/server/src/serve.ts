@@ -64,6 +64,7 @@ export function serve(app: WebHandler, clientDir: string) {
     },
   })
   console.log(`Listening on port ${server.port}.`)
+  return server
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {

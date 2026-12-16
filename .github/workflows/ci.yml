@@ -44,6 +44,14 @@ jobs:
       # The installed server is this build compiled into one executable
       # (install.sh). It breaks if libsql changes how it loads its native module.
       - run: bun tools/build-server.ts dist/callback-server
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: Tailnet node builds
+        working-directory: tailnet
+        run: go vet ./... && CGO_ENABLED=0 go build -o /dev/null .
       - name: Route tree is up to date
         run: git diff --exit-code -- apps/web/src/routeTree.gen.ts
 
